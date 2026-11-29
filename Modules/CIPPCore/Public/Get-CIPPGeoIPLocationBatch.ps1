@@ -70,24 +70,33 @@ function Get-CIPPGeoIPLocationBatch {
     # table read PER DISTINCT IP - measured at 2.2 ms each, so roughly 450 ms for a 200-IP window,
     # and the audit rule engine calls this once per 500-record slice per tenant. Egress addresses
     # repeat heavily both within a tenant and across them, so the same IPs were re-fetched over and
-    # over. Thirty minutes, far inside the table's own 90-day validity, so the memo can only
+    # over. Sixty minutes, far inside the table's own 90-day validity, so the memo can only
     # shorten how long a cached answer is reused - never serve something the table would not.
-    if ($null -eq $script:GeoIpMemo) { $script:GeoIpMemo = @{} }
+    # One memo per process, shared by every worker and kept across worker recycles: a worker sees
+    # only a few lookups before it recycles, so a per-worker memo was almost always cold. Entries are
+    # @(Expires, Location); callers only read the location. Capped: a full memo drops its expired
+    # entries, then everything if it is still full.
+    $Memo = [System.AppDomain]::CurrentDomain.GetData('CIPP.GeoIpMemo')
+    if ($null -eq $Memo) {
+        $Memo = [System.Collections.Concurrent.ConcurrentDictionary[string, object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        [System.AppDomain]::CurrentDomain.SetData('CIPP.GeoIpMemo', $Memo)
+    }
+    $MemoCap = 5000
     $MemoNow = [datetime]::UtcNow
-    $MemoExpiry = $MemoNow.AddMinutes(30)
-    # Bounded: sweep expired entries only once the memo is large, so the common path stays O(1).
-    if ($script:GeoIpMemo.Count -gt 20000) {
-        foreach ($MemoKey in @($script:GeoIpMemo.Keys)) {
-            if ($script:GeoIpMemo[$MemoKey].Expires -le $MemoNow) { $script:GeoIpMemo.Remove($MemoKey) }
+    $MemoExpiry = $MemoNow.AddMinutes(60)
+    if ($Memo.Count -ge $MemoCap) {
+        foreach ($MemoEntry in $Memo.ToArray()) {
+            if ($MemoEntry.Value[0] -le $MemoNow) { $null = $Memo.TryRemove($MemoEntry.Key, [ref]$null) }
         }
+        if ($Memo.Count -ge $MemoCap) { $Memo.Clear() }
     }
 
     # 1) Seed from the memo, then knownlocationdbv2 (fresh, non-Unknown entries); collect the misses
     $ToResolve = [System.Collections.Generic.List[string]]::new()
     foreach ($ip in $Distinct) {
-        $Memoised = $script:GeoIpMemo[$ip]
-        if ($Memoised -and $Memoised.Expires -gt $MemoNow) {
-            $Result[$ip] = $Memoised.Location
+        $Memoised = $null
+        if ($Memo.TryGetValue($ip, [ref]$Memoised) -and $Memoised[0] -gt $MemoNow) {
+            $Result[$ip] = $Memoised[1]
             continue
         }
         $cached = Get-CIPPAzDataTableEntity @LocationTable -Filter "PartitionKey eq 'ip' and RowKey eq '$ip' and Timestamp ge datetime'$ValidAfter'"
@@ -101,7 +110,7 @@ function Get-CIPPGeoIPLocationBatch {
                 ASName          = $cached.ASName
                 Org             = $cached.Org
             }
-            $script:GeoIpMemo[$ip] = [pscustomobject]@{ Expires = $MemoExpiry; Location = $Result[$ip] }
+            if ($Memo.Count -lt $MemoCap) { $Memo[$ip] = [object[]]@($MemoExpiry, $Result[$ip]) }
         } else {
             $ToResolve.Add($ip)
         }
@@ -146,7 +155,7 @@ function Get-CIPPGeoIPLocationBatch {
             # The memo follows the same rule, or an unresolvable address would be pinned as Unknown
             # for the whole TTL instead of being retried.
             if ($loc.CountryOrRegion -ne 'Unknown') {
-                $script:GeoIpMemo[$ip] = [pscustomobject]@{ Expires = $MemoExpiry; Location = $loc }
+                if ($Memo.Count -lt $MemoCap) { $Memo[$ip] = [object[]]@($MemoExpiry, $loc) }
                 $KnownEntities.Add(@{
                         PartitionKey    = 'ip'
                         RowKey          = $ip
