@@ -7,7 +7,7 @@ function Invoke-ExecCyberInsuranceAttestation {
     .SYNOPSIS
         Save an MSP attestation for a cyber insurance question
     .DESCRIPTION
-        Saves the MSP's attestation for one question of a tenant's Cyber Insurance Readiness report, with who entered it and when. Send an Id to attest to an existing question, or a Question to add a new attestation question for the tenant. Send an Answer of Yes or No to set the MSP's answer to a question. Saving an empty attestation removes it, and removes a question the MSP added.
+        Saves the MSP's attestation for one question of a tenant's Cyber Insurance Readiness report, with who entered it and when. Send an Id to attest to an existing question, or a Question to add a new attestation question for the tenant. Send an Answer of Yes or No to set the MSP's answer to a question, or Evidence of Hide or Show to hide or show what CIPP read from the tenant for it. Saving an empty attestation removes it, and removes a question the MSP added.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -21,6 +21,8 @@ function Invoke-ExecCyberInsuranceAttestation {
     $Attestation = [string]$Request.Body.Attestation
     # Sets the MSP's answer to the question without changing its attestation text.
     $Answer = switch ($Request.Body.Answer) { 'Yes' { 'Yes' } 'No' { 'No' } default { '' } }
+    # Hides or shows the supporting evidence CIPP read from the tenant for the question.
+    $Evidence = switch ($Request.Body.Evidence) { 'Hide' { 'Hide' } 'Show' { 'Show' } default { '' } }
 
     if (-not $TenantFilter -or $TenantFilter -eq 'AllTenants') {
         return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'An attestation is saved for a single tenant' } })
@@ -45,13 +47,27 @@ function Invoke-ExecCyberInsuranceAttestation {
         }
         $Label = if ($RowKey -like 'Custom-*') { "added question '$Question'" } else { "question $RowKey" }
 
-        if ($Answer) {
+        if ($Evidence) {
+            if (-not $Id) { throw [System.ArgumentException]::new('Evidence is hidden on an existing question') }
+            Add-CIPPAzDataTableEntity @Table -Force -Entity @{
+                PartitionKey = [string]$Tenant.customerId
+                RowKey       = [string]$RowKey
+                Question     = $Question
+                Answer       = [string]$Existing.Answer
+                Evidence     = $Evidence
+                Attestation  = [string]$Existing.Attestation
+                AttestedBy   = [string]$Existing.AttestedBy
+                AttestedDate = [string]$Existing.AttestedDate
+            }
+            $Result = if ($Evidence -eq 'Hide') { "Hid the tenant evidence for $Label" } else { "Showing the tenant evidence for $Label" }
+        } elseif ($Answer) {
             if (-not $Id) { throw [System.ArgumentException]::new('An answer is set on an existing question') }
             Add-CIPPAzDataTableEntity @Table -Force -Entity @{
                 PartitionKey = [string]$Tenant.customerId
                 RowKey       = [string]$RowKey
                 Question     = $Question
                 Answer       = $Answer
+                Evidence     = [string]$Existing.Evidence
                 Attestation  = [string]$Existing.Attestation
                 AttestedBy   = [string]$Request.Headers.'x-ms-client-principal-name'
                 AttestedDate = (Get-Date).ToUniversalTime().ToString('o')
@@ -59,7 +75,10 @@ function Invoke-ExecCyberInsuranceAttestation {
             $Result = "Set the answer for $Label to $Answer"
         } elseif (-not ($Attestation -replace '<[^>]+>|&nbsp;|\s')) {
             if (-not $Id) { throw [System.ArgumentException]::new('Enter the attestation for the new question') }
-            if ($Existing) { Remove-AzDataTableEntity @Table -Entity $Existing -Force }
+            # A built-in question keeps its row while it still carries an answer or hidden evidence.
+            if ($Existing -and $RowKey -notlike 'Custom-*' -and ($Existing.Answer -or $Existing.Evidence -eq 'Hide')) {
+                Add-CIPPAzDataTableEntity @Table -Force -Entity @{ PartitionKey = [string]$Tenant.customerId; RowKey = [string]$RowKey; Question = $Question; Answer = [string]$Existing.Answer; Evidence = [string]$Existing.Evidence; Attestation = ''; AttestedBy = ''; AttestedDate = '' }
+            } elseif ($Existing) { Remove-AzDataTableEntity @Table -Entity $Existing -Force }
             $Result = "Removed the attestation for $Label"
         } else {
             Add-CIPPAzDataTableEntity @Table -Force -Entity @{
@@ -67,6 +86,7 @@ function Invoke-ExecCyberInsuranceAttestation {
                 RowKey       = [string]$RowKey
                 Question     = $Question
                 Answer       = [string]$Existing.Answer
+                Evidence     = [string]$Existing.Evidence
                 Attestation  = $Attestation
                 AttestedBy   = [string]$Request.Headers.'x-ms-client-principal-name'
                 AttestedDate = (Get-Date).ToUniversalTime().ToString('o')

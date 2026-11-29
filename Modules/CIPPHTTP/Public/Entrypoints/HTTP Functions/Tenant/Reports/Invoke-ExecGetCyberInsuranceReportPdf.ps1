@@ -7,7 +7,7 @@ function Invoke-ExecGetCyberInsuranceReportPdf {
     .SYNOPSIS
         Download the Cyber Insurance Readiness report as a PDF
     .DESCRIPTION
-        Renders the Cyber Insurance Readiness report for one tenant as a PDF: a summary, the 25 application questions in order, the detail behind each answer read from the tenant, the questions the MSP attests to, and a scope and limitations statement.
+        Renders the Cyber Insurance Readiness report for one tenant as a PDF: a summary, the application questions in order, the detail behind each answer read from the tenant, the questions the MSP attests to, and a scope and limitations statement.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -20,7 +20,7 @@ function Invoke-ExecGetCyberInsuranceReportPdf {
     try {
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId ''
         $Report = Get-CIPPCyberInsuranceReport -TenantFilter $TenantFilter
-        $Tree = Build-CippCyberInsuranceReportTree -Data @{ TenantName = $TenantName; summary = $Report.summary; questions = $Report.questions }
+        $Tree = Build-CippCyberInsuranceReportTree -Data @{ TenantName = $TenantName; summary = $Report.summary; questions = $Report.questions; licences = $Report.licences }
 
         $Bytes = ConvertTo-CippReportPdf -Blocks $Tree.Blocks -Variables $Tree.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'Cyber Insurance Readiness Report'
         $FileName = ("Cyber_Insurance_Report_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'

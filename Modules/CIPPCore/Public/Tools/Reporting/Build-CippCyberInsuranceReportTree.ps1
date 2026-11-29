@@ -6,7 +6,7 @@ function Build-CippCyberInsuranceReportTree {
         Pure composition from the data Get-CIPPCyberInsuranceReport returns. Returns @{ Blocks; Variables }
         for ConvertTo-CippReportPdf.
     .PARAMETER Data
-        TenantName, summary and questions[].
+        TenantName, summary, questions[] and licences[].
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Data)
@@ -51,6 +51,16 @@ function Build-CippCyberInsuranceReportTree {
         }
     }
 
+    $Blocks.Add((New-CippReportPage -Title 'Licences and Administrators' -Subtitle 'What the tenant is licensed for, and who can administer it'))
+    $Blocks.Add((New-CippReportStatRow -Stats @(
+                @{ value = [int]$Summary.globalAdmins; label = 'Global Administrators' }
+                @{ value = @($Data.licences).Count; label = 'Licence types in use' }
+            )))
+    $Blocks.Add((New-CippReportTable -Limit 100 -EmptyText 'No licence data has been collected for this tenant.' -Columns @(@{ header = 'Licence'; key = 'licence'; width = 3 }, @{ header = 'Assigned'; key = 'used'; width = 1 }, @{ header = 'Purchased'; key = 'total'; width = 1 }) -Rows @(
+                foreach ($Licence in $Data.licences) { @{ licence = $Licence.licence; used = "$($Licence.used)"; total = "$($Licence.total)" } }
+            )))
+    $Blocks.Add((New-CippReportParagraph -Text 'Trial licences and licences with nobody assigned are left out. Global Administrators counts accounts that hold the role now, not accounts that can activate it through Privileged Identity Management.'))
+
     $Blocks.Add((New-CippReportPage -Title 'Scope and Limitations' -Subtitle 'What this report does and does not show'))
     $Blocks.Add((New-CippReportBullets -Items @(
                 @{ label = 'Microsoft 365 only.'; text = 'The report reads Microsoft 365, Entra ID, Intune and Defender. It cannot see on-premises networks and firewalls, non-Microsoft endpoint protection, non-Microsoft SaaS, backup platforms, SIEM tools or business processes.' }
@@ -65,7 +75,7 @@ function Build-CippCyberInsuranceReportTree {
         Variables = @{
             coverlabel         = 'Cyber Insurance Readiness'
             coversubtitle      = "Evidence for the cyber insurance application of $TenantName, read from its Microsoft 365 tenant."
-            covermeta          = "Data collected $DataDate"
+            covermeta          = "Version 0.1 $([char]0x00B7) Data collected $DataDate"
             coverfooternote    = "Confidential $([char]0x2014) For the applicant, broker and underwriter"
             coverfallbackimage = '/reportImages/glasses.jpg'
             footerlabel        = "$TenantName $([char]0x2014) Cyber Insurance Readiness $([char]0x2014) Data collected $DataDate"

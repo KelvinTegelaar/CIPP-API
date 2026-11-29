@@ -7,7 +7,7 @@ function Invoke-ListCyberInsuranceReport {
     .SYNOPSIS
         Get the Cyber Insurance Readiness report for a tenant
     .DESCRIPTION
-        Returns the 25 cyber insurance application questions for one tenant, each with its answer and supporting detail taken from the tenant's stored test results, plus summary counts and the age of the underlying data.
+        Returns the cyber insurance application questions CIPP can answer for one tenant, each with its answer and supporting detail taken from the tenant's stored test results, plus summary counts and the age of the underlying data.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)

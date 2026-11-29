@@ -14,6 +14,7 @@ function Get-CIPPCyberInsuranceReport {
     )
 
     # Coverage: Verified = read from the tenant, Partial = Microsoft side only, Attestation = answered by the MSP.
+    # Application questions with nothing to read from the tenant (9, 11, 12, 16-19, 21, 24, 25) are left out.
     $Catalog = @(
         @{ id = 1; question = 'MFA enforced for all email'; coverage = 'Verified'; testId = 'CyberIns_01' }
         @{ id = 2; question = 'MFA for remote network access (VPN, RDP)'; coverage = 'Attestation'; testId = 'CyberIns_02' }
@@ -23,23 +24,13 @@ function Get-CIPPCyberInsuranceReport {
         @{ id = 6; question = 'Admin accounts separate from daily-use accounts'; coverage = 'Verified'; testId = 'CyberIns_06' }
         @{ id = 7; question = 'EDR or NGAV deployed on managed endpoints'; coverage = 'Partial'; testId = 'CyberIns_07' }
         @{ id = 8; question = 'Percentage of endpoints with EDR or NGAV'; coverage = 'Partial'; testId = 'CyberIns_08' }
-        @{ id = 9; question = '24/7 staffed monitoring (SOC, MDR or MSSP)'; coverage = 'Attestation' }
         @{ id = 10; question = 'Email security and filtering'; coverage = 'Verified'; testId = 'CyberIns_10' }
-        @{ id = 11; question = 'Firewalls deployed'; coverage = 'Attestation' }
-        @{ id = 12; question = 'IDS/IPS or equivalent'; coverage = 'Attestation' }
         @{ id = 13; question = 'Logs centrally collected and monitored (SIEM or SOC)'; coverage = 'Partial'; testId = 'CyberIns_13' }
         @{ id = 14; question = 'Sensitive data encrypted at rest'; coverage = 'Partial'; testId = 'CyberIns_14' }
         @{ id = 15; question = 'Sensitive data encrypted in transit'; coverage = 'Partial'; testId = 'CyberIns_15' }
-        @{ id = 16; question = 'All critical systems and data in scheduled backup'; coverage = 'Attestation' }
-        @{ id = 17; question = 'Backup frequency'; coverage = 'Attestation' }
-        @{ id = 18; question = 'Offline, air-gapped or isolated backup copy'; coverage = 'Attestation' }
-        @{ id = 19; question = 'Immutable backups'; coverage = 'Attestation' }
         @{ id = 20; question = 'Backup credentials separate from production and domain admin'; coverage = 'Attestation'; testId = 'CyberIns_20' }
-        @{ id = 21; question = 'Restore tested in the last 12 months'; coverage = 'Attestation' }
         @{ id = 22; question = 'Maximum days to deploy critical patches'; coverage = 'Partial'; testId = 'CyberIns_22' }
         @{ id = 23; question = 'Regular vulnerability scans'; coverage = 'Partial'; testId = 'CyberIns_23' }
-        @{ id = 24; question = 'Annual phishing and security awareness training'; coverage = 'Attestation' }
-        @{ id = 25; question = 'Wire and banking changes verified out-of-band'; coverage = 'Attestation' }
     )
 
     $Table = Get-CippTable -tablename 'CippTestResults'
@@ -55,7 +46,7 @@ function Get-CIPPCyberInsuranceReport {
     }
 
     $Counts = @{ Yes = 0; No = 0; Partial = 0; 'MSP attestation' = 0; 'Not licensed' = 0; 'No data' = 0; Reported = 0 }
-    $Number = $Catalog.Count
+    $Number = 25
     $Questions = @(foreach ($Entry in $Catalog) {
         $Result = if ($Entry.testId) { $ResultsById[$Entry.testId] }
         $Answer = if ($Entry.coverage -eq 'Attestation') {
@@ -72,7 +63,7 @@ function Get-CIPPCyberInsuranceReport {
         }
         $Counts[$Answer]++
         $Attested = $AttestationsByNumber["$($Entry.id)"]
-        if ($Entry.coverage -eq 'Attestation' -and $Attested.Answer) { $Answer = [string]$Attested.Answer }
+        if ($Entry.coverage -eq 'Attestation' -and $Attested.Answer) { $Answer = "$($Attested.Answer) - manual attestation" }
         [PSCustomObject]@{
             id           = "$($Entry.id)"
             number       = $Entry.id
@@ -80,9 +71,12 @@ function Get-CIPPCyberInsuranceReport {
             coverage     = $Entry.coverage
             answer       = $Answer
             attestation  = [string]$Attested.Attestation
+            notes        = [System.Net.WebUtility]::HtmlDecode(([string]$Attested.Attestation -replace '<[^>]+>', ' ')).Trim() -replace '\s+', ' '
             attestedBy   = [string]$Attested.AttestedBy
             attestedDate = [string]$Attested.AttestedDate
-            detail       = if ($Result.ResultMarkdown) { [string]$Result.ResultMarkdown } elseif ($Entry.testId) { 'This check has not run yet. Sync the report data to run it.' } else { 'This is not visible in Microsoft 365 and needs an MSP attestation.' }
+            hasEvidence  = [bool]($Entry.coverage -eq 'Attestation' -and $Result.ResultMarkdown)
+            evidenceHidden = [bool]($Attested.Evidence -eq 'Hide')
+            detail       = if ($Entry.coverage -eq 'Attestation' -and $Attested.Evidence -eq 'Hide') { 'The MSP chose not to include the supporting evidence from the tenant for this question.' } elseif ($Result.ResultMarkdown) { [string]$Result.ResultMarkdown } elseif ($Entry.testId) { 'This check has not run yet. Sync the report data to run it.' } else { 'This is not visible in Microsoft 365 and needs an MSP attestation.' }
         }
     }
     # Questions the MSP added for this tenant follow the application's own, oldest first.
@@ -96,8 +90,9 @@ function Get-CIPPCyberInsuranceReport {
                 number       = $Number
                 question     = [string]$Added.Question
                 coverage     = 'Attestation'
-                answer       = if ($Added.Answer) { [string]$Added.Answer } else { 'MSP attestation' }
+                answer       = if ($Added.Answer) { "$($Added.Answer) - manual attestation" } else { 'MSP attestation' }
                 attestation  = [string]$Added.Attestation
+                notes        = [System.Net.WebUtility]::HtmlDecode(([string]$Added.Attestation -replace '<[^>]+>', ' ')).Trim() -replace '\s+', ' '
                 attestedBy   = [string]$Added.AttestedBy
                 attestedDate = [string]$Added.AttestedDate
                 detail       = 'This question was added by the MSP.'
@@ -116,8 +111,18 @@ function Get-CIPPCyberInsuranceReport {
         if ($null -eq $Oldest -or $CountRow.Timestamp -lt $Oldest) { $Oldest = $CountRow.Timestamp }
     }
 
+    $Licences = foreach ($License in (New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'LicenseOverview' -Fields 'License', 'CountUsed', 'TotalLicenses', 'TermInfo')) {
+        if ([int]$License.CountUsed -lt 1 -or $License.TermInfo.IsTrial -contains $true) { continue }
+        [PSCustomObject]@{ licence = [string]$License.License; used = [int]$License.CountUsed; total = [int]$License.TotalLicenses }
+    }
+    $GlobalAdmins = 0
+    foreach ($Role in (New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'Roles' -Fields 'roleTemplateId', 'members')) {
+        if ($Role.roleTemplateId -eq '62e90394-69f5-4237-9190-012177145e10') { $GlobalAdmins = @($Role.members).Count }
+    }
+
     return [PSCustomObject]@{
         summary   = [PSCustomObject]@{
+            globalAdmins    = $GlobalAdmins
             yes             = $Counts.Yes
             no              = $Counts.No
             partial         = $Counts.Partial
@@ -130,5 +135,6 @@ function Get-CIPPCyberInsuranceReport {
             lastDataRefresh = if ($Oldest) { ([datetimeoffset]$Oldest).UtcDateTime.ToString('o') }
         }
         questions = @($Questions)
+        licences  = @($Licences)
     }
 }
