@@ -66928,6 +66928,9 @@
                       "compared": {
                         "x-cipp-field-source": "backend"
                       },
+                      "compliant": {
+                        "x-cipp-field-source": "backend"
+                      },
                       "currentValue": {
                         "x-cipp-field-source": "backend"
                       },
