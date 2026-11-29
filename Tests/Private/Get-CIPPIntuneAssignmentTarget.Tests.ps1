@@ -58,50 +58,29 @@ Describe 'Get-CIPPIntuneAssignmentTarget' {
                 Should -BeFalse
         }
 
-        It 'expresses all users as a group assignment on the All Users virtual group' {
-            $Result = Get-CIPPIntuneAssignmentTarget -AssignTo 'allLicensedUsers' -PolicyType 'iosManagedAppProtections'
-
-            @($Result.Targets).Count | Should -Be 1
-            $Result.Targets[0].'@odata.type' | Should -Be '#microsoft.graph.groupAssignmentTarget'
-            $Result.Targets[0].groupId | Should -Be $script:AllUsersGroupId
-            $Result.Unsupported | Should -BeNullOrEmpty
-        }
-
-        It 'names the virtual group so it is not reported as a bare GUID' {
-            $Result = Get-CIPPIntuneAssignmentTarget -AssignTo 'allLicensedUsers' -PolicyType 'iosManagedAppProtections'
-
-            $Result.GroupNames[$script:AllUsersGroupId] | Should -Be 'All Users'
-        }
-
-        It 'reports All Devices as unsupported rather than guessing an audience' {
-            $Result = Get-CIPPIntuneAssignmentTarget -AssignTo 'AllDevices' -PolicyType 'iosManagedAppProtections'
+        # The portal offers only "Add groups", the service rejects the broad target classes, and a
+        # policy assigned to the All Users virtual group targets no user.
+        It 'refuses <AssignTo>' -ForEach @(
+            @{ AssignTo = 'allLicensedUsers' }
+            @{ AssignTo = 'AllDevices' }
+            @{ AssignTo = 'AllDevicesAndUsers' }
+        ) {
+            $Result = Get-CIPPIntuneAssignmentTarget -AssignTo $AssignTo -PolicyType 'iosManagedAppProtections'
 
             $Result.Targets | Should -BeNullOrEmpty
-            $Result.Unsupported | Should -BeLike '*cannot be assigned to All Devices*'
+            $Result.Dropped | Should -BeNullOrEmpty
+            $Result.Equivalents.Count | Should -Be 0
+            $Result.Unsupported | Should -BeLike '*only assign app protection and app configuration policies to groups*'
         }
 
-        It 'keeps the users half of AllDevicesAndUsers and reports the dropped half' {
-            $Result = Get-CIPPIntuneAssignmentTarget -AssignTo 'AllDevicesAndUsers' -PolicyType 'androidManagedAppProtections'
-
-            @($Result.Targets).Count | Should -Be 1
-            $Result.Targets[0].groupId | Should -Be $script:AllUsersGroupId
-            $Result.Unsupported | Should -BeNullOrEmpty
-            $Result.Dropped | Should -Be @('All Devices')
+        It 'refuses all users on app configuration policies too' {
+            (Get-CIPPIntuneAssignmentTarget -AssignTo 'allLicensedUsers' -PolicyType 'targetedManagedAppConfigurations').Unsupported |
+                Should -Not -BeNullOrEmpty
         }
 
-        It 'declares no equivalent type - the MAM service rejects allLicensedUsersAssignmentTarget' {
-            (Get-CIPPIntuneAssignmentTarget -AssignTo 'allLicensedUsers' -PolicyType 'iosManagedAppProtections').Equivalents.Count |
-                Should -Be 0
-        }
-
-        It 'emits no allLicensedUsers or allDevices target for any option' {
-            foreach ($AssignTo in 'allLicensedUsers', 'AllDevices', 'AllDevicesAndUsers') {
-                $Result = Get-CIPPIntuneAssignmentTarget -AssignTo $AssignTo -PolicyType 'iosManagedAppProtections'
-                @($Result.Targets | ForEach-Object { $_.'@odata.type' }) |
-                    Should -Not -Contain '#microsoft.graph.allLicensedUsersAssignmentTarget'
-                @($Result.Targets | ForEach-Object { $_.'@odata.type' }) |
-                    Should -Not -Contain '#microsoft.graph.allDevicesAssignmentTarget'
-            }
+        It 'still names the virtual group, so a stale assignment to it is reported as All Users' {
+            (Get-CIPPIntuneAssignmentTarget -AssignTo 'allLicensedUsers' -PolicyType 'iosManagedAppProtections').GroupNames[$script:AllUsersGroupId] |
+                Should -Be 'All Users'
         }
     }
 

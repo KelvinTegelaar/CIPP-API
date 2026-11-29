@@ -13,16 +13,14 @@ function Get-CIPPIntuneAssignmentTarget {
         App Protection and managed app configuration are served by Intune's MAM service rather than
         the device management service, and it accepts only groupAssignmentTarget and
         exclusionGroupAssignmentTarget - an assign carrying allLicensedUsersAssignmentTarget or
-        allDevicesAssignmentTarget is rejected outright. "All users" is expressed there as a group
-        assignment against Intune's well-known All Users virtual group, which is what the portal's
-        "Add all users" writes. A MAM policy protects a user's apps and has no device audience at
-        all, so All Devices has no equivalent and is reported as unsupported rather than guessed at.
+        allDevicesAssignmentTarget is rejected outright. The portal offers only "Add groups" there,
+        and the MAM service does not resolve the All Users virtual group: a policy assigned to it
+        targets no user. Neither broad target can be expressed, so both are reported as unsupported.
 
-        Device Preparation profiles (Autopilot device preparation) have the same shape for a
-        different reason: the deployment starts when an assigned user signs in during OOBE, so the
-        assignment surface is user groups only - the portal picker offers the same well-known All
-        Users virtual group and no All Devices equivalent. The broad virtual targets are not what
-        the portal writes for them and leave the profile without an effective assignment.
+        Device Preparation profiles (Autopilot device preparation) start when an assigned user signs
+        in during OOBE, so the assignment surface is user groups only - the portal picker offers the
+        well-known All Users virtual group and no All Devices equivalent. The device management
+        service stores that group as allLicensedUsersAssignmentTarget.
 
         'customGroup' and 'On' produce no broad target: the caller resolves group names itself.
 
@@ -41,8 +39,8 @@ function Get-CIPPIntuneAssignmentTarget {
                           type, otherwise $null
             Dropped     - targets that were requested but cannot be expressed, where the rest of
                           the request still can
-            GroupNames  - display names for any virtual group a broad target resolved to, keyed by
-                          id, so the comparison can name it instead of printing a bare GUID
+            GroupNames  - display names for Intune's virtual groups, keyed by id, so the comparison
+                          can name them instead of printing a bare GUID
             Equivalents - assignment types that express the same audience as a broad group target,
                           keyed by that target's group id. Remediation keeps writing the group
                           target; the comparison accepts either shape.
@@ -59,9 +57,9 @@ function Get-CIPPIntuneAssignmentTarget {
         [string]$PolicyType
     )
 
-    # Intune's well-known virtual group for "all users", the only way to express it on a policy
-    # type whose assignment surface is groups only (MAM, Device Preparation).
-    $MamAllUsersGroupId = 'acacacac-9df4-4c7d-9d50-4ef0226f57a9'
+    # Intune's well-known virtual group for "all users"; the device management service reads it back
+    # as allLicensedUsersAssignmentTarget.
+    $AllUsersGroupId = 'acacacac-9df4-4c7d-9d50-4ef0226f57a9'
 
     $MamPolicyTypes = @(
         'AppProtection'
@@ -81,10 +79,10 @@ function Get-CIPPIntuneAssignmentTarget {
         'DevicePrepProfile'
         'AppleEnrollmentTypeProfile'
     )
-    $IsUserGroupOnly = $IsMam -or ($UserGroupOnlyTypes -contains $PolicyType)
+    $IsUserGroupOnly = $UserGroupOnlyTypes -contains $PolicyType
 
     $AllUsersTarget = if ($IsUserGroupOnly) {
-        @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $MamAllUsersGroupId }
+        @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $AllUsersGroupId }
     } else {
         @{ '@odata.type' = '#microsoft.graph.allLicensedUsersAssignmentTarget' }
     }
@@ -95,13 +93,15 @@ function Get-CIPPIntuneAssignmentTarget {
     $Unsupported = $null
 
     switch ($AssignTo) {
+        { $IsMam -and $_ -in 'allLicensedUsers', 'AllDevices', 'AllDevicesAndUsers' } {
+            $Unsupported = "Intune can only assign app protection and app configuration policies to groups, not to all users or all devices. Assign this policy to a group instead, for example a dynamic group of all users."
+            break
+        }
         'allLicensedUsers' {
             $Targets.Add($AllUsersTarget)
         }
         'AllDevices' {
-            if ($IsMam) {
-                $Unsupported = "'$PolicyType' policies protect a user's apps and have no device audience, so they cannot be assigned to All Devices. Assign to all users or to a group instead."
-            } elseif ($IsUserGroupOnly) {
+            if ($IsUserGroupOnly) {
                 $Unsupported = "'$PolicyType' deployments start when an assigned user signs in, so they cannot be assigned to All Devices. Assign to all users instead."
             } else {
                 $Targets.Add($AllDevicesTarget)
@@ -120,17 +120,11 @@ function Get-CIPPIntuneAssignmentTarget {
     }
 
     # Virtual groups are not in the directory, so a lookup by id finds nothing to name them with.
-    $GroupNames = @{}
-    if ($Targets.groupId -contains $MamAllUsersGroupId) {
-        $GroupNames[$MamAllUsersGroupId] = 'All Users'
-    }
-
-    # Outside MAM, the device management service reports an All Users group assignment back as
-    # allLicensedUsersAssignmentTarget, so both shapes describe the same working assignment and the
-    # comparison must accept either. The MAM service rejects that type outright, so it stays out.
+    # Named even when not expected, so a stale MAM assignment to it reads as All Users, not a GUID.
+    $GroupNames = @{ $AllUsersGroupId = 'All Users' }
     $Equivalents = @{}
-    if (-not $IsMam -and $Targets.groupId -contains $MamAllUsersGroupId) {
-        $Equivalents[$MamAllUsersGroupId] = @('#microsoft.graph.allLicensedUsersAssignmentTarget')
+    if ($Targets.groupId -contains $AllUsersGroupId) {
+        $Equivalents[$AllUsersGroupId] = @('#microsoft.graph.allLicensedUsersAssignmentTarget')
     }
 
     [PSCustomObject]@{

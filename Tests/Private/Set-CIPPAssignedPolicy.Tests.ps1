@@ -134,56 +134,24 @@ Describe 'Set-CIPPAssignedPolicy' {
     }
 
     Context 'broad targets on an App Protection policy' {
-        # The MAM service rejects any assign carrying a target class other than group/exclusion, so
-        # the whole assignment fails - which is how a remediated policy ended up with none at all.
-        It 'assigns all users as a group target on the All Users virtual group' {
-            $null = Set-CIPPAssignedPolicy -GroupName 'allLicensedUsers' -PolicyId 'policy-1' -Type 'iosManagedAppProtections' -PlatformType 'deviceAppManagement' -TenantFilter $script:Tenant
-
-            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
-                $Sent = ($body | ConvertFrom-Json).assignments
-                @($Sent).Count -eq 1 -and
-                $Sent.target.'@odata.type' -eq '#microsoft.graph.groupAssignmentTarget' -and
-                $Sent.target.groupId -eq $script:AllUsersGroupId
-            }
-        }
-
-        It 'accepts the singular type name the policy lists expose' {
-            $null = Set-CIPPAssignedPolicy -GroupName 'allLicensedUsers' -PolicyId 'policy-1' -Type 'androidManagedAppProtection' -PlatformType 'deviceAppManagement' -TenantFilter $script:Tenant
-
-            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
-                ($body | ConvertFrom-Json).assignments.target.groupId -eq $script:AllUsersGroupId
-            }
-        }
-
-        It 'refuses All Devices instead of sending a target Graph will reject' {
+        # The MAM service takes only group targets and does not resolve the All Users virtual group,
+        # so any broad target would leave the policy assigned to nobody.
+        It 'refuses <GroupName> on <Type> without calling Graph' -ForEach @(
+            @{ GroupName = 'allLicensedUsers'; Type = 'iosManagedAppProtections' }
+            @{ GroupName = 'allLicensedUsers'; Type = 'androidManagedAppProtection' }
+            @{ GroupName = 'AllDevices'; Type = 'iosManagedAppProtections' }
+            @{ GroupName = 'AllDevicesAndUsers'; Type = 'targetedManagedAppConfigurations' }
+        ) {
             # Echo the real message rather than this file's fixed stand-in: the point of the guard
             # is that the operator is told why, not just that something failed.
             Mock -CommandName Get-CippException -MockWith { [PSCustomObject]@{ NormalizedError = $Exception.Exception.Message } }
 
-            { Set-CIPPAssignedPolicy -GroupName 'AllDevices' -PolicyId 'policy-1' -Type 'iosManagedAppProtections' -PlatformType 'deviceAppManagement' -TenantFilter $script:Tenant } |
-                Should -Throw -ExpectedMessage '*cannot be assigned to All Devices*'
+            $Thrown = { Set-CIPPAssignedPolicy -GroupName $GroupName -PolicyId 'policy-1' -Type $Type -PlatformType 'deviceAppManagement' -TenantFilter $script:Tenant } |
+                Should -Throw -ExpectedMessage '*only assign app protection and app configuration policies to groups*' -PassThru
+            # Typed, so the endpoint answers 400 for a refusal rather than 500.
+            $Thrown.Exception | Should -BeOfType ([System.ArgumentException])
 
             Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
-        }
-
-        It 'applies the users half of AllDevicesAndUsers rather than failing outright' {
-            $null = Set-CIPPAssignedPolicy -GroupName 'AllDevicesAndUsers' -PolicyId 'policy-1' -Type 'iosManagedAppProtections' -PlatformType 'deviceAppManagement' -TenantFilter $script:Tenant
-
-            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
-                $Sent = ($body | ConvertFrom-Json).assignments
-                @($Sent).Count -eq 1 -and $Sent.target.groupId -eq $script:AllUsersGroupId
-            }
-            Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like "*'All Devices'*" }
-        }
-
-        It 'still applies exclusions alongside the translated include target' {
-            $null = Set-CIPPAssignedPolicy -GroupName 'allLicensedUsers' -ExcludeGroup 'Sales Users' -PolicyId 'policy-1' -Type 'iosManagedAppProtections' -PlatformType 'deviceAppManagement' -TenantFilter $script:Tenant
-
-            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
-                $Types = @(($body | ConvertFrom-Json).assignments.target.'@odata.type')
-                $Types -contains '#microsoft.graph.groupAssignmentTarget' -and
-                $Types -contains '#microsoft.graph.exclusionGroupAssignmentTarget'
-            }
         }
     }
 

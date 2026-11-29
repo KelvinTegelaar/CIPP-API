@@ -63,7 +63,7 @@ function Set-CIPPAssignedPolicy {
                 $BroadTarget = Get-CIPPIntuneAssignmentTarget -AssignTo $GroupName -PolicyType $Type
                 if ($BroadTarget.Unsupported) {
                     Write-LogMessage -headers $Headers -API $APIName -message $BroadTarget.Unsupported -sev 'Error' -tenant $TenantFilter
-                    throw $BroadTarget.Unsupported
+                    throw [System.ArgumentException]::new($BroadTarget.Unsupported)
                 }
                 foreach ($Dropped in $BroadTarget.Dropped) {
                     Write-LogMessage -headers $Headers -API $APIName -message "Skipped the '$Dropped' target on policy $PolicyId : '$Type' policies cannot be assigned to it. The rest of the assignment was applied." -sev 'Warning' -tenant $TenantFilter
@@ -278,7 +278,10 @@ function Set-CIPPAssignedPolicy {
         # Throw rather than return the message. A returned string is indistinguishable from success
         # to any caller that only watches for an exception, which is how a policy whose assignment
         # failed still got recorded as correctly assigned. Both callers already handle a throw:
-        # Invoke-ExecAssignPolicy turns it into a 500, Set-CIPPIntunePolicy rethrows it.
-        throw "Failed to assign $GroupName to Policy $PolicyId. Error: $($ErrorMessage.NormalizedError)"
+        # Invoke-ExecAssignPolicy maps it to a status code, Set-CIPPIntunePolicy rethrows it.
+        $FailMessage = "Failed to assign $GroupName to Policy $PolicyId. Error: $($ErrorMessage.NormalizedError)"
+        # Keep a refusal typed so the endpoint answers 400, not 500.
+        if ($_.Exception -is [System.ArgumentException]) { throw [System.ArgumentException]::new($FailMessage, $_.Exception) }
+        throw $FailMessage
     }
 }
