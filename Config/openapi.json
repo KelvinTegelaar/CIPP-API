@@ -22250,7 +22250,7 @@
         "tags": [
           "Tenant > Reports"
         ],
-        "description": "Saves the MSP's attestation for one question of a tenant's Cyber Insurance Readiness report, with who entered it and when. Send an Id to attest to an existing question, or a Question to add a new attestation question for the tenant. Send an Answer of Yes or No to set the MSP's answer to a question. Saving an empty attestation removes it, and removes a question the MSP added.",
+        "description": "Saves the MSP's attestation for one question of a tenant's Cyber Insurance Readiness report, with who entered it and when. Send an Id to attest to an existing question, or a Question to add a new attestation question for the tenant. Send an Answer of Yes or No to set the MSP's answer to a question, or Evidence of Hide or Show to hide or show what CIPP read from the tenant for it. Saving an empty attestation removes it, and removes a question the MSP added.",
         "requestBody": {
           "required": true,
           "content": {
@@ -22269,6 +22269,14 @@
                   "Attestation": {
                     "type": "string",
                     "description": "The attestation text, as HTML from the editor."
+                  },
+                  "Evidence": {
+                    "type": "string",
+                    "enum": [
+                      "Hide",
+                      "Show"
+                    ],
+                    "description": "Hides or shows the supporting evidence CIPP read from the tenant for the question."
                   },
                   "Id": {
                     "type": "string",
@@ -27357,7 +27365,7 @@
         "tags": [
           "Tenant > Reports"
         ],
-        "description": "Renders the Cyber Insurance Readiness report for one tenant as a PDF: a summary, the 25 application questions in order, the detail behind each answer read from the tenant, the questions the MSP attests to, and a scope and limitations statement.",
+        "description": "Renders the Cyber Insurance Readiness report for one tenant as a PDF: a summary, the application questions in order, the detail behind each answer read from the tenant, the questions the MSP attests to, and a scope and limitations statement.",
         "parameters": [
           {
             "$ref": "#/components/parameters/tenantFilter"
@@ -55436,7 +55444,7 @@
         "tags": [
           "Tenant > Reports"
         ],
-        "description": "Returns the 25 cyber insurance application questions for one tenant, each with its answer and supporting detail taken from the tenant's stored test results, plus summary counts and the age of the underlying data.",
+        "description": "Returns the cyber insurance application questions CIPP can answer for one tenant, each with its answer and supporting detail taken from the tenant's stored test results, plus summary counts and the age of the underlying data.",
         "parameters": [
           {
             "$ref": "#/components/parameters/tenantFilter"
