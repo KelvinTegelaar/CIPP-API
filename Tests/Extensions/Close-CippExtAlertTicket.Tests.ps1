@@ -19,6 +19,7 @@ BeforeAll {
     function ConvertTo-NinjaOnePlainText { param([string]$Html) $Html }
 
     . (Join-Path $BackendRoot 'Modules/CippExtensions/Public/Close-CippExtAlertTicket.ps1')
+    . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
 
     function Set-Scenario {
         param(
@@ -32,7 +33,7 @@ BeforeAll {
         $Config = @{ HaloPSA = $HaloConfig }
         if ($Ninja) { $Config = @{ NinjaOne = $Ninja } }
         $script:ConfigRow = [pscustomobject]@{ config = ($Config | ConvertTo-Json -Depth 5) }
-        $script:TicketRow = if ($Row) { [pscustomobject]$Row } else { $null }
+        $script:TicketRow = if ($Row) { @(foreach ($R in @($Row)) { [pscustomobject]$R }) } else { $null }
         $script:TicketClosed = $Closed
     }
 }
@@ -88,7 +89,7 @@ Describe 'Close-CippExtAlertTicket' {
         Close-CippExtAlertTicket -TenantFilter 'contoso.com' -ConsolidationKey 'contoso.com|task1' -AlertName 'MFA' -ResolvedCount 2
         Should -Invoke Invoke-RestMethod -Times 0 -Exactly
         Should -Invoke Update-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $TableName -eq 'PSATickets' -and $Entity.RowKey -eq '5-hash' -and $Entity.ClearRuns -eq 1 }
-        Should -Invoke Get-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $TableName -eq 'PSATickets' -and $Filter -eq "PartitionKey eq 'HaloPSA' and RowKey eq '5-hash'" }
+        Should -Invoke Get-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $TableName -eq 'PSATickets' -and $Filter -eq "PartitionKey eq 'HaloPSA' and (RowKey eq '5-hash' or ConsolidationKey eq 'contoso.com|task1' or (ConsolidationKey ge 'contoso.com|task1|' and ConsolidationKey lt 'contoso.com|task1}'))" }
     }
 
     It 'leaves a ticket alone on a clean run that was never marked' {
@@ -125,11 +126,47 @@ Describe 'Close-CippExtAlertTicket' {
         Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $message -like '*already closed*' }
     }
 
-    It 'leaves per-user and other tickets alone because they are stored under a different key' {
+    It 'does nothing when the alert raised no ticket' {
         Set-Scenario -Row $null
         Close-CippExtAlertTicket -TenantFilter 'contoso.com' -ConsolidationKey 'contoso.com|task1' -AlertName 'MFA' -ResolvedCount 0
         Should -Invoke Invoke-RestMethod -Times 0 -Exactly
         Should -Invoke Update-CIPPAzDataTableEntity -Times 0 -Exactly
+    }
+
+    It 'marks every ticket the alert raised, including the ones it split per user' {
+        Set-Scenario -Row @(
+            @{ PartitionKey = 'HaloPSA'; RowKey = '5-hash'; TicketID = 1234 }
+            @{ PartitionKey = 'HaloPSA'; RowKey = '5-userA'; TicketID = 1235; ConsolidationKey = 'contoso.com|task1|a@contoso.com' }
+        )
+        Close-CippExtAlertTicket -TenantFilter 'contoso.com' -ConsolidationKey 'contoso.com|task1' -AlertName 'MFA' -ResolvedCount 1
+        Should -Invoke Update-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.RowKey -eq '5-hash' -and $Entity.ClearRuns -eq 1 }
+        Should -Invoke Update-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.RowKey -eq '5-userA' -and $Entity.ClearRuns -eq 1 }
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'closes each marked per-user HaloPSA ticket with one token' {
+        Set-Scenario -Row @(
+            @{ PartitionKey = 'HaloPSA'; RowKey = '5-userA'; TicketID = 1235; ClearRuns = 1; ConsolidationKey = 'contoso.com|task1|a@contoso.com' }
+            @{ PartitionKey = 'HaloPSA'; RowKey = '5-userB'; TicketID = 1236; ClearRuns = 1; ConsolidationKey = 'contoso.com|task1|b@contoso.com' }
+        )
+        Close-CippExtAlertTicket -TenantFilter 'contoso.com' -ConsolidationKey 'contoso.com|task1' -AlertName 'MFA' -ResolvedCount 0
+        $Closed = @($script:Calls | Where-Object { $_.Method -eq 'Post' } | ForEach-Object { @($_.Body | ConvertFrom-Json)[0].ticket_id })
+        $Closed | Should -Be @(1235, 1236)
+        Should -Invoke Get-HaloToken -Times 1 -Exactly
+        Should -Invoke Remove-CIPPAzDataTableEntity -Times 2 -Exactly
+        Should -Invoke Write-LogMessage -Times 2 -Exactly -ParameterFilter { $sev -eq 'Info' -and $message -like 'Closed HaloPSA ticket 123[56]*' }
+    }
+
+    It 'escapes a quote in the key and keeps closing the other tickets when one fails' {
+        Set-Scenario -Row @(
+            @{ PartitionKey = 'HaloPSA'; RowKey = '5-userA'; TicketID = 1235; ClearRuns = 1 }
+            @{ PartitionKey = 'HaloPSA'; RowKey = '5-userB'; TicketID = 1236; ClearRuns = 1 }
+        )
+        $script:FailPost = $true
+        Close-CippExtAlertTicket -TenantFilter 'contoso.com' -ConsolidationKey "o'brien.com|task1" -AlertName 'MFA' -ResolvedCount 0
+        Should -Invoke Get-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $TableName -eq 'PSATickets' -and $Filter -like "*ConsolidationKey eq 'o''brien.com|task1'*" }
+        @($script:Calls | Where-Object { $_.Method -eq 'Post' }).Count | Should -Be 2
+        Should -Invoke Write-LogMessage -Times 2 -Exactly -ParameterFilter { $sev -eq 'Warning' }
     }
 
     It 'logs a failed close, keeps the ticket for the next run, and does not throw' {

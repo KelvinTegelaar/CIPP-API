@@ -124,7 +124,7 @@ function Add-CIPPScheduledTask {
                     Write-Information "Converted $Key to PSObject $($Parameters[$Key] | ConvertTo-Json -Compress)"
                 } elseif ($Param -is [System.Object[]] -and -not ($Param -is [string])) {
                     Write-Information "Parameter $Key is an enumerable object"
-                    $Param = $Param | ForEach-Object {
+                    $Param = @($Param | ForEach-Object {
                         if ($null -eq $_) {
                             # Skip null entries
                             return
@@ -136,7 +136,7 @@ function Add-CIPPScheduledTask {
                         } else {
                             $_
                         }
-                    } | Where-Object { $null -ne $_ }
+                    } | Where-Object { $null -ne $_ })
                     $Parameters[$Key] = $Param
                 } else {
                     Write-Information "Parameter $Key is a simple value"

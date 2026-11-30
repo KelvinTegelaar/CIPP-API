@@ -31,7 +31,8 @@ function Set-CIPPDBCacheServiceHealthIssues {
         foreach ($Issue in $Issues) {
             if (-not $Issue.id) { continue }
             $Id = [string]$Issue.id
-            $Modified = [string]$Issue.lastModifiedDateTime
+            # ISO UTC text: the 90-day cleanup compares LastModified to an ISO date as a string
+            $Modified = if ($Issue.lastModifiedDateTime) { ([datetime]$Issue.lastModifiedDateTime).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture) } else { '' }
             [void]$Current.Add("$TenantFilter|$Id")
             if ($Known[$Id] -ne $Modified) {
                 $Body = [CIPP.CippJson]::ToJson($Issue, 20) ?? (ConvertTo-Json -InputObject $Issue -Depth 20 -Compress)

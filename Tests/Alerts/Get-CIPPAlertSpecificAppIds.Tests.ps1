@@ -62,6 +62,15 @@ Describe 'Get-CIPPAlertSpecificAppIds' {
         @($script:Requests)[0].url | Should -Not -Match 'not-a-guid'
     }
 
+    It 'reads a single pick saved as one { label; value } dictionary, as the scheduler rebuilt it' {
+        $Saved = '{"value":"' + $script:Exchange + '","label":"ConnectWise Exchange"}' | ConvertFrom-Json -AsHashtable
+
+        Get-CIPPAlertSpecificAppIds -TenantFilter 'contoso.onmicrosoft.com' -InputValue $Saved
+
+        @($script:Requests)[0].url | Should -Match ([regex]::Escape("appId in ('$($script:Exchange)')"))
+        @($script:Alerted).Count | Should -Be 1
+    }
+
     It 'accepts a multi-input object carrying AppIds and de-duplicates case-insensitively' {
         $Wrapped = [pscustomobject]@{ AppIds = @($script:Exchange, $script:Exchange.ToUpper()) }
 

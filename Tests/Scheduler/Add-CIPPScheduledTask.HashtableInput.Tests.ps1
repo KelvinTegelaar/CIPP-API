@@ -59,6 +59,22 @@ Describe 'Add-CIPPScheduledTask hashtable input' {
         $Stored.message | Should -Be 'hi'
     }
 
+    It 'keeps a one-item list parameter a list, as the alert form posts a single multi-select pick' {
+        $Body = '{"InputValue":[{"label":"Microsoft Graph","value":"00000003-0000-0000-c000-000000000000"}]}' | ConvertFrom-Json
+        Add-CIPPScheduledTask -Task ([pscustomobject]@{
+                Name          = 'Single pick'
+                Command       = @{ value = 'Write-LogMessage' }
+                TenantFilter  = 'contoso.onmicrosoft.com'
+                Parameters    = $Body
+                ScheduledTime = $script:Future
+            })
+
+        $Stored = $script:CapturedEntity.Parameters | ConvertFrom-Json -AsHashtable
+        , $Stored.InputValue | Should -BeOfType [System.Object[]]
+        $Stored.InputValue.Count | Should -Be 1
+        $Stored.InputValue[0].value | Should -Be '00000003-0000-0000-c000-000000000000'
+    }
+
     It 'stores ScheduledTime as a string when re-queuing with RunNow' {
         Mock -CommandName Get-CIPPAzDataTableEntity -MockWith {
             [pscustomobject]@{ PartitionKey = 'ScheduledTask'; RowKey = 'abc'; Name = 'Existing'; ScheduledTime = $script:Future; TaskState = 'Completed' }

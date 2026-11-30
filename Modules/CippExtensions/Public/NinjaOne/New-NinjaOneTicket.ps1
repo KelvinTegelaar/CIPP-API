@@ -178,6 +178,7 @@ function New-NinjaOneTicket {
                     Title        = "$Title"
                     ClientId     = "$Client"
                     TicketID     = $Created.id
+                    ConsolidationKey = [string]$ConsolidationKey
                 }
                 Add-CIPPAzDataTableEntity @TicketTable -Entity $TicketObject -Force
             }

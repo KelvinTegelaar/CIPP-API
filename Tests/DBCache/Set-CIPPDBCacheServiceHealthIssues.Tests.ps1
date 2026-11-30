@@ -23,9 +23,10 @@ Describe 'Set-CIPPDBCacheServiceHealthIssues CippServiceHealth rows' {
         $script:Written = $null
         $script:Removed = $null
         Mock Add-CIPPDbItem {}
+        # Graph dates arrive as [datetime], as ConvertFrom-Json parses them
         Mock New-GraphGetRequest {
-            [pscustomobject]@{ id = 'EX1'; isResolved = $false; lastModifiedDateTime = '2026-11-20T10:00:00Z'; details = @([pscustomobject]@{ name = 'Workload'; value = 'Exchange' }) }
-            [pscustomobject]@{ id = 'SP9'; isResolved = $true; lastModifiedDateTime = '2026-11-01T10:00:00Z'; details = @() }
+            [pscustomobject]@{ id = 'EX1'; isResolved = $false; lastModifiedDateTime = [datetime]::new(2026, 11, 20, 10, 0, 0, [DateTimeKind]::Utc); details = @([pscustomobject]@{ name = 'Workload'; value = 'Exchange' }) }
+            [pscustomobject]@{ id = 'SP9'; isResolved = $true; lastModifiedDateTime = [datetime]::new(2026, 11, 1, 10, 0, 0, [DateTimeKind]::Utc); details = @() }
         }
         Mock Get-CIPPAzDataTableEntity {
             if ($Filter -eq "PartitionKey eq 'Issue'") { [pscustomobject]@{ PartitionKey = 'Issue'; RowKey = 'SP9'; LastModified = '2026-11-01T10:00:00Z' } }
@@ -45,6 +46,8 @@ Describe 'Set-CIPPDBCacheServiceHealthIssues CippServiceHealth rows' {
         $Bodies.RowKey | Should -Be @('EX1')
         $Bodies[0].isResolved | Should -BeFalse
         $Bodies[0].LastModified | Should -Be '2026-11-20T10:00:00Z'
+        $Cutoff = '2026-09-01T00:00:00Z'
+        [string]::CompareOrdinal($Bodies[0].LastModified, $Cutoff) | Should -BeGreaterThan 0 -Because "the 90-day cleanup compares LastModified to an ISO date as text"
         ([CIPP.CippJson]::ConvertFromJson($Bodies[0].Data, $null)).id | Should -Be 'EX1'
     }
 
