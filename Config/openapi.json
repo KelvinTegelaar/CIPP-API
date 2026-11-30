@@ -22675,6 +22675,76 @@
         "x-cipp-any-tenant": true
       }
     },
+    "/api/ExecDeleteRecycleBinItems": {
+      "post": {
+        "summary": "ExecDeleteRecycleBinItems",
+        "operationId": "ExecDeleteRecycleBinItems",
+        "tags": [
+          "Teams-Sharepoint"
+        ],
+        "description": "Permanently deletes one or more items from a SharePoint site's recycle bin via the SharePoint\nREST API DeleteByIds method with certificate authentication.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "Ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Recycle bin item ids to permanently delete"
+                  },
+                  "SiteUrl": {
+                    "type": "string"
+                  },
+                  "tenantFilter": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "Ids",
+                  "SiteUrl",
+                  "tenantFilter"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Sharepoint.SiteRecycleBin.ReadWrite"
+      }
+    },
     "/api/ExecDeleteSafeLinksPolicy": {
       "post": {
         "summary": "ExecDeleteSafeLinksPolicy",

@@ -44,6 +44,7 @@ function Invoke-ListSiteRecycleBin {
         $Body = @($Items | ForEach-Object {
                 [PSCustomObject]@{
                     Id            = $_.Id
+                    Tenant        = $TenantFilter
                     Title         = $_.Title
                     LeafName      = $_.LeafName
                     DirName       = $_.DirName
