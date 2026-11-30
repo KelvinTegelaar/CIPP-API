@@ -19,7 +19,7 @@ function Invoke-ExternalCSPRequest {
 
     # Every call to the provider goes through here, so this is the one place the feature flag is enforced.
     if ((Get-CIPPFeatureFlag -Id 'ExternalCSP').Enabled -ne $true) {
-        throw 'The External CSP integration is turned off. Enable it in Application Settings > Features.'
+        throw [System.ArgumentException]::new('The External CSP integration is turned off. Enable it in Application Settings > Features.')
     }
 
     $Table = Get-CIPPTable -TableName Extensionsconfig
@@ -38,19 +38,19 @@ function Invoke-ExternalCSPRequest {
             $CallerRoles = @()
         }
         if (-not ($CallerRoles | Where-Object { $AllowedRoles -contains $_ })) {
-            throw 'This caller is not allowed to modify CSP subscriptions.'
+            throw [System.UnauthorizedAccessException]::new('This caller is not allowed to modify CSP subscriptions.')
         }
     }
 
     $Url = $Config."$($Action)Url"
     if ($Url -notmatch '^https://') {
-        throw "The External CSP $Action URL is not configured, or is not an https:// URL."
+        throw [System.ArgumentException]::new("The External CSP $Action URL is not configured, or is not an https:// URL.")
     }
 
     if ($Action -ne 'Test') {
         $TenantId = (Get-Tenants -TenantFilter $TenantFilter).customerId
         if (-not $TenantId) {
-            throw "Could not resolve a tenant ID for '$TenantFilter'."
+            throw [System.Management.Automation.ItemNotFoundException]::new("Could not resolve a tenant ID for '$TenantFilter'.")
         }
     }
 
@@ -58,7 +58,7 @@ function Invoke-ExternalCSPRequest {
     # or custom headers JSON depending on the type.
     $Secret = ([string](Get-ExtensionAPIKey -Extension 'ExternalCSP')).Trim()
     if (-not $Secret) {
-        throw 'The External CSP authentication secret is not set.'
+        throw [System.ArgumentException]::new('The External CSP authentication secret is not set.')
     }
     # Secrets are often pasted with the scheme or header name still attached; send each only once.
     $AuthHeader = switch ([string]$Config.AuthType.value) {
@@ -78,7 +78,7 @@ function Invoke-ExternalCSPRequest {
                 # No username entered, but the secret is already in username:password form.
                 @{ Authorization = 'Basic {0}' -f [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Secret)) }
             } else {
-                throw 'External CSP basic authentication needs a username.'
+                throw [System.ArgumentException]::new('External CSP basic authentication needs a username.')
             }
         }
         'CustomHeaders' {
@@ -94,7 +94,7 @@ function Invoke-ExternalCSPRequest {
                 }
             }
             if ($CustomHeaders.Count -eq 0) {
-                throw 'The External CSP custom headers must be a JSON object, for example {"x-api-key":"value"}.'
+                throw [System.ArgumentException]::new('The External CSP custom headers must be a JSON object, for example {"x-api-key":"value"}.')
             }
             $CustomHeaders
         }

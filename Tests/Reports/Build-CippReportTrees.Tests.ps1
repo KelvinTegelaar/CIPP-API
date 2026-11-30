@@ -279,6 +279,38 @@ Describe 'Report tree builders' {
         ($r.Blocks | Where-Object { $_.type -eq 'alertbox' -and $_.title -like 'Case Level:*' }).title | Should -Be 'Case Level: Low'
         $Actions = @(($r.Blocks | Where-Object { $_.type -eq 'richtable' -and $_.columns[0].header -eq 'Priority' }).rows)
         @($Actions.tag) | Should -Be @('Monitor')
+        ($r.Blocks | Where-Object { $_.type -eq 'clearbox' -and $_.title -eq '[Pass] No indicators of compromise' }) | Should -Not -BeNullOrEmpty
+        Test-Report $r 'Security Incident Report'
+    }
+
+    It 'NHI: states every scored signal in What We Found and never shows the pass box for a case that scored' {
+        $In = '2026-11-25T10:00:00Z'
+        $Data = [pscustomobject]@{
+            DisplayName      = 'Sync App'; AppId = 'a1'; ExtractedAt = '2026-11-27T00:00:00Z'; StartDate = '2026-11-20T00:00:00Z'
+            Score            = [pscustomobject]@{ Level = 'Critical'; Breakdown = @(
+                    [pscustomobject]@{ Signal = 'AccessGranted'; Description = 'A permission, consent or directory role was given to the app in the window'; Weight = 2; Count = 1; Applied = $true }
+                    [pscustomobject]@{ Signal = 'CriticalDirectoryActions'; Description = 'The app changed domain federation, roles, Conditional Access, tenant policy or app ownership'; Weight = 5; Count = 1; Applied = $true }
+                    [pscustomobject]@{ Signal = 'FlaggedDirectoryActions'; Description = 'The app created, changed or reset users, groups, consents or security info'; Weight = 2; Count = 1; Applied = $true }
+                    [pscustomobject]@{ Signal = 'NewApp'; Description = 'The app was added to the tenant in the window'; Weight = 1; Count = 1; Applied = $true }
+                )
+            }
+            Changes          = @([pscustomobject]@{ ActivityDateTime = $In; Activity = 'Add delegated permission grant'; Kind = 'Grant'; InitiatedBy = 'admin@contoso.com'; InWindow = $true; Flagged = $true })
+            DirectoryActions = @(
+                [pscustomobject]@{ ActivityDateTime = $In; Activity = 'Update policy'; Kind = 'Directory'; Severity = 'Critical'; InWindow = $true; Targets = @([pscustomobject]@{ DisplayName = 'CrossTenantAccessPolicy' }) }
+                [pscustomobject]@{ ActivityDateTime = $In; Activity = 'Update user'; Kind = 'Directory'; Severity = 'Flagged'; InWindow = $true; Targets = @([pscustomobject]@{ UserPrincipalName = 'bob@contoso.com' }) }
+            )
+        }
+        $r = Build-CippNhiReportTree -TenantName 'Contoso' -NhiData $Data
+        ($r.Blocks | Where-Object { $_.type -eq 'clearbox' -and $_.title -eq '[Pass] No indicators of compromise' }) | Should -BeNullOrEmpty
+        $Heading = [array]::FindIndex(@($r.Blocks), [Predicate[object]] { param($b) $b.type -eq 'blank' -and $b.title -eq 'What We Found' })
+        $Found = @(($r.Blocks[($Heading + 1)..($r.Blocks.Count - 1)] | Where-Object { $_.type -eq 'richbullets' } | Select-Object -First 1).items.text)
+        $Found | Should -Contain 'The app made 1 critical directory change(s) in the window (Update policy: CrossTenantAccessPolicy): domain federation, roles, Conditional Access, tenant policy or app ownership.'
+        $Found | Should -Contain 'The app created, changed or reset users, groups, consents or security info 1 time(s) in the window (Update user: bob@contoso.com).'
+        $Found | Should -Contain '1 permission(s), consent(s) or role(s) were given to the app in the window, by admin@contoso.com.'
+        $Found | Should -Contain 'The app was added to the tenant in the window.' -Because 'a signal without its own sentence uses the score description'
+        $Glance = @(($r.Blocks | Where-Object { $_.type -eq 'richtable' -and $_.columns[0].header -eq 'Check' }).rows)
+        ($Glance | Where-Object area -EQ 'Permissions granted to the app (in window)').result | Should -Be '1 flagged'
+        ($Glance | Where-Object area -EQ 'Changes to the app (in window)').result | Should -Be 'Clear' -Because 'a grant is counted once, as a permission'
         Test-Report $r 'Security Incident Report'
     }
 }

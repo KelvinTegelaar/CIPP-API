@@ -29,7 +29,7 @@ function Invoke-ListCSPLicenses {
         } else {
             "Could not load CSP licenses from Sherweb. Check that the Sherweb integration is enabled and its credentials are valid. $Reason"
         }
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return [HttpResponseContext]@{

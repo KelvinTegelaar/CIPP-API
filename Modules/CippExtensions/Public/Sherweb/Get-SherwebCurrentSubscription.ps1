@@ -12,7 +12,7 @@ function Get-SherwebCurrentSubscription {
     }
 
     if ([string]::IsNullOrEmpty($CustomerId)) {
-        throw 'No Sherweb mapping found'
+        throw [System.Management.Automation.ItemNotFoundException]::new('No Sherweb mapping found')
     }
 
     Write-Information "Getting current subscription for $CustomerId"

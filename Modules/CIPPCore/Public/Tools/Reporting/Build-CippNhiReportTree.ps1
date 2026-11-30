@@ -109,6 +109,15 @@ function Build-CippNhiReportTree {
     $Persistence = @($DirectoryActions.Where({ $_.Kind -eq 'AppPersistence' }))
     $PersistenceInWindow = @($Persistence.Where({ $_.InWindow }))
     $OtherActions = @($DirectoryActions.Where({ $_.Kind -ne 'Elevation' -and $_.Kind -ne 'AppPersistence' -and $_.InWindow -and $_.Severity -ne 'Info' }))
+    $CriticalActions = @($OtherActions.Where({ $_.Severity -eq 'Critical' }))
+    $FlaggedActions = @($OtherActions.Where({ $_.Severity -ne 'Critical' }))
+    $ActionLabel = {
+        param($Action)
+        $Target = @($Action.Targets)[0]
+        $TargetName = if ($Target.DisplayName) { $Target.DisplayName } else { $Target.UserPrincipalName }
+        if ($TargetName) { "$($Action.Activity): $TargetName" } else { [string]$Action.Activity }
+    }
+    $GrantsInWindow = @($FlaggedChanges.Where({ $_.Kind -eq 'Grant' }))
     $PermissionsInWindow = @($Nhi.AppRoleAssignments | Where-Object { $_ -and $_.InWindow })
     $ConsentsInWindow = @($Nhi.Consents | Where-Object { $_ -and (-not $WindowStart -or (& $ToTime $_.ActivityDateTime) -ge $WindowStart) })
     $Risk = $Nhi.RiskState
@@ -130,6 +139,9 @@ function Build-CippNhiReportTree {
         if ($UntrustedFederated.Count) { "$($UntrustedFederated.Count) federated credential(s) let an identity provider CIPP does not recognise, or another Entra tenant, sign in as the $Kind." }
         if ($HighElevations.Count) { "The $Kind granted $($HighElevations.Count) high-impact permission(s) or directory role(s) ($(& $ListNames @($HighElevations | ForEach-Object { $_.Permission }))). That access stays after the $Kind is disabled." }
         if ($PersistenceInWindow.Count) { "The $Kind created apps, or put credentials or owners on other apps, $($PersistenceInWindow.Count) time(s) ($(& $ListNames @($PersistenceInWindow | ForEach-Object { $_.TargetDisplayName } | Select-Object -Unique))). Each can keep access after this $Kind is disabled." }
+        if ($CriticalActions.Count) { "The $Kind made $($CriticalActions.Count) critical directory change(s) in the window ($(& $ListNames @($CriticalActions | ForEach-Object { & $ActionLabel $_ } | Select-Object -Unique))): domain federation, roles, Conditional Access, tenant policy or app ownership." }
+        if ($FlaggedActions.Count) { "The $Kind created, changed or reset users, groups, consents or security info $($FlaggedActions.Count) time(s) in the window ($(& $ListNames @($FlaggedActions | ForEach-Object { & $ActionLabel $_ } | Select-Object -Unique)))." }
+        if ($GrantsInWindow.Count) { "$($GrantsInWindow.Count) permission(s), consent(s) or role(s) were given to the $Kind in the window, by $(& $ListNames @($GrantsInWindow | ForEach-Object { $_.InitiatedBy } | Select-Object -Unique))." }
         if ($OwnersAdded.Count) { "$($OwnersAdded.Count) owner(s) were added in the window. An owner can add a credential and act with the $Kind's access." }
         if ($RedirectChanges.Count) { "The redirect URIs, where sign-in codes and tokens are sent, were changed $($RedirectChanges.Count) time(s) in the window." }
         if ($AudienceChanges.Count) { 'The app was opened to other organisations in the window.' }
@@ -140,6 +152,17 @@ function Build-CippNhiReportTree {
         if ($SignalCount.ContainsKey('ConsentBurst')) { "$($SignalCount['ConsentBurst']) users consented to the app in the window, a pattern seen in consent phishing." }
         if ($SignalCount.ContainsKey('DormantAwakened')) { "The $Kind had not signed in for the $BaselineDays days before the window, then signed in during it." }
     )
+    # Every scored signal is stated: those without a sentence above use the score's own description
+    $Described = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
+            'RogueAppMatch', 'DisabledByMicrosoft', 'ConfirmedCompromised', 'RiskyHigh', 'RiskyMedium', 'RiskyLow', 'AttackerIPs',
+            'CredentialAdded', 'CredentialAddedByApp', 'CredentialBackdated', 'FlaggedCredentialUsed', 'UntrustedFederatedCredential',
+            'SelfElevation', 'AppElevation', 'UserElevation', 'ElevationChain', 'LateralCredentialAdds', 'AppsCreated',
+            'CriticalDirectoryActions', 'FlaggedDirectoryActions', 'AccessGranted', 'AccessGrantedByApp', 'OwnerAdded',
+            'RedirectUriChanged', 'AudienceChanged', 'MassMailboxAccess', 'MassFileAccess', 'AttackerWorkload', 'NewMailSending',
+            'NewAnonymousLinks', 'InboxRulesByApp', 'ConsentBurst', 'DormantAwakened'))
+    $Found = @($Found) + @(foreach ($Signal in $Applied) {
+            if (-not $Described.Contains([string]$Signal.Signal)) { "$($Signal.Description)$(if ([int]$Signal.Count -gt 1) { " ($([int]$Signal.Count))" })." }
+        })
 
     # ============================================================================================
     # Results roll-up: every check as one row, flagged (with a high-risk sub-count) or clear
@@ -150,8 +173,9 @@ function Build-CippNhiReportTree {
         @{ area = 'Attacker network addresses'; count = $AttackerIPs.Count; danger = $ActiveAttackerIPs }
         @{ area = 'Suspicious network addresses'; count = $SuspiciousIPs.Count }
         @{ area = 'Flagged credentials'; count = $FlaggedCredentials.Count + $UntrustedFederated.Count; danger = $UsedFlaggedCredentials.Count + $UntrustedFederated.Count }
-        @{ area = 'Changes to the app (in window)'; count = $FlaggedChanges.Count }
-        @{ area = 'Permissions granted to the app (in window)'; count = $PermissionsInWindow.Count }
+        @{ area = 'Changes to the app (in window)'; count = $FlaggedChanges.Count - $GrantsInWindow.Count }
+        # the audit log and the assignment list can each miss a grant the other holds
+        @{ area = 'Permissions granted to the app (in window)'; count = [Math]::Max($GrantsInWindow.Count, $PermissionsInWindow.Count) }
         @{ area = 'Access the app granted (in window)'; count = $ElevationsInWindow.Count; danger = $HighElevations.Count }
         @{ area = 'Apps it created or took over (in window)'; count = $PersistenceInWindow.Count; danger = $PersistenceInWindow.Count }
         @{ area = 'Other directory changes (in window)'; count = $OtherActions.Count; danger = @($OtherActions.Where({ $_.Severity -eq 'Critical' })).Count }
@@ -327,6 +351,8 @@ function Build-CippNhiReportTree {
     if ($Found.Count -gt 0) {
         $b.Add((New-CippReportParagraph -Html ('<p>In plain terms, this is what the investigation established about <b>{0}</b>:</p>' -f $Encode::HtmlEncode($AppName))))
         $b.Add((New-CippReportBullets -Items @($Found | ForEach-Object { @{ text = $_ } })))
+    } elseif ($FlaggedAreas -gt 0 -or $Applied.Count -gt 0) {
+        $b.Add((New-CippReportParagraph -Text 'No single finding stands out on its own. Review the signals that contributed to the score and the checks below.'))
     } else {
         $b.Add((New-CippReportClearBox -Title '[Pass] No indicators of compromise' -Content "None of the investigation's checks returned evidence that the $Kind was misused, or its credentials or access changed, during the window."))
     }

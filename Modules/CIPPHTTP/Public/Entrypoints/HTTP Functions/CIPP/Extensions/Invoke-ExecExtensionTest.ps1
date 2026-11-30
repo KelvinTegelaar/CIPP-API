@@ -159,8 +159,8 @@ Function Invoke-ExecExtensionTest {
             }
         }
     } catch {
-        $StatusCode = [HttpStatusCode]::InternalServerError
-        $Results = [pscustomobject]@{'Results' = "Failed to connect: $($_.Exception.Message). Line $($_.InvocationInfo.ScriptLineNumber)" }
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+        $Results = [pscustomobject]@{'Results' = "Failed to connect: $($_.Exception.Message)" }
     }
 
     return ([HttpResponseContext]@{

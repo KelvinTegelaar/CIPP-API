@@ -13,6 +13,7 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($Context) [pscustomobject]@{ config = '{}' } }
     function Invoke-ExternalCSPRequest { param($Action) }
     . "$PSScriptRoot/../../Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/CIPP/Extensions/Invoke-ExecExtensionTest.ps1"
+    . "$PSScriptRoot/../../Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1"
 
     $script:Request = [pscustomobject]@{ Query = @{ extensionName = 'ExternalCSP' }; Headers = @{} }
 }
@@ -31,5 +32,12 @@ Describe 'Invoke-ExecExtensionTest ExternalCSP' {
         $Response = Invoke-ExecExtensionTest -Request $script:Request
         $Response.StatusCode | Should -Be 500
         $Response.Body.Results | Should -BeLike 'Failed to connect*Invalid API key*'
+    }
+
+    It 'reports a missing configuration as a 400 without a script line number' {
+        Mock Invoke-ExternalCSPRequest { throw [System.ArgumentException]::new('The External CSP Test URL is not configured, or is not an https:// URL.') }
+        $Response = Invoke-ExecExtensionTest -Request $script:Request
+        $Response.StatusCode | Should -Be 400
+        $Response.Body.Results | Should -Be 'Failed to connect: The External CSP Test URL is not configured, or is not an https:// URL.'
     }
 }
