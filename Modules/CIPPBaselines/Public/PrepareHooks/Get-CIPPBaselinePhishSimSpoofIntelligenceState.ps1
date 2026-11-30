@@ -24,7 +24,7 @@ function Get-CIPPBaselinePhishSimSpoofIntelligenceState {
     }
 
     $Allowed = @(@($Item.Variables.AllowedDomains) | ForEach-Object { "$($_.value ?? $_)" } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($Allowed.Count -eq 0) { return @{ Current = $null } }
+    if ($Allowed.Count -eq 0) { return @{ Current = $null; ConfigError = $true } }
     $RemoveExtra = [bool]($Item.Variables.RemoveExtraDomains -eq $true)
 
     $ExistingInfra = @($SpoofItems | ForEach-Object { "$($_.SendingInfrastructure)" })
@@ -34,7 +34,7 @@ function Get-CIPPBaselinePhishSimSpoofIntelligenceState {
     $Current = [PSCustomObject]@{ missingDomains = @($Missing) }
     $ExtraItems = @()
     if ($RemoveExtra) {
-        $ExtraItems = @($SpoofItems | Where-Object { $Allowed -notcontains "$($_.SendingInfrastructure)" })
+        $ExtraItems = @($SpoofItems.Where({ $Allowed -notcontains "$($_.SendingInfrastructure)" }))
         $Expected | Add-Member -NotePropertyName 'extraDomains' -NotePropertyValue @()
         $Current | Add-Member -NotePropertyName 'extraDomains' -NotePropertyValue @($ExtraItems | ForEach-Object { "$($_.SendingInfrastructure)" } | Sort-Object)
     }

@@ -320,7 +320,7 @@ function Push-BECRun {
                 # Inbox-rule, safelist and sharing changes are all user-scoped to the same mailbox and window;
                 # only their operations differ, and the unified-audit-log session is the slow part. One combined
                 # search feeds all three (partitioned by operation locally) instead of three separate sessions.
-                $RuleOps = @('New-InboxRule', 'Set-InboxRule', 'Remove-InboxRule', 'UpdateInboxRules')
+                $RuleOps = @('New-InboxRule', 'Set-InboxRule', 'Remove-InboxRule', 'Enable-InboxRule', 'UpdateInboxRules')
                 $SafelistOps = @('Set-MailboxJunkEmailConfiguration')
                 $SharingOps = @('SharingSet', 'SharingInvitationCreated', 'AnonymousLinkCreated', 'AnonymousLinkUpdated', 'SecureLinkCreated', 'SecureLinkUpdated', 'AddedToSecureLink', 'CompanyLinkCreated')
                 $ChangeSearch = $null
@@ -374,7 +374,8 @@ function Push-BECRun {
                 }
 
                 # inbox rules carry no timestamps, so 'recent' = name-matches an audit event in the window; Outlook-client changes (UpdateInboxRules) carry no rule name and stay unflagged
-                $RecentRuleNames = @($RuleChangesLog | Where-Object { $_.Operation -in 'New-InboxRule', 'Set-InboxRule' } | ForEach-Object { ($_.RuleName -split '\\')[-1] })
+                # Enable-InboxRule counts because re-enabling an old forwarder makes it live again
+                $RecentRuleNames = @($RuleChangesLog | Where-Object { $_.Operation -in 'New-InboxRule', 'Set-InboxRule', 'Enable-InboxRule' } | ForEach-Object { ($_.RuleName -split '\\')[-1] })
                 $LowVisibilityRegex = [string]$Heuristics.inboxRules.lowVisibilityFolderRegex
                 $SensitiveNameRegex = [string]$Heuristics.inboxRules.sensitiveNameRegex
                 $SensitiveKeywordRegex = [string]$Heuristics.inboxRules.sensitiveKeywordRegex
@@ -589,7 +590,7 @@ function Push-BECRun {
             }
 
             'Tenant' {
-                $HasIntune = & $HasPlan 'INTUNE_A', 'MDM_Services', 'EMS', 'SCCM', 'MICROSOFTINTUNEPLAN1'
+                $HasIntune = & $HasPlan 'INTUNE_A', 'MDM_Services', 'EMS', 'SCCM', 'MICROSOFTINTUNEPLAN1', 'INTUNE_EDU'
                 # The rogue-application catalog (CIPP MaliciousApps.json + the Huntress feed) keyed by lowercase
                 # appId; shared with the consent collector so every section matches the same list.
                 $RogueAppFeed = Get-CIPPBecRogueAppFeed
@@ -885,8 +886,9 @@ function Push-BECRun {
                 Write-Information 'Full scope: risk state'
                 $Risk = if ($HasEntraP2) { & $Collect 'RiskState' { Get-CIPPBecRiskState -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate } } else { & $Skip 'requires Entra ID P2 (Identity Protection)' }
                 & $Mark 'RiskState' $Risk
-                # MailRecords: the raw records, for the attacker-activity pass (not part of the case)
-                & $Save @{ MailActivity = @($Activity.Data); MailActivitySummary = $Activity.Summary; MailRecords = @($Activity.Records | Where-Object { $_ }); RiskState = $Risk.Data }
+                & $Save @{ MailActivity = @($Activity.Data); MailActivitySummary = $Activity.Summary; RiskState = $Risk.Data }
+                # The raw records are for the attacker-activity pass only (not part of the case), so they get a row no other phase reads
+                Set-CIPPBecRunState -CaseId $CaseId -Section 'z-MailRecords' -Values @{ MailRecords = @($Activity.Records | Where-Object { $_ }) }
             }
 
             { $_ -in @('IPAnalysis', 'IPPeers') } {

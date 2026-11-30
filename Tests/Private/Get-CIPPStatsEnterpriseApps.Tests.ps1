@@ -1,6 +1,7 @@
 # Pester tests for Get-CIPPStatsEnterpriseApps: non-Microsoft, non-default enterprise apps counted by the tenants they appear in.
 
 BeforeAll {
+    $script:SavedAppId = $env:ApplicationID
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     if (-not ('CIPP.CippJson' -as [type])) { Add-Type -Path (Join-Path $RepoRoot 'Shared/CIPPSharp/bin/CIPPSharp.dll') }
     function Get-CIPPDbItem { param($Partition, $Type) }
@@ -46,10 +47,36 @@ Describe 'Get-CIPPStatsEnterpriseApps' {
         $r.Count | Should -Be 2
         $r[0].ID | Should -Be 'app-a'
         $r[0].DisplayName | Should -Be 'MyEnterpriseApp'
+        $r[0].AppOwnerTenantId | Should -Be '11111111-1111-1111-1111-111111111111'
         $r[0].Count | Should -Be 2
         $r[1].ID | Should -Be 'app-c'
+        $r[1].AppOwnerTenantId | Should -Be '22222222-2222-2222-2222-222222222222'
         $r[1].Count | Should -Be 1
         Should -Invoke Get-CIPPDbItem -Times 2 -Exactly -ParameterFilter { $Partition -in 't1.com', 't2.com' -and $Type -eq 'ServicePrincipals' }
+    }
+
+    It 'skips apps registered by the tenant they were found in' {
+        $env:ApplicationID = 'cipp-sam-app'
+        Mock Get-Tenants {
+            [pscustomobject]@{ defaultDomainName = 't1.com'; customerId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }
+            [pscustomobject]@{ defaultDomainName = 't2.com'; customerId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' }
+        }
+        Mock Get-CIPPDbItem {
+            $Rows = @{}
+            $Rows['t1.com'] = @(
+                (New-Row @{ id = '1'; appId = 'own-app'; displayName = 'Contoso Payroll Sync'; appOwnerOrganizationId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'; servicePrincipalType = 'Application' })
+                (New-Row @{ id = '2'; appId = 'saas-app'; displayName = 'SaaS App'; appOwnerOrganizationId = '11111111-1111-1111-1111-111111111111'; servicePrincipalType = 'Application' })
+            )
+            # Another tenant's app is still a third-party app from t2's point of view
+            $Rows['t2.com'] = @(
+                (New-Row @{ id = '3'; appId = 'own-app'; displayName = 'Contoso Payroll Sync'; appOwnerOrganizationId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'; servicePrincipalType = 'Application' })
+            )
+            $Rows[$Partition]
+        }
+        $r = @(Get-CIPPStatsEnterpriseApps)
+        $r.Count | Should -Be 2
+        ($r | Where-Object ID -EQ 'own-app').Count | Should -Be 1
+        ($r | Where-Object ID -EQ 'saas-app').Count | Should -Be 1
     }
 
     It 'returns an empty list when the read fails' {
@@ -57,4 +84,8 @@ Describe 'Get-CIPPStatsEnterpriseApps' {
         Mock Get-CIPPDbItem { throw 'boom' }
         @(Get-CIPPStatsEnterpriseApps).Count | Should -Be 0
     }
+}
+
+AfterAll {
+    $env:ApplicationID = $script:SavedAppId
 }

@@ -55,6 +55,11 @@
     "description": "Authentication methods policy configuration"
   },
   {
+    "type": "DirectoryRecommendationConfiguration",
+    "friendlyName": "Recommendation Settings",
+    "description": "Whether Entra emails admins about new recommendations"
+  },
+  {
     "type": "DirectoryRecommendations",
     "friendlyName": "Directory Recommendations",
     "description": "Azure AD directory recommendations"
@@ -78,6 +83,11 @@
     "type": "CrossTenantAccessPolicy",
     "friendlyName": "Cross-Tenant Access Policy",
     "description": "Cross-tenant access policy configuration"
+  },
+  {
+    "type": "CrossTenantPartners",
+    "friendlyName": "Cross-Tenant Partner Organisations",
+    "description": "Cross-tenant access settings for each partner organisation"
   },
   {
     "type": "DefaultAppManagementPolicy",
@@ -261,6 +271,11 @@
     "description": "Exchange Online DKIM signing configuration"
   },
   {
+    "type": "ExoActiveSyncOrganizationSettings",
+    "friendlyName": "ActiveSync Organization Settings",
+    "description": "Default access level for new mobile devices (Allow, Block or Quarantine)"
+  },
+  {
     "type": "ExoOrganizationConfig",
     "friendlyName": "Exchange Organization Config",
     "description": "Exchange Online organization configuration"
@@ -351,6 +366,11 @@
     "description": "High Volume Email accounts"
   },
   {
+    "type": "MobileDevices",
+    "friendlyName": "Mobile Devices",
+    "description": "Exchange ActiveSync and Outlook mobile devices with their access state"
+  },
+  {
     "type": "CASMailboxes",
     "friendlyName": "CAS Mailboxes",
     "description": "Client Access Server mailbox settings"
@@ -363,7 +383,7 @@
   {
     "type": "MailboxMessageConfiguration",
     "friendlyName": "Mailbox Message Configuration",
-    "description": "Default compose font name, size and colour of every user and shared mailbox (collected on demand)"
+    "description": "Outlook on the web compose settings (font, undo send, From/Bcc, read receipts) of every user and shared mailbox (collected on demand)"
   },
   {
     "type": "MailboxUsage",
@@ -493,6 +513,11 @@
     "description": "BitLocker encryption states for managed devices; Windows 365 Cloud PCs are marked encryptedByPlatform"
   },
   {
+    "type": "ManagedDeviceProtectionStates",
+    "friendlyName": "Managed Device Defender State",
+    "description": "Microsoft Defender antivirus state reported by each Intune managed device"
+  },
+  {
     "type": "IntuneAppProtectionPolicies",
     "friendlyName": "Intune App Protection Policies",
     "description": "Intune app protection policies for iOS and Android"
@@ -536,6 +561,16 @@
     "type": "DefenderCVEs",
     "friendlyName": "Defender CVEs",
     "description": "All Defender CVEs for Devices"
+  },
+  {
+    "type": "DefenderMachines",
+    "friendlyName": "Defender Devices",
+    "description": "Devices in Microsoft Defender for Endpoint with their health and antivirus status"
+  },
+  {
+    "type": "DefenderIndicators",
+    "friendlyName": "Defender Indicators",
+    "description": "Custom file, certificate, IP, URL and domain indicators in Microsoft Defender for Endpoint"
   },
   {
     "type": "AdminReportSettings",
@@ -745,6 +780,18 @@
     "collectedBy": "ExoPhishSimConfig",
     "friendlyName": "Phishing Simulation URL Allow Items",
     "description": "Advanced delivery URL allow entries for phishing simulations"
+  },
+  {
+    "type": "ExoSecOpsOverridePolicy",
+    "collectedBy": "ExoSecOpsConfig",
+    "friendlyName": "SecOps Override Policy",
+    "description": "Advanced delivery SecOps mailbox override policy"
+  },
+  {
+    "type": "ExoSecOpsOverrideRule",
+    "collectedBy": "ExoSecOpsConfig",
+    "friendlyName": "SecOps Override Rule",
+    "description": "Advanced delivery SecOps mailbox override rule and the policy it is bound to"
   },
   {
     "type": "ComplianceRetentionPolicies",

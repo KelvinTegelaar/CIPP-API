@@ -5,7 +5,7 @@ Function Invoke-ExecExtensionTest {
     .ROLE
         CIPP.Extension.Read
     .DESCRIPTION
-        Tests the stored credentials for a configured third-party integration and reports whether CIPP can connect. extensionName selects which one: HaloPSA, Syncro, Gradient, NinjaOne, PWPush, Hudu, Sherweb, HIBP or GitHub.
+        Tests the stored credentials for a configured third-party integration and reports whether CIPP can connect. extensionName selects which one: HaloPSA, Syncro, Gradient, NinjaOne, PWPush, Hudu, Sherweb, ExternalCSP, HIBP, GitHub or CyberDrainManagedBaselines.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -98,7 +98,7 @@ Function Invoke-ExecExtensionTest {
                 }
             }
             'Hudu' {
-                Connect-HuduAPI -configuration $Configuration
+                Connect-HuduAPI
                 $HuduInfoErrors = $null
                 $Version = Get-HuduAppInfo -ErrorAction SilentlyContinue -ErrorVariable HuduInfoErrors 3>$null
                 if ($Version.version -and $Version.version -ne '0.0.0.0') {
@@ -117,6 +117,10 @@ Function Invoke-ExecExtensionTest {
                     $StatusCode = [HttpStatusCode]::InternalServerError
                     $Results = [pscustomobject]@{'Results' = 'Failed to connect to Sherweb, check your API credentials and try again.' }
                 }
+            }
+            'ExternalCSP' {
+                $null = Invoke-ExternalCSPRequest -Action Test
+                $Results = [pscustomobject]@{'Results' = 'Successfully connected to the CSP provider' }
             }
             'HIBP' {
                 $ConnectionTest = Get-HIBPConnectionTest
@@ -143,10 +147,20 @@ Function Invoke-ExecExtensionTest {
                     $Results = [pscustomobject]@{ 'Results' = 'Failed to connect to GitHub. Check your API credentials and try again.' }
                 }
             }
+            'CyberDrainManagedBaselines' {
+                try {
+                    $Account = Invoke-ManagedBaselinesRequest -Path 'PartnerAccount'
+                } catch {
+                    $StatusCode = [HttpStatusCode]::InternalServerError
+                    $Results = [pscustomobject]@{ 'Results' = "Failed to connect to CyberDrain Managed Baselines: $($_.Exception.Message)" }
+                    break
+                }
+                $Results = [pscustomobject]@{ 'Results' = "Successfully connected to CyberDrain Managed Baselines as $($Account.partnerName)." }
+            }
         }
     } catch {
-        $StatusCode = [HttpStatusCode]::InternalServerError
-        $Results = [pscustomobject]@{'Results' = "Failed to connect: $($_.Exception.Message). Line $($_.InvocationInfo.ScriptLineNumber)" }
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+        $Results = [pscustomobject]@{'Results' = "Failed to connect: $($_.Exception.Message)" }
     }
 
     return ([HttpResponseContext]@{

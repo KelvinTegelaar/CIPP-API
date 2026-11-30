@@ -48,6 +48,8 @@ function New-CIPPTemplateRun {
     }
     if ($TemplateSettings.templateRepo) {
         Write-Information 'Grabbing data from community repo'
+        # No repository switch selected keeps the old behaviour of importing every file
+        $RepoTypes = @(foreach ($Key in 'standardsconfig', 'groupTemplates', 'policyTemplates', 'caTemplates') { if ($TemplateSettings[$Key] -eq $true) { $Key } })
         try {
             $Files = (Get-GitHubFileTree -FullName $TemplateSettings.templateRepo.value -Branch $TemplateSettings.templateRepoBranch.value).tree | Where-Object { $_.path -match '.json$' -and $_.path -notmatch 'NativeImport' } | Select-Object *, @{n = 'html_url'; e = { "https://github.com/$($SplatParams.FullName)/tree/$($SplatParams.Branch)/$($_.path)" } }, @{n = 'name'; e = { ($_.path -split '/')[ -1 ] -replace '\.json$', '' } }
             #if there is a migration table file, file the file. Store the file contents in $migrationtable
@@ -61,7 +63,7 @@ function New-CIPPTemplateRun {
             }
 
             foreach ($File in $Files) {
-                if ($File.name -eq 'MigrationTable' -or $file.name -match 'ALLOWED COUNTRIES') { continue }
+                if ($File.name -eq 'MigrationTable' -or $file.name -match 'ALLOWED COUNTRIES' -or $File.path -match '(^|/)NamedLocations/') { continue }
                 Write-Information "Processing template file $($File.name) - Sanitized as $(Get-SanitizedFilename -filename $File.name)"
                 $ExistingTemplate = $ExistingTemplates | Where-Object { (![string]::IsNullOrEmpty($_.displayName) -and (Get-SanitizedFilename -filename $_.displayName) -eq (Get-SanitizedFilename -filename $File.name)) -or (![string]::IsNullOrEmpty($_.templateName) -and (Get-SanitizedFilename -filename $_.templateName) -eq (Get-SanitizedFilename -filename $File.name) ) -and ![string]::IsNullOrEmpty($_.SHA) } | Select-Object -First 1
 
@@ -78,6 +80,20 @@ function New-CIPPTemplateRun {
 
                 if (!$ExistingTemplate -or $UpdateNeeded) {
                     $Template = (Get-GitHubFileContents -FullName $TemplateSettings.templateRepo.value -Branch $TemplateSettings.templateRepoBranch.value -Path $File.path).content | ConvertFrom-Json
+                    if ($RepoTypes) {
+                        $FileType = if ($Template.RowKey) {
+                            switch -Wildcard ($Template.PartitionKey) {
+                                'StandardsTemplate*' { 'standardsconfig' }
+                                'GroupTemplate' { 'groupTemplates' }
+                                'IntuneTemplate' { 'policyTemplates' }
+                                'CATemplate' { 'caTemplates' }
+                            }
+                        } elseif ($Template.mailNickname) { 'groupTemplates' } elseif ($Template.'@odata.type' -like '*conditionalAccessPolicy*') { 'caTemplates' } else { 'policyTemplates' }
+                        if ($FileType -and $FileType -notin $RepoTypes) {
+                            Write-Information "Skipping template file $($File.name): its type is not selected for this library"
+                            continue
+                        }
+                    }
                     $ImportResult = Import-CommunityTemplate -Template $Template -SHA $File.sha -MigrationTable $MigrationTable -LocationData $LocationData -Source $TemplateSettings.templateRepo.value -Path $File.path
                     if ($ImportResult) {
                         Write-Information $ImportResult
@@ -141,6 +157,12 @@ function New-CIPPTemplateRun {
 
                             if ($ExistingPolicy -and $ExistingPolicy.PartitionKey -eq 'CATemplate') {
                                 "CA Policy $($policy.displayName) found, updating template"
+                                # Keep the %variables% added to the stored template where the policy still has those settings.
+                                if ((ConvertTo-Json -InputObject $ExistingPolicy -Depth 100 -Compress) -match '%[A-Za-z0-9_.()-]+%') {
+                                    $Dropped = [System.Collections.Generic.HashSet[string]]::new()
+                                    $Template = ConvertTo-Json -InputObject (Merge-CIPPTemplateVariable -Existing $ExistingPolicy -Captured ($Template | ConvertFrom-Json -Depth 100) -Dropped $Dropped) -Depth 100 -Compress
+                                    if ($Dropped.Count -gt 0) { "CA Policy $($policy.displayName): these variables were on settings the policy no longer has, so they were not kept: $(@($Dropped) -join ', ')" }
+                                }
                                 # Full replace: carry Package across like the Intune branches do.
                                 Add-CIPPAzDataTableEntity @Table -Entity @{
                                     JSON         = "$Template"
@@ -216,10 +238,17 @@ function New-CIPPTemplateRun {
                                     $Template = New-CIPPIntuneTemplate -TenantFilter $TenantFilter -URLName $URLName -ID $Policy.id
                                     if ($ExistingPolicy -and $ExistingPolicy.PartitionKey -eq 'IntuneTemplate') {
                                         "Policy $($Template.DisplayName) found, updating template"
+                                        $RawJson = $Template.TemplateJson
+                                        # Keep the %variables% added to the stored template where the policy still has those settings.
+                                        if ($ExistingPolicy.RAWJson -match '%[A-Za-z0-9_.()-]+%') {
+                                            $Dropped = [System.Collections.Generic.HashSet[string]]::new()
+                                            $RawJson = ConvertTo-Json -InputObject (Merge-CIPPTemplateVariable -Existing ($ExistingPolicy.RAWJson | ConvertFrom-Json -Depth 100) -Captured ($RawJson | ConvertFrom-Json -Depth 100) -Dropped $Dropped) -Depth 100 -Compress
+                                            if ($Dropped.Count -gt 0) { "Policy $($Template.DisplayName): these variables were on settings the policy no longer has, so they were not kept: $(@($Dropped) -join ', ')" }
+                                        }
                                         $object = [PSCustomObject]@{
                                             Displayname = $Template.DisplayName
                                             Description = $Template.Description
-                                            RAWJson     = $Template.TemplateJson
+                                            RAWJson     = $RawJson
                                             Type        = $Template.Type
                                             GUID        = $ExistingPolicy.GUID
                                         } | ConvertTo-Json
@@ -278,10 +307,17 @@ function New-CIPPTemplateRun {
                             $Template = New-CIPPIntuneTemplate -TenantFilter $TenantFilter -URLName 'deviceCompliancePolicies' -ID $Policy.id
                             if ($ExistingPolicy -and $ExistingPolicy.PartitionKey -eq 'IntuneTemplate') {
                                 "Intune Compliance Policy $($Template.DisplayName) found, updating template"
+                                $RawJson = $Template.TemplateJson
+                                # Keep the %variables% added to the stored template where the policy still has those settings.
+                                if ($ExistingPolicy.RAWJson -match '%[A-Za-z0-9_.()-]+%') {
+                                    $Dropped = [System.Collections.Generic.HashSet[string]]::new()
+                                    $RawJson = ConvertTo-Json -InputObject (Merge-CIPPTemplateVariable -Existing ($ExistingPolicy.RAWJson | ConvertFrom-Json -Depth 100) -Captured ($RawJson | ConvertFrom-Json -Depth 100) -Dropped $Dropped) -Depth 100 -Compress
+                                    if ($Dropped.Count -gt 0) { "Intune Compliance Policy $($Template.DisplayName): these variables were on settings the policy no longer has, so they were not kept: $(@($Dropped) -join ', ')" }
+                                }
                                 $object = [PSCustomObject]@{
                                     Displayname = $Template.DisplayName
                                     Description = $Template.Description
-                                    RAWJson     = $Template.TemplateJson
+                                    RAWJson     = $RawJson
                                     Type        = $Template.Type
                                     GUID        = $ExistingPolicy.GUID
                                 } | ConvertTo-Json -Compress
@@ -337,10 +373,17 @@ function New-CIPPTemplateRun {
                             $Template = New-CIPPIntuneTemplate -TenantFilter $TenantFilter -URLName 'managedAppPolicies' -ID $Policy.id -ODataType $Policy.'@odata.type'
                             if ($ExistingPolicy -and $ExistingPolicy.PartitionKey -eq 'IntuneTemplate') {
                                 "Intune Protection Policy $($Template.DisplayName) found, updating template"
+                                $RawJson = $Template.TemplateJson
+                                # Keep the %variables% added to the stored template where the policy still has those settings.
+                                if ($ExistingPolicy.RAWJson -match '%[A-Za-z0-9_.()-]+%') {
+                                    $Dropped = [System.Collections.Generic.HashSet[string]]::new()
+                                    $RawJson = ConvertTo-Json -InputObject (Merge-CIPPTemplateVariable -Existing ($ExistingPolicy.RAWJson | ConvertFrom-Json -Depth 100) -Captured ($RawJson | ConvertFrom-Json -Depth 100) -Dropped $Dropped) -Depth 100 -Compress
+                                    if ($Dropped.Count -gt 0) { "Intune Protection Policy $($Template.DisplayName): these variables were on settings the policy no longer has, so they were not kept: $(@($Dropped) -join ', ')" }
+                                }
                                 $object = [PSCustomObject]@{
                                     Displayname = $Template.DisplayName
                                     Description = $Template.Description
-                                    RAWJson     = $Template.TemplateJson
+                                    RAWJson     = $RawJson
                                     Type        = $Template.Type
                                     GUID        = $ExistingPolicy.GUID
                                 } | ConvertTo-Json -Compress

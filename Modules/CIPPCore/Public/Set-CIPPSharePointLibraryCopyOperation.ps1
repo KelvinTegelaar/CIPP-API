@@ -12,10 +12,13 @@ function Set-CIPPSharePointLibraryCopyOperation {
         [string]$OperationId,
 
         [Parameter(Mandatory = $true)]
-        [hashtable]$Entity
+        [hashtable]$Entity,
+
+        # Storage table. Other copy features keep their operations apart from the library copy's.
+        [string]$TableName = 'SharePointLibraryCopy'
     )
 
-    $Table = Get-CIPPTable -TableName 'SharePointLibraryCopy'
+    $Table = Get-CIPPTable -TableName $TableName
 
     $SafeTenant = $TenantFilter -replace "'", "''"
     $SafeOp = $OperationId -replace "'", "''"
@@ -35,7 +38,7 @@ function Set-CIPPSharePointLibraryCopyOperation {
         return
     }
 
-    $ChunkRows = @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and startswith(RowKey, '$SafeOp`_')")
+    $ChunkRows = @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and RowKey ge '$SafeOp`_' and RowKey lt '$SafeOp``'")
     $Existing = @($PrimaryExisting) + @($ChunkRows) | Where-Object { $_ }
 
     foreach ($Row in $Existing) {

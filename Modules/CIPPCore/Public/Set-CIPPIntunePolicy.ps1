@@ -63,6 +63,7 @@ function Set-CIPPIntunePolicy {
                 }
                 $Null = $PolicyFile | Add-Member -MemberType NoteProperty -Name 'description' -Value $Description -Force
                 $null = $PolicyFile | Add-Member -MemberType NoteProperty -Name 'displayName' -Value $DisplayName -Force
+                $TargetApps = @(foreach ($App in $PolicyFile.apps) { if ($App.mobileAppIdentifier) { @{ mobileAppIdentifier = $App.mobileAppIdentifier } } })
                 # Read-only properties Graph echoes back on a GET. They are carried in the template
                 # because the capture keeps the payload whole, and Graph rejects them on the way in.
                 $PolicyFile = $PolicyFile | Select-Object * -ExcludeProperty 'apps', id, createdDateTime, lastModifiedDateTime, version, '@odata.context', isAssigned, deployedAppCount
@@ -75,11 +76,18 @@ function Set-CIPPIntunePolicy {
                     if ($FuzzyResult.MatchType -eq 'fuzzy') {
                         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Fuzzy matched policy '$($FuzzyResult.OriginalName)' for template '$DisplayName' (distance=$($FuzzyResult.Distance))" -Sev Info
                     }
-                    $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $TenantFilter -type PATCH -body $RawJSON -ApprovalAssignParams $AssignParams
+                    # Windows policies read this unset enum back as null, and accept null on create but not on PATCH.
+                    $PatchJSON = if ($null -eq $PolicyFile.appActionIfUnableToAuthenticateUser) { ConvertTo-Json -InputObject ($PolicyFile | Select-Object * -ExcludeProperty appActionIfUnableToAuthenticateUser) -Depth 20 } else { $RawJSON }
+                    $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $TenantFilter -type PATCH -body $PatchJSON -ApprovalAssignParams $AssignParams
                     $CreateRequest = $FuzzyResult.Policy
                 } else {
                     $PostType = 'added'
                     $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL" -tenantid $TenantFilter -type POST -body $RawJSON -ApprovalAssignParams $AssignParams
+                }
+                # Graph refuses apps on PATCH; targetApps sets them on a new or existing policy alike.
+                if ($TargetApps.Count -gt 0) {
+                    $TargetAppsBody = ConvertTo-Json -InputObject @{ appGroupType = $PolicyFile.appGroupType; apps = $TargetApps } -Depth 10 -Compress
+                    $null = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($CreateRequest.id)/targetApps" -tenantid $TenantFilter -type POST -body $TargetAppsBody
                 }
             }
             'AppConfiguration' {
@@ -212,7 +220,7 @@ function Set-CIPPIntunePolicy {
                     if ($FuzzyResult.MatchType -eq 'fuzzy') {
                         Write-LogMessage -headers $Headers -API $APIName -tenant $tenantFilter -message "Fuzzy matched policy '$($FuzzyResult.OriginalName)' for template '$DisplayName' (distance=$($FuzzyResult.Distance))" -Sev Info
                     }
-                    Write-Host "Raw JSON is $RawJSON"
+                    Write-Information "Raw JSON is $RawJSON"
                     $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $tenantFilter -type PATCH -body $RawJSON -ApprovalAssignParams $AssignParams
                     $CreateRequest = $FuzzyResult.Policy
                     Write-LogMessage -headers $Headers -API $APIName -tenant $($tenantFilter) -message "Updated policy $($DisplayName) to template defaults" -Sev Info
@@ -304,7 +312,7 @@ function Set-CIPPIntunePolicy {
                     if ($FuzzyResult.MatchType -eq 'fuzzy') {
                         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Fuzzy matched policy '$($FuzzyResult.OriginalName)' for template '$DisplayName' (distance=$($FuzzyResult.Distance))" -Sev Info
                     }
-                    Write-Host 'We are editing'
+                    Write-Information 'We are editing'
                     $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $TenantFilter -type PATCH -body $RawJSON -ApprovalAssignParams $AssignParams
                     $CreateRequest = $FuzzyResult.Policy
                 } else {
@@ -327,7 +335,7 @@ function Set-CIPPIntunePolicy {
                     if ($FuzzyResult.MatchType -eq 'fuzzy') {
                         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Fuzzy matched policy '$($FuzzyResult.OriginalName)' for template '$DisplayName' (distance=$($FuzzyResult.Distance))" -Sev Info
                     }
-                    Write-Host 'We are editing'
+                    Write-Information 'We are editing'
                     $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $TenantFilter -type PATCH -body $RawJSON -ApprovalAssignParams $AssignParams
                     $CreateRequest = $FuzzyResult.Policy
 
@@ -351,7 +359,7 @@ function Set-CIPPIntunePolicy {
                     if ($FuzzyResult.MatchType -eq 'fuzzy') {
                         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Fuzzy matched policy '$($FuzzyResult.OriginalName)' for template '$DisplayName' (distance=$($FuzzyResult.Distance))" -Sev Info
                     }
-                    Write-Host 'We are editing'
+                    Write-Information 'We are editing'
                     $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $TenantFilter -type PATCH -body $RawJSON -ApprovalAssignParams $AssignParams
                     $CreateRequest = $FuzzyResult.Policy
                 } else {
@@ -404,7 +412,7 @@ function Set-CIPPIntunePolicy {
                     if ($FuzzyResult.MatchType -eq 'fuzzy') {
                         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Fuzzy matched policy '$($FuzzyResult.OriginalName)' for template '$DisplayName' (distance=$($FuzzyResult.Distance))" -Sev Info
                     }
-                    Write-Host 'We are editing'
+                    Write-Information 'We are editing'
                     $CreateRequest = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/$PlatformType/$TemplateTypeURL/$($ExistingID.Id)" -tenantid $TenantFilter -type PATCH -body $RawJSON -ApprovalAssignParams $AssignParams
                     $CreateRequest = $FuzzyResult.Policy
                 } else {
@@ -420,8 +428,8 @@ function Set-CIPPIntunePolicy {
         }
         Write-LogMessage -headers $Headers -API $APIName -tenant $($TenantFilter) -message "$($PostType) policy $($DisplayName)" -Sev Info
         if ($AssignTo) {
-            Write-Host "Assigning policy to $($AssignTo) with ID $($CreateRequest.id) and type $TemplateTypeURL for tenant $TenantFilter"
-            Write-Host "ID is $($CreateRequest.id)"
+            Write-Information "Assigning policy to $($AssignTo) with ID $($CreateRequest.id) and type $TemplateTypeURL for tenant $TenantFilter"
+            Write-Information "ID is $($CreateRequest.id)"
 
             $AssignParams.PolicyId = $CreateRequest.id
             $AssignParams.PlatformType = $PlatformType

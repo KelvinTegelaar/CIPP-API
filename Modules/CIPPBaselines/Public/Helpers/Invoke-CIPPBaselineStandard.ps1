@@ -158,9 +158,28 @@ function Invoke-CIPPBaselineStandard {
                     }
                 }
             }
+            # A one-entry multi-select arrives unwrapped to a plain string, so the declaration decides it is a list.
+            $MultipleVariables = @(($Definition.variables ?? [PSCustomObject]@{}).PSObject.Properties.Where({ $_.Value.multiple -eq $true }).Name)
             foreach ($VariableProperty in $Normalized.PSObject.Properties) {
-                if ($VariableProperty.Value -is [string] -and $VariableProperty.Value.Contains('%')) {
+                $HasToken = $VariableProperty.Value -is [string] -and $VariableProperty.Value.Contains('%')
+                if ($VariableProperty.Value -is [array] -or ($HasToken -and $MultipleVariables -contains $VariableProperty.Name)) {
+                    # Resolved as a JSON array element so a list variable expands to one entry per item.
+                    $VariableProperty.Value = @(foreach ($Entry in @($VariableProperty.Value)) {
+                            $EntryText = $Entry.value ?? $Entry
+                            if ($EntryText -is [string] -and $EntryText.Contains('%')) {
+                                Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text (ConvertTo-Json -Compress -InputObject @($EntryText)) -EscapeForJson | ConvertFrom-Json
+                            } else {
+                                $Entry
+                            }
+                        })
+                } elseif ($HasToken) {
                     $VariableProperty.Value = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text $VariableProperty.Value
+                }
+                # A switch bound to a custom variable resolves to text; compare and writes are type-strict, so make it a bool.
+                if ($VariableProperty.Value -is [string] -and "$(($Definition.variables ?? [PSCustomObject]@{}).($VariableProperty.Name).type)" -eq 'switch') {
+                    $Text = $VariableProperty.Value.Trim()
+                    if ($Text -in @('true', '1', 'yes')) { $VariableProperty.Value = $true }
+                    elseif ($Text -in @('false', '0', 'no')) { $VariableProperty.Value = $false }
                 }
             }
             $Normalized
@@ -185,7 +204,7 @@ function Invoke-CIPPBaselineStandard {
                 AlertEvent          = $null
                 CacheType           = $null
             }
-            Set-CIPPBaselineResult -Result $Skipped -Prior $null -RunId $RunId
+            if (-not $GradeOnly) { Set-CIPPBaselineResult -Result $Skipped -Prior $null -RunId $RunId }
             $Skipped
         }
 
@@ -197,13 +216,13 @@ function Invoke-CIPPBaselineStandard {
             # Built as a List: an if-expression's pipeline output unwraps one array level,
             # which silently turned every capability into its own AND-group.
             $Groups = [System.Collections.Generic.List[object]]::new()
-            if (@($Required | Where-Object { $_ -is [System.Array] }).Count -gt 0) {
+            if (@($Required.Where({ $_ -is [System.Array] })).Count -gt 0) {
                 foreach ($Entry in $Required) { $Groups.Add(@($Entry)) }
             } else {
                 $Groups.Add(@($Required))
             }
             foreach ($Group in $Groups) {
-                if (@(@($Group) | Where-Object { $Capabilities.$_ -eq $true }).Count -eq 0) { return $false }
+                if (@(@($Group).Where({ $Capabilities.$_ -eq $true })).Count -eq 0) { return $false }
             }
             $true
         }
@@ -238,11 +257,11 @@ function Invoke-CIPPBaselineStandard {
             $Names = @($Node.PSObject.Properties.Name)
             if ($Names.Count -eq 1 -and $Names[0] -eq '$anyOf') {
                 $Allowed = @($Node.'$anyOf')
-                $IsMember = @($Allowed | Where-Object {
+                $IsMember = @($Allowed.Where({
                         if ($null -eq $Current -or ('' -eq "$Current" -and $Current -isnot [bool])) { $null -eq $_ }
                         elseif ($_ -is [bool]) { $Current -is [bool] -and $_ -eq $Current }
                         else { $null -ne $_ -and $_ -eq $Current }
-                    }).Count -gt 0
+                    })).Count -gt 0
                 if ($UseCurrent -and $IsMember) { return $Current }
                 return $Allowed.Where({ $null -ne $_ }, 'First')[0]
             }
@@ -257,7 +276,7 @@ function Invoke-CIPPBaselineStandard {
         # keys are self-healed: newest by LastRun becomes Prior, siblings are deleted.
         $PriorRows = @(Get-CIPPAzDataTableEntity @ResolvedTable -Filter "PartitionKey eq '$SafeTenant' and StandardName eq '$SafeStandard'")
         $CanonicalRowKey = $Item.Standard -replace '#', '~'
-        $StaleRows = @($PriorRows | Where-Object { $_.RowKey -ne $CanonicalRowKey })
+        $StaleRows = @($PriorRows.Where({ $_.RowKey -ne $CanonicalRowKey }))
         if ($StaleRows.Count -gt 0 -and -not $GradeOnly) {
             try { Remove-CIPPAzDataTableEntity -Force @ResolvedTable -Entity $StaleRows } catch { Write-Information "Baselines: stale resolved-row cleanup for $($Item.Standard) on $TenantFilter failed: $($_.Exception.Message)" }
         }
@@ -271,7 +290,7 @@ function Invoke-CIPPBaselineStandard {
         # object for deletion. Both filter the diff; deny-delete parks the row at Delete
         # Pending instead of scoring it Accepted.
         $AcceptedPaths = $(try { if ($Prior.AcceptedPaths) { $Prior.AcceptedPaths | ConvertFrom-Json -ErrorAction Stop } } catch { $null })
-        $AcceptedKeys = @($AcceptedPaths.PSObject.Properties.Name | Where-Object { $_ })
+        $AcceptedKeys = @(@($AcceptedPaths.PSObject.Properties.Name).Where({ $_ }))
         $DenyDeleteKeys = @($AcceptedPaths.PSObject.Properties | Where-Object { $_.Name -and $_.Value.verdict -eq 'denyDelete' } | ForEach-Object { $_.Name })
         $ExpectedTemplate = & $Render $Definition.expected $Item.Variables
         $Expected = & $ResolveAnyOf $ExpectedTemplate $null $false
@@ -343,10 +362,15 @@ function Invoke-CIPPBaselineStandard {
         # and omitWhenBlank did not prune it). Pruned/optional blanks are legitimate.
         $ConfiguredVariables = $Item.Variables ?? [PSCustomObject]@{}
         $RenderedExpectedJson = $(if ($null -ne $ExpectedTemplate) { ConvertTo-Json -Compress -Depth 100 -InputObject $ExpectedTemplate } else { '' })
-        $Unresolved = @(($Definition.variables ?? [PSCustomObject]@{}).PSObject.Properties | Where-Object {
-                [string]::IsNullOrEmpty("$($ConfiguredVariables.$($_.Name))") -and
-                ($_.Value.required -eq $true -or $RenderedExpectedJson.Contains(('%{0}%' -f $_.Name)))
-            } | ForEach-Object { $_.Name })
+        $Unresolved = @(($Definition.variables ?? [PSCustomObject]@{}).PSObject.Properties | ForEach-Object {
+                $Configured = $ConfiguredVariables.$($_.Name)
+                if ([string]::IsNullOrEmpty("$Configured") -and ($_.Value.required -eq $true -or $RenderedExpectedJson.Contains(('%{0}%' -f $_.Name)))) {
+                    $_.Name
+                } elseif ($_.Value.type -eq 'switch' -and $Configured -is [string] -and $Configured -ne '') {
+                    # Normalize turned every true/false into a bool, so a string here is a custom variable this tenant has no true/false value for.
+                    "$($_.Name) ('$Configured' is not true or false for this tenant)"
+                }
+            })
         if ($Unresolved.Count -gt 0) {
             if ($GradeOnly) { return $null }
             $Missing = $Unresolved -join ', '
@@ -399,6 +423,7 @@ function Invoke-CIPPBaselineStandard {
         # read.array descends into each cached row's nested array and flattens the elements
         # into the candidate set BEFORE the filters run. filter.property may be a dot-path.
         $ReadCurrent = {
+            param([switch]$AllRows)
             $Data = @((New-CIPPDbRequest -TenantFilter $TenantFilter -Type $Definition.read.cacheType).Where({ $_ }))
             if ($Definition.read.array) {
                 $Data = @(@(foreach ($Row in $Data) {
@@ -422,6 +447,7 @@ function Invoke-CIPPBaselineStandard {
                         }
                     }))
             }
+            if ($AllRows) { return , $Data }
             $Value = @($Data)[0]
             if ($Definition.read.object -and $null -ne $Value) {
                 foreach ($Segment in ($Definition.read.object -split '\.')) {
@@ -429,6 +455,52 @@ function Invoke-CIPPBaselineStandard {
                 }
             }
             $Value
+        }
+
+        # read.rows: a sweep prepare hook without the hook. Grades every cached row against read.rows.match
+        # as strings (cached Int64 3 = "3", True = true); an error row or a missing field is unreadable.
+        $ReadRows = {
+            $Key = "$($Definition.read.rows.key ?? 'id')"
+            $Match = & $Render $Definition.read.rows.match $Item.Variables
+            $Names = [System.Collections.Generic.List[string]]::new()
+            $Wanted = [System.Collections.Generic.List[string]]::new()
+            foreach ($Property in ($Match ?? [PSCustomObject]@{}).PSObject.Properties) {
+                $Names.Add($Property.Name)
+                $Wanted.Add("$($Property.Value)")
+            }
+            if ($Names.Count -eq 0) { return @{ Current = $null; NoDataReason = 'no settings are configured'; ConfigError = $true } }
+
+            $Rows = & $ReadCurrent -AllRows
+            $Offending = [System.Collections.Generic.List[string]]::new()
+            $Unreadable = [System.Collections.Generic.List[string]]::new()
+            $Total = 0
+            foreach ($Row in $Rows) {
+                $Id = $Row.$Key
+                if (-not $Id) { continue }
+                $Total++
+                if ($Row.error) { $Unreadable.Add("$Id"); continue }
+                $State = 0
+                for ($i = 0; $i -lt $Names.Count; $i++) {
+                    $Have = $Row.($Names[$i])
+                    if ($null -eq $Have) { $State = 2; break }
+                    if ("$Have" -ne $Wanted[$i]) { $State = 1 }
+                }
+                if ($State -eq 2) { $Unreadable.Add("$Id") } elseif ($State -eq 1) { $Offending.Add("$Id") }
+            }
+            if ($Total -eq 0) { return @{ Current = $null } }
+            if ($Unreadable.Count -eq $Total) {
+                return @{ Current = $null; NoDataReason = "no row of the $($Definition.read.cacheType) cache could be read ($Total of $Total failed)" }
+            }
+            $Targets = @(foreach ($Id in $Offending) { [PSCustomObject]@{ id = $Id } })
+            $Offending.Sort([System.StringComparer]::CurrentCultureIgnoreCase)
+            $Unreadable.Sort([System.StringComparer]::CurrentCultureIgnoreCase)
+            @{
+                Current = [PSCustomObject]@{
+                    offenders  = $Offending.ToArray()
+                    unreadable = $Unreadable.ToArray()
+                    targets    = $Targets
+                }
+            }
         }
 
         # Cache pre-check for TEMPLATE standards only, keyed on read.requiredCaches which only
@@ -448,7 +520,7 @@ function Invoke-CIPPBaselineStandard {
         foreach ($Argument in ($Definition.read.collectorArgs ?? [PSCustomObject]@{}).PSObject.Properties) {
             $CollectorArgs[$Argument.Name] = $Argument.Value
         }
-        if ($CacheCollector -and @($Definition.read.requiredCaches | Where-Object { $_ }).Count -gt 0) {
+        if ($CacheCollector -and @(@($Definition.read.requiredCaches).Where({ $_ })).Count -gt 0) {
             $JustRefreshed = Wait-CIPPBaselineCacheReady -TenantFilter $TenantFilter -Definition $Definition -RunId $RunId
         }
 
@@ -467,11 +539,12 @@ function Invoke-CIPPBaselineStandard {
             }
         }
 
-        if ($Definition.prepare) {
-            if ($Definition.prepare -notmatch '^Get-CIPPBaseline[A-Za-z0-9]+$' -or -not (Get-CIPPBaselineCommand -Name $Definition.prepare)) {
+        if ($Definition.prepare -or $Definition.read.rows) {
+            $Prepare = if ($Definition.read.rows) { $ReadRows } else { $Definition.prepare }
+            if (-not $Definition.read.rows -and ($Definition.prepare -notmatch '^Get-CIPPBaseline[A-Za-z0-9]+$' -or -not (Get-CIPPBaselineCommand -Name $Definition.prepare))) {
                 throw "Prepare function $($Definition.prepare) is not available."
             }
-            $Prepared = & $Definition.prepare -Item $Item -TenantFilter $TenantFilter
+            $Prepared = & $Prepare -Item $Item -TenantFilter $TenantFilter
             # Capabilities only the selected item needs (any-of), e.g. a CA template with risk conditions needs P2.
             if ($Prepared.RequiredCapabilities -and $Mode -ne 'oneoff') {
                 $Capabilities ??= $(try { Get-CIPPTenantCapabilities -TenantFilter $TenantFilter } catch { $null })
@@ -482,13 +555,13 @@ function Invoke-CIPPBaselineStandard {
             if ($null -eq $Prepared.Current -and $CacheCollector -and -not $JustRefreshed -and -not $Prepared.ConfigError) {
                 try {
                     $null = & $CacheCollector @CollectorArgs
-                    $Prepared = & $Definition.prepare -Item $Item -TenantFilter $TenantFilter
+                    $Prepared = & $Prepare -Item $Item -TenantFilter $TenantFilter
                 } catch {
                     $CollectorFailure = $_.Exception.Message
                     Write-Information "Baselines: cache collection for $($Definition.read.cacheType) on $TenantFilter failed: $($_.Exception.Message)"
                 }
             }
-            $PrepareNoDataReason = "$($Prepared.NoDataReason)"
+            $PrepareNoDataReason = if ($Prepared.NoDataReason) { "$($Prepared.NoDataReason)" } elseif ($Prepared.ConfigError) { "this standard's settings in the baseline are incomplete or invalid - edit the baseline and fill in its settings" }
             if ($null -ne $Prepared.Expected) {
                 $ExpectedTemplate = $Prepared.Expected
                 $Expected = $Prepared.Expected
@@ -501,7 +574,7 @@ function Invoke-CIPPBaselineStandard {
                 $PriorCurrentParsed = $(try { $Prior.CurrentValue | ConvertFrom-Json -ErrorAction Stop } catch { $null })
                 $PriorHadLiveData = if ($PriorCurrentParsed -is [System.Management.Automation.PSCustomObject]) {
                     (-not $PriorCurrentParsed.PSObject.Properties['policyStatus']) -and
-                    @($PriorCurrentParsed.PSObject.Properties | Where-Object { $null -ne $_.Value }).Count -gt 0
+                    @(@($PriorCurrentParsed.PSObject.Properties).Where({ $null -ne $_.Value })).Count -gt 0
                 } else { $null -ne $PriorCurrentParsed }
                 $PriorSawPolicy = $PriorHadLiveData -and
                 ([int64]($Prior.LastRun ?? 0) -gt ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 604800))
@@ -575,7 +648,7 @@ function Invoke-CIPPBaselineStandard {
             }
             $Result.CurrentValue = $Projected
             $CompareExpected = & $ResolveAnyOf $ExpectedTemplate $Current $true
-            $CompareTypes = @($Prepared.CompareType | Where-Object { $_ })
+            $CompareTypes = @(@($Prepared.CompareType).Where({ $_ }))
             $Differences = @(Compare-CIPPIntuneObject -ReferenceObject $CompareExpected -DifferenceObject $Projected -CompareType $CompareTypes | Where-Object { $_ })
 
             $HardCompareEnabled = $Definition.hardCompare -ne $false
@@ -599,10 +672,10 @@ function Invoke-CIPPBaselineStandard {
             }
             # StrictCompare: properties a prepare declares as always-compared, exact and
             # type-strict, regardless of compare type.
-            foreach ($StrictProperty in @($Prepared.StrictCompare | Where-Object { $_ })) {
+            foreach ($StrictProperty in @(@($Prepared.StrictCompare).Where({ $_ }))) {
                 $ExpectedStrict = $CompareExpected.$StrictProperty
                 $CurrentStrict = $Projected.$StrictProperty
-                if ("$ExpectedStrict" -ne "$CurrentStrict" -and @($Differences | Where-Object { $_.Property -eq $StrictProperty }).Count -eq 0) {
+                if ("$ExpectedStrict" -ne "$CurrentStrict" -and @(@($Differences).Where({ $_.Property -eq $StrictProperty })).Count -eq 0) {
                     $Differences = @($Differences) + @([PSCustomObject]@{ Property = $StrictProperty; ExpectedValue = $ExpectedStrict; ReceivedValue = $CurrentStrict })
                 }
             }
@@ -615,7 +688,7 @@ function Invoke-CIPPBaselineStandard {
                 $Merged = [System.Collections.Generic.List[object]]::new()
                 foreach ($Difference in $Differences) { $Merged.Add($Difference) }
                 foreach ($Gap in $HardGaps) {
-                    if (@($Differences | Where-Object { $_.Property -eq $Gap.Property }).Count -eq 0) { $Merged.Add($Gap) }
+                    if (@(@($Differences).Where({ $_.Property -eq $Gap.Property })).Count -eq 0) { $Merged.Add($Gap) }
                 }
                 $Differences = @($Merged)
             }
@@ -624,10 +697,10 @@ function Invoke-CIPPBaselineStandard {
             # Prefix matches cover nested paths.
             $PreFilterDifferences = $Differences
             if ($AcceptedKeys.Count -gt 0) {
-                $Differences = @($Differences | Where-Object {
+                $Differences = @(@($Differences).Where({
                         $Property = $_.Property
                         -not ($AcceptedKeys | Where-Object { $Property -eq $_ -or $Property.StartsWith("$_.") })
-                    })
+                    }))
             }
             $Result.Diff = $Differences
             $Result.RowDiff = $PreFilterDifferences
@@ -675,15 +748,15 @@ function Invoke-CIPPBaselineStandard {
             }
             if ($DeletedKeys.Count -gt 0) {
                 foreach ($DeletedKey in $DeletedKeys) { $AcceptedPaths.PSObject.Properties.Remove($DeletedKey) }
-                $AcceptedKeys = @($AcceptedPaths.PSObject.Properties.Name | Where-Object { $_ })
+                $AcceptedKeys = @(@($AcceptedPaths.PSObject.Properties.Name).Where({ $_ }))
                 $DenyDeleteKeys = @($AcceptedPaths.PSObject.Properties | Where-Object { $_.Name -and $_.Value.verdict -eq 'denyDelete' } | ForEach-Object { $_.Name })
                 if ($Prior) { $Prior | Add-Member -NotePropertyName 'AcceptedPaths' -NotePropertyValue (ConvertTo-Json -Compress -Depth 20 -InputObject $AcceptedPaths) -Force }
                 $DropDeleted = {
                     param($Entries)
-                    @($Entries | Where-Object {
+                    @(@($Entries).Where({
                             $Property = $_.Property
                             -not ($DeletedKeys | Where-Object { $Property -eq $_ -or $Property.StartsWith("$_.") })
-                        })
+                        }))
                 }
                 $PreFilterDifferences = & $DropDeleted $PreFilterDifferences
                 $Differences = & $DropDeleted $Differences
@@ -697,10 +770,15 @@ function Invoke-CIPPBaselineStandard {
         }
 
         $Expires = if ("$($Prior.DeviationExpires)" -match '^\d+$') { [int64]$Prior.DeviationExpires } else { 0 }
-        $AcceptActive = $PriorStatus -eq 'Accepted' -and ($Expires -eq 0 -or $Now -lt $Expires)
+        # A row accepted property by property tolerates only those properties.
+        $AcceptActive = $PriorStatus -eq 'Accepted' -and ($Expires -eq 0 -or $Now -lt $Expires) -and -not ($AcceptedKeys.Count -gt 0 -and $Differences.Count -gt 0)
         $RemediateOnExpire = $PriorStatus -eq 'Accepted' -and $Expires -gt 0 -and $Now -ge $Expires -and [bool]$Prior.RemediateOnExpire
         # A denied deviation is an operator order: remediate regardless of configured posture.
         $DeniedRemediate = $PriorStatus -eq 'Denied - Remediate Pending'
+
+        if ($Mode -eq 'oneoff' -and -not $Compliant -and $null -ne $Current -and ($AcceptActive -or $PathAccepted -or $PriorStatus -eq 'Denied - Delete Pending')) {
+            Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "`"$Label`" not remediated: it has accepted or denied deviations. Undo or deny them first. - Run $RunId" -Sev 'Warning'
+        }
 
         if (-not $Compliant -and $null -ne $Current -and $AcceptActive) {
             $Result.Outcome = 'Drift'
@@ -718,10 +796,10 @@ function Invoke-CIPPBaselineStandard {
         }
         if ($Compliant -and $PathAccepted -and $PriorStatus -ne 'Denied - Remediate Pending') {
             # Aligned only because every deviating property is individually triaged.
-            $DenyDeleteLive = $DenyDeleteKeys.Count -gt 0 -and @($PreFilterDifferences | Where-Object {
+            $DenyDeleteLive = $DenyDeleteKeys.Count -gt 0 -and @(@($PreFilterDifferences).Where({
                     $Property = $_.Property
                     $DenyDeleteKeys | Where-Object { $Property -eq $_ -or $Property.StartsWith("$_.") }
-                }).Count -gt 0
+                })).Count -gt 0
             $Result.Diff = $PreFilterDifferences
             $Result.Outcome = 'Drift'
             $Result.Status = $(if ($DenyDeleteLive) { 'Denied - Delete Pending' } else { 'Accepted' })

@@ -61,7 +61,9 @@ function New-CIPPIntuneTemplate {
                 'targetedManagedAppConfiguration' { 'targetedManagedAppConfigurations' }
                 default { 'managedAppPolicies' }
             }
-            $Template = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/deviceAppManagement/$($AppProtectionUrl)('$($ID)')" -tenantid $TenantFilter
+            # Target apps are a navigation property, absent unless expanded.
+            $Expand = if ($AppProtectionUrl -in 'androidManagedAppProtections', 'iosManagedAppProtections', 'windowsManagedAppProtections', 'targetedManagedAppConfigurations') { '?$expand=apps' }
+            $Template = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/deviceAppManagement/$($AppProtectionUrl)('$($ID)')$Expand" -tenantid $TenantFilter
             if ($ODataType -and !$Template.'@odata.type') {
                 # Graph omits @odata.type when an entity is fetched via its concrete type URL, but Set-CIPPIntunePolicy derives the deploy URL from it
                 if ($ODataType -notmatch '^#') { $ODataType = "#$ODataType" }

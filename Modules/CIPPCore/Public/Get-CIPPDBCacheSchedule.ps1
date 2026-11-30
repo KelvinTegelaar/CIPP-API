@@ -38,7 +38,9 @@ function Get-CIPPDBCacheSchedule {
                 'AuthenticationMethodsPolicy'
                 'SecurityDefaults'
                 'DirectoryRecommendations'
+                'DirectoryRecommendationConfiguration'
                 'CrossTenantAccessPolicy'
+                'CrossTenantPartners'
                 'DefaultAppManagementPolicy'
                 'ActivityBasedTimeoutPolicy'
                 'Settings'
@@ -81,6 +83,7 @@ function Get-CIPPDBCacheSchedule {
                 'ExoTransportRules'
                 'ExoDkimSigningConfig'
                 'ExoOrganizationConfig'
+                'ExoActiveSyncOrganizationSettings'
                 'ExoAcceptedDomains'
                 'ExoHostedContentFilterPolicy'
                 'ExoHostedOutboundSpamFilterPolicy'
@@ -112,6 +115,7 @@ function Get-CIPPDBCacheSchedule {
                 'ExoMailContacts'
                 'ExoTenantAllowBlockListSpoofItems'
                 'ExoPhishSimConfig'
+                'ExoSecOpsConfig'
             )
         }
         ExchangeData                     = @{
@@ -122,6 +126,7 @@ function Get-CIPPDBCacheSchedule {
                 'MailTrafficSummary'
                 'OfficeActivations'
                 'HVEAccounts'
+                'MobileDevices'
             )
         }
         Mailboxes                        = @{ License = 'Exchange' }
@@ -165,11 +170,13 @@ function Get-CIPPDBCacheSchedule {
                 'IntuneApplications'
                 'IntuneAssignmentFilters'
                 'ManagedDeviceEncryptionStates'
+                'ManagedDeviceProtectionStates'
                 'IntuneAppProtectionPolicies'
                 'IntuneScripts'
                 'IntuneReusableSettings'
                 'MDEOnboarding'
                 'AutopilotDeploymentProfiles'
+                'AutopilotDeviceModels'
                 'DeviceEnrollmentConfigurations'
                 'IntuneDeviceManagementSettings'
                 'IntuneDataProcessorOnboarding'
@@ -192,9 +199,11 @@ function Get-CIPPDBCacheSchedule {
             )
         }
         Defender                         = @{
-            License = 'DefenderForEndpoint'
+            License = 'DefenderVulnerabilityManagement'
             Types   = @(
                 'DefenderCVEs'
+                'DefenderMachines'
+                'DefenderIndicators'
             )
         }
         DefenderForOffice365             = @{

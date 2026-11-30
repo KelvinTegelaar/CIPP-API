@@ -109,7 +109,7 @@ function New-GraphBulkRequest {
             # A throttled or briefly unavailable FIRST page used to come straight back as the item's failure
             # (continuation pages below are retried). Send those items again - twice, waiting the longest
             # Retry-After they asked for, up to 30 s - before a caller sees a failure.
-            $TransientStatus = @(429, 503, 504)
+            $TransientStatus = @(429, 502, 503, 504)
             for ($Attempt = 1; $Attempt -le 2; $Attempt++) {
                 $Transient = @(@($ReturnedData.responses).Where({ ($_.status -as [int]) -in $TransientStatus }))
                 if ($Transient.Count -eq 0) { break }
@@ -137,8 +137,8 @@ function New-GraphBulkRequest {
                 if ($NoPaginateIds -contains $MoreData.id) {
                     continue
                 }
-                Write-Host 'Getting more'
-                Write-Host $MoreData.body.'@odata.nextLink'
+                Write-Information 'Getting more'
+                Write-Information $MoreData.body.'@odata.nextLink'
                 # Re-batch nextLink pagination instead of sequential calls
                 $NextLinkQueue = [System.Collections.Generic.Queue[PSCustomObject]]::new()
                 $InitialNextUrl = $MoreData.body.'@odata.nextLink' -replace 'https://graph.microsoft.com/(v1\.0|beta)', ''
@@ -222,7 +222,7 @@ function New-GraphBulkRequest {
             }
 
         } catch {
-            Write-Host 'updating graph table because something failed.'
+            Write-Information 'updating graph table because something failed.'
             $ErrorRecord = $_ # $_ is the parse error inside the nested catch
             # Try to parse ErrorDetails.Message as JSON
             $ErrorBody = [string]$ErrorRecord.ErrorDetails.Message
@@ -260,6 +260,6 @@ function New-GraphBulkRequest {
         }
         return $ReturnedData.responses
     } else {
-        Write-Error (Get-AuthorisedRequestError -TenantID $tenantid -Context 'Graph bulk request')
+        throw (Get-AuthorisedRequestError -TenantID $tenantid -Context 'Graph bulk request')
     }
 }

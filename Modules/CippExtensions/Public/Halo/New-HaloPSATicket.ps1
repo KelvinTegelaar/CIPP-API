@@ -101,6 +101,7 @@ function New-HaloPSATicket {
               Title        = $LegacyTicket.Title
               ClientId     = $LegacyTicket.ClientId
               TicketID     = $LegacyTicket.TicketID
+              ConsolidationKey = [string]$ConsolidationKey
             }
             Add-CIPPAzDataTableEntity @TicketTable -Entity $RekeyedTicket -Force
             Remove-CIPPAzDataTableEntity @TicketTable -Entity $LegacyTicket -Force
@@ -285,6 +286,7 @@ function New-HaloPSATicket {
           Title        = $title
           ClientId     = $client
           TicketID     = $Ticket.id
+          ConsolidationKey = [string]$ConsolidationKey
         }
         Add-CIPPAzDataTableEntity @TicketTable -Entity $TicketObject -Force
         Write-Information 'Ticket added to consolidation table'

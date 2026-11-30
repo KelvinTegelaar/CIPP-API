@@ -225,4 +225,18 @@ Describe 'New-HaloPSATicket - consolidation key with affected users' {
         $script:HashInput |
             Should -Be 'contoso.com|Alerts|user1@contoso.com'
     }
+
+    It 'records the task key without the user on a new ticket, so the alert can close it' {
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith {
+            param($TableName, $Filter)
+            if ($Filter) { return $null }
+            New-HaloConfigRow -LinkTicketsToUsers $true
+        }
+        $null = New-HaloPSATicket -title '[CIPP] dynamic title' -description '<p>body</p>' -client 19 `
+            -UserUPN 'user1@contoso.com' -AzureOID '11111111-1111-1111-1111-111111111111' -ConsolidationKey 'contoso.com|Alerts'
+
+        Should -Invoke -CommandName Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter {
+            $Entity.TicketID -eq 5555 -and $Entity.RowKey -eq '19-stablehash' -and $Entity.ConsolidationKey -eq 'contoso.com|Alerts'
+        }
+    }
 }

@@ -79,4 +79,49 @@ Describe 'Set-CIPPAssignedApplication include target' {
             }
         }
     }
+
+    Context 'assignment settings by app type' {
+        It 'sends no settings for an app type Graph has no settings type for (MSI line-of-business)' {
+            $null = Set-CIPPAssignedApplication -GroupName 'AllDevices' -ApplicationId 'app-1' -Intent 'Uninstall' -AppType 'windowsMobileMSI' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $null -eq ($body | ConvertFrom-Json).mobileAppAssignments.settings
+            }
+        }
+
+        It 'sends the Win32 settings with notifications hidden' {
+            $null = Set-CIPPAssignedApplication -GroupName 'AllDevices' -ApplicationId 'app-1' -Intent 'Uninstall' -AppType 'win32Lob' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Settings = ($body | ConvertFrom-Json).mobileAppAssignments.settings
+                $Settings.'@odata.type' -ceq '#microsoft.graph.win32LobAppAssignmentSettings' -and $Settings.notifications -eq 'hideAll'
+            }
+        }
+
+        It 'uses the Graph spelling of the type name' {
+            $null = Set-CIPPAssignedApplication -GroupName 'AllDevices' -ApplicationId 'app-1' -Intent 'Required' -AppType 'macOSLob' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                ($body | ConvertFrom-Json).mobileAppAssignments.settings.'@odata.type' -ceq '#microsoft.graph.macOsLobAppAssignmentSettings'
+            }
+        }
+    }
+
+    Context 'exclude groups by name' {
+        It 'throws and does not post when an exclude name matches no group' {
+            Mock -CommandName Get-CippException -MockWith { [PSCustomObject]@{ NormalizedError = $Exception.Exception.Message } }
+
+            { Set-CIPPAssignedApplication -GroupName 'AllUsers' -ExcludeGroup 'Sales Users, CIPPTestMissing' -ApplicationId 'app-1' -Intent 'Required' -TenantFilter $script:Tenant -AssignmentMode 'replace' } |
+                Should -Throw -ExpectedMessage '*CIPPTestMissing*'
+
+            Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
+        }
+
+        It 'excludes the resolved group and names it in the result' {
+            $Result = Set-CIPPAssignedApplication -GroupName 'AllUsers' -ExcludeGroup 'Sales*' -ApplicationId 'app-1' -Intent 'Required' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Exclusion = ($body | ConvertFrom-Json).mobileAppAssignments | Where-Object { $_.target.'@odata.type' -eq '#microsoft.graph.exclusionGroupAssignmentTarget' }
+                @($Exclusion).Count -eq 1 -and $Exclusion.target.groupId -eq $script:SalesId
+            }
+            $Result | Should -BeLike "*excluding group 'Sales Users'"
+        }
+    }
 }

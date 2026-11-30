@@ -3,6 +3,55 @@
     "$comment": "GENERATED FILE - DO NOT EDIT BY HAND. Built from backend/Config/BaselineStandards by build/tools/Update-BaselineStandardsJson.ps1; edit the definitions and rerun the script."
   },
   {
+    "name": "standards.ActiveSyncDefaultAccessLevel",
+    "cat": "Exchange Standards",
+    "tag": [],
+    "helpText": "Sets what Exchange Online does with a mobile device it has not seen before: Allow lets it sync, Quarantine holds it until an admin allows it, Block refuses it. Devices already on a mailbox's allow or block list, or covered by a device access rule, are not affected.",
+    "docsDescription": "Sets the tenant's default ActiveSync access level, which applies to mobile devices that no allow or block list entry or device access rule covers. With **Quarantine**, a new device cannot sync until it is allowed, for example with **Allow Device** on the ActiveSync Devices report. With **Block**, new devices are refused. For more information, see [Microsoft's documentation](https://learn.microsoft.com/powershell/module/exchangepowershell/set-activesyncorganizationsettings).",
+    "executiveText": "Controls whether new phones and tablets can reach company email straight away or must be approved first. Requiring approval stops unknown devices from syncing mailbox data, at the cost of a short wait for staff when they set up a new phone.",
+    "label": "Set the default access level for new mobile devices",
+    "impact": "High Impact",
+    "impactColour": "danger",
+    "addedDate": "2026-11-16",
+    "powershellEquivalent": "Set-ActiveSyncOrganizationSettings -DefaultAccessLevel Allow|Quarantine|Block",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "EXCHANGE_S_STANDARD",
+      "EXCHANGE_S_ENTERPRISE",
+      "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
+      "EXCHANGE_S_ENTERPRISE_GOV",
+      "EXCHANGE_LITE"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DefaultAccessLevel": "%accessLevel%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.ActiveSyncDefaultAccessLevel.accessLevel",
+        "type": "select",
+        "multiple": false,
+        "label": "Default access level for new mobile devices",
+        "required": true,
+        "options": [
+          {
+            "label": "Allow",
+            "value": "Allow"
+          },
+          {
+            "label": "Quarantine (admin must allow each new device)",
+            "value": "Quarantine"
+          },
+          {
+            "label": "Block",
+            "value": "Block"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "name": "standards.ActivityBasedTimeout",
     "cat": "Global Standards",
     "tag": [
@@ -23,6 +72,13 @@
       "CIS"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_1_3_2"
+    ],
+    "secureScoreImpact": 1,
+    "expected": {
+      "timeout": "%timeout%"
+    },
     "addedComponent": [
       {
         "name": "standards.ActivityBasedTimeout.timeout",
@@ -72,9 +128,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -99,6 +162,10 @@
       "Microsoft"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_2_1_10"
+    ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.AddDMARCToMOERA.RecordValue",
@@ -127,6 +194,14 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAAP01",
+      "ZTNA21842"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToUseSSPR": "%allowSSPR%"
+    },
     "addedComponent": [
       {
         "name": "standards.AdminSSPR.allowSSPR",
@@ -153,6 +228,10 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "displayConcealedNames": false
+    },
     "addedComponent": []
   },
   {
@@ -176,8 +255,8 @@
       "CMMC (SI.L2-3.14.6)",
       "NIST SP 800-171 (3.14.6)"
     ],
-    "helpText": "This creates an Anti-Phishing policy. On tenants without Defender for Office 365 only the settings that exist there are graded; impersonation and mailbox-intelligence protection are skipped.",
-    "docsDescription": "Creates or updates the Anti-Phishing policy and the rule that scopes it to every accepted domain. The graded property set depends on tenant licensing.",
+    "helpText": "This creates an Anti-Phishing policy. On tenants without Defender for Office 365 only the settings that exist there are graded; impersonation and mailbox-intelligence protection are skipped. With Defender for Office 365, the protected user list is left as it is unless you choose All licensed users, which matches it to licensed user mailboxes and keeps existing external entries, or Only the users listed, which replaces it.",
+    "docsDescription": "Creates or updates the Anti-Phishing policy and the rule that scopes it to every accepted domain. The graded property set depends on tenant licensing. With Defender for Office 365 it can also manage the users and custom domains protected from impersonation: every enabled, licensed member with a user mailbox plus any listed users and the external entries already in the policy, or only the listed users. By default the protected user list is left as it is. Exchange allows 350 users and 50 custom domains per policy.",
     "executiveText": "Detects attempts to impersonate staff and partner domains, and warns employees about unusual or first-contact senders. This is the main defence against business email compromise.",
     "label": "Default Anti-Phishing Policy",
     "impact": "Low Impact",
@@ -191,9 +270,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_7"
+    ],
+    "secureScoreImpact": 72,
     "addedComponent": [
       {
         "name": "standards.AntiPhishPolicy.name",
@@ -439,6 +523,50 @@
           }
         ],
         "default": "DefaultFullAccessPolicy"
+      },
+      {
+        "name": "standards.AntiPhishPolicy.ImpersonationUserScope",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Users to protect from impersonation",
+        "helperText": "Keep the tenant's current list, the default, leaves the policy's list as it is. All licensed users protects every enabled, licensed member with a user mailbox, plus the users listed below and any external entries already in the policy. Only the users listed replaces the policy's list with the list below. Exchange allows 350 users per policy. With mailbox intelligence on, user impersonation protection applies before the sender and recipient have emailed each other.",
+        "required": true,
+        "options": [
+          {
+            "label": "Keep the tenant's current list",
+            "value": "Unmanaged"
+          },
+          {
+            "label": "All licensed users",
+            "value": "AllLicensed"
+          },
+          {
+            "label": "Only the users listed",
+            "value": "Listed"
+          }
+        ],
+        "default": "Unmanaged"
+      },
+      {
+        "name": "standards.AntiPhishPolicy.TargetedUsersToProtect",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": true,
+        "label": "Users to protect",
+        "helperText": "Used with All licensed users or Only the users listed. Enter Display Name;address or just the address, for example CEO;ceo@contoso.com. Tenant variables such as %keypeople% are expanded for each tenant. A bare address uses its mailbox's display name when available. Enter a name to override it. Different names can share an address.",
+        "omitWhenBlank": true,
+        "default": ""
+      },
+      {
+        "name": "standards.AntiPhishPolicy.TargetedDomainsToProtect",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": true,
+        "label": "Custom domains to protect",
+        "helperText": "Partner or supplier domains, for example fabrikam.com. Leave blank to leave the policy's list as it is; the tenant's own domains are always protected. Exchange allows 50 domains per policy.",
+        "omitWhenBlank": true,
+        "default": ""
       }
     ]
   },
@@ -463,9 +591,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_13"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnableSafeList": "%enableSafeList%"
+    },
     "addedComponent": [
       {
         "name": "standards.AntiSpamSafeList.enableSafeList",
@@ -491,6 +627,12 @@
     "recommendedBy": [],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.AppDeploy.mode",
@@ -550,6 +692,12 @@
     "powershellEquivalent": "Update-MgPolicyDefaultAppManagementPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.AppManagementPolicy.passwordCredentialsPasswordAddition",
@@ -613,6 +761,7 @@
     "powershellEquivalent": "Graph API - deviceManagement/appleUserInitiatedEnrollmentProfiles",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -620,6 +769,12 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.AppleEnrollmentTypeProfile.DisplayName",
@@ -702,6 +857,7 @@
     "powershellEquivalent": "Graph: POST or PATCH deviceManagement/assignmentFilters",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -709,6 +865,12 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.AssignmentFilterTemplate.assignmentFilterTemplate",
@@ -755,6 +917,7 @@
       [
         "SHAREPOINTWAC",
         "SHAREPOINTSTANDARD",
+        "SHAREPOINTDESKLESS",
         "SHAREPOINTENTERPRISE",
         "SHAREPOINTENTERPRISE_EDU",
         "SHAREPOINTENTERPRISE_GOV",
@@ -768,6 +931,16 @@
         "THREAT_INTELLIGENCE_GOV"
       ]
     ],
+    "appliesToTest": [
+      "CIS_2_1_5",
+      "ORCA225"
+    ],
+    "secureScoreImpact": 10,
+    "expected": {
+      "EnableATPForSPOTeamsODB": true,
+      "EnableSafeDocs": true,
+      "AllowSafeDocsOpen": "%AllowSafeDocsOpen%"
+    },
     "addedComponent": [
       {
         "name": "standards.AtpPolicyForO365.AllowSafeDocsOpen",
@@ -806,9 +979,18 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CISAMSEXO171",
+      "CIS_3_1_1"
+    ],
+    "secureScoreImpact": 3,
+    "expected": {
+      "UnifiedAuditLogIngestionEnabled": "%enabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.AuditLog.enabled",
@@ -836,6 +1018,18 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAAG01"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "policyMigrationState": {
+        "$anyOf": [
+          "%migrationState%",
+          null
+        ]
+      }
+    },
     "addedComponent": [
       {
         "name": "standards.AuthMethodsPolicyMigration.migrationState",
@@ -875,6 +1069,21 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_2_3_6",
+      "EIDSCAAG02",
+      "EIDSCAAG03",
+      "ZTNA21841"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "reportSuspiciousActivitySettings": {
+        "state": "%reportSuspiciousActivity%"
+      },
+      "systemCredentialPreferences": {
+        "state": "%systemCredential%"
+      }
+    },
     "addedComponent": [
       {
         "name": "standards.AuthMethodsSettings.reportSuspiciousActivity",
@@ -938,6 +1147,12 @@
     "powershellEquivalent": "Set-CIPPAuthenticationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.AuthenticationMethods.MicrosoftAuthenticatorEnabled",
@@ -1411,6 +1626,23 @@
         "omitWhenBlank": true,
         "type": "autoComplete",
         "label": "Email OTP for external users"
+      },
+      {
+        "name": "standards.AuthenticationMethods.PasswordChangeAfterSecureSignIn",
+        "creatable": false,
+        "options": [
+          {
+            "value": "true",
+            "label": "Enabled"
+          },
+          {
+            "value": "false",
+            "label": "Disabled"
+          }
+        ],
+        "omitWhenBlank": true,
+        "type": "autoComplete",
+        "label": "Password: change after secure sign-in (Preview)"
       }
     ]
   },
@@ -1431,9 +1663,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -1453,9 +1690,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AutoArchivingThresholdPercentage": "%threshold%"
+    },
     "addedComponent": [
       {
         "name": "standards.AutoArchive.threshold",
@@ -1492,9 +1734,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AutoEnableArchiveMailbox": "%enabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.AutoArchiveMailbox.enabled",
@@ -1521,9 +1768,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AutoExpandingArchiveEnabled": true
+    },
     "addedComponent": []
   },
   {
@@ -1540,6 +1792,7 @@
     "powershellEquivalent": "Graph API - deviceManagement/windowsAutopilotDeploymentProfiles",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -1547,6 +1800,12 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.AutopilotProfile.DisplayName",
@@ -1692,12 +1951,14 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.AutopilotStatusPage.TimeOutInMinutes",
@@ -1774,6 +2035,14 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthorizationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_4_6",
+      "ZTNA21954"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToReadBitLockerKeysForOwnedDevice": "%allowed%"
+    },
     "addedComponent": [
       {
         "name": "standards.BitLockerKeysForOwnedDevice.allowed",
@@ -1781,6 +2050,1207 @@
         "label": "Allow users to recover BitLocker keys for their owned devices",
         "default": false,
         "recommended": false
+      }
+    ]
+  },
+  {
+    "name": "standards.BlockUnapprovedRMM",
+    "cat": "Intune Standards",
+    "tag": [],
+    "helpText": "Blocks RMM and remote access tools you have not approved. Windows devices get an App Control for Business policy that stops the tools from starting, Macs get a policy that denies the tools by code signature. Select every tool you use yourself first, your own RMM included, or it is blocked as well. The policies are enforced, so assign them to a pilot group before all devices. Based on RMM Guard (rmmguard.com) by Lewis Barry and Roy Klooster.",
+    "docsDescription": "Attackers install a legitimate remote management tool shortly after they get in, because it gives them file transfer, scripting and unattended access without malware. This standard blocks the known tools except the ones you select. On Windows it deploys an enforced App Control for Business policy named 'CIPP - Block unapproved RMM tools (Windows)' that denies each tool by file name and folder. It needs Windows 11 24H2 or newer, because the rules use wildcards older versions do not support. Rules match names and paths, not signatures, so a renamed copy can get past it. On macOS it deploys a settings catalog policy named 'CIPP - Block unapproved RMM tools (macOS)' that denies each tool by the Team ID of its code signature. That needs macOS 27 or newer on a supervised Mac, has no audit mode and only covers the tools with a verified Mac signature. A rule shared by two tools is removed when either of them is allowed. The tool list ships with CIPP, and the policies are reported as out of date and redeployed when a CIPP update brings a newer list. Network blocking with Defender indicators is not part of this standard. The tool list and the approach come from RMM Guard by Lewis Barry and Roy Klooster (https://rmmguard.com, https://github.com/Lewis-Barry/RMM-Blocker), with much of the underlying data from the LOLRMM project (https://lolrmm.io).",
+    "executiveText": "Stops attackers from using remote control software to get into company devices by blocking every remote management tool the company has not approved.",
+    "label": "Block unapproved RMM and remote access tools",
+    "impact": "High Impact",
+    "impactColour": "danger",
+    "addedDate": "2026-11-16",
+    "powershellEquivalent": "Graph: POST or PUT deviceManagement/configurationPolicies",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "INTUNE_EDU",
+      "INTUNE_A",
+      "MDM_Services",
+      "EMS",
+      "SCCM",
+      "MICROSOFTINTUNEPLAN1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "windowsPolicy": "Deployed",
+      "macosPolicy": "Deployed"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.BlockUnapprovedRMM.allowedTools",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": false,
+        "omitWhenBlank": true,
+        "label": "Tools you use (these stay allowed)",
+        "helperText": "Every tool that is not selected is blocked. Select your own RMM.",
+        "options": [
+          {
+            "label": "Absolute / Computrace",
+            "value": "Absolute / Computrace"
+          },
+          {
+            "label": "Access Remote PC",
+            "value": "Access Remote PC"
+          },
+          {
+            "label": "Acronis Cyber Protect Connect",
+            "value": "Acronis Cyber Protect Connect"
+          },
+          {
+            "label": "Action1",
+            "value": "Action1"
+          },
+          {
+            "label": "Addigy",
+            "value": "Addigy"
+          },
+          {
+            "label": "Adobe Connect",
+            "value": "Adobe Connect"
+          },
+          {
+            "label": "AeroAdmin",
+            "value": "AeroAdmin"
+          },
+          {
+            "label": "AliWangWang",
+            "value": "AliWangWang"
+          },
+          {
+            "label": "AlloCentra",
+            "value": "AlloCentra"
+          },
+          {
+            "label": "Alpemix",
+            "value": "Alpemix"
+          },
+          {
+            "label": "Alpha RMM",
+            "value": "Alpha RMM"
+          },
+          {
+            "label": "Ammyy Admin",
+            "value": "Ammyy Admin"
+          },
+          {
+            "label": "Any Support",
+            "value": "Any Support"
+          },
+          {
+            "label": "AnyDesk",
+            "value": "AnyDesk"
+          },
+          {
+            "label": "Anyplace Control",
+            "value": "Anyplace Control"
+          },
+          {
+            "label": "AnyViewer",
+            "value": "AnyViewer"
+          },
+          {
+            "label": "Apache Guacamole",
+            "value": "Apache Guacamole"
+          },
+          {
+            "label": "Aspia",
+            "value": "Aspia"
+          },
+          {
+            "label": "Atera",
+            "value": "Atera"
+          },
+          {
+            "label": "Auvik",
+            "value": "Auvik"
+          },
+          {
+            "label": "AweSun / Aweray",
+            "value": "AweSun / Aweray"
+          },
+          {
+            "label": "Backdrop Connect",
+            "value": "Backdrop Connect"
+          },
+          {
+            "label": "baramundi Management Suite",
+            "value": "baramundi Management Suite"
+          },
+          {
+            "label": "Barracuda",
+            "value": "Barracuda"
+          },
+          {
+            "label": "Beaconly",
+            "value": "Beaconly"
+          },
+          {
+            "label": "BeAnywhere Support Express",
+            "value": "BeAnywhere Support Express"
+          },
+          {
+            "label": "BeInSync",
+            "value": "BeInSync"
+          },
+          {
+            "label": "BeyondTrust / Bomgar",
+            "value": "BeyondTrust / Bomgar"
+          },
+          {
+            "label": "Bitvise SSH",
+            "value": "Bitvise SSH"
+          },
+          {
+            "label": "BlackCrypt RMM Agent",
+            "value": "BlackCrypt RMM Agent"
+          },
+          {
+            "label": "Bluetrait",
+            "value": "Bluetrait"
+          },
+          {
+            "label": "Borealis",
+            "value": "Borealis"
+          },
+          {
+            "label": "Breeze",
+            "value": "Breeze"
+          },
+          {
+            "label": "CA DSM / Client Automation Remote Control",
+            "value": "CA DSM / Client Automation Remote Control"
+          },
+          {
+            "label": "Centurion",
+            "value": "Centurion"
+          },
+          {
+            "label": "Chrome Remote Desktop",
+            "value": "Chrome Remote Desktop"
+          },
+          {
+            "label": "Cloud RAS",
+            "value": "Cloud RAS"
+          },
+          {
+            "label": "Cloudflare Tunnel",
+            "value": "Cloudflare Tunnel"
+          },
+          {
+            "label": "Connect / Support tools (generic names)",
+            "value": "Connect / Support tools (generic names)"
+          },
+          {
+            "label": "ConnectWise Automate / LabTech",
+            "value": "ConnectWise Automate / LabTech"
+          },
+          {
+            "label": "ConnectWise Control / ScreenConnect",
+            "value": "ConnectWise Control / ScreenConnect"
+          },
+          {
+            "label": "Controlio",
+            "value": "Controlio"
+          },
+          {
+            "label": "ControlR",
+            "value": "ControlR"
+          },
+          {
+            "label": "ControlUp",
+            "value": "ControlUp"
+          },
+          {
+            "label": "CrossLoop",
+            "value": "CrossLoop"
+          },
+          {
+            "label": "Crosstec Remote Control",
+            "value": "Crosstec Remote Control"
+          },
+          {
+            "label": "CSExec",
+            "value": "CSExec"
+          },
+          {
+            "label": "Dameware",
+            "value": "Dameware"
+          },
+          {
+            "label": "Dataplicity",
+            "value": "Dataplicity"
+          },
+          {
+            "label": "Datto RMM / Autotask",
+            "value": "Datto RMM / Autotask"
+          },
+          {
+            "label": "DeskDay",
+            "value": "DeskDay"
+          },
+          {
+            "label": "DeskRoll",
+            "value": "DeskRoll"
+          },
+          {
+            "label": "DesktopNow",
+            "value": "DesktopNow"
+          },
+          {
+            "label": "Distant Desktop",
+            "value": "Distant Desktop"
+          },
+          {
+            "label": "DocConnect",
+            "value": "DocConnect"
+          },
+          {
+            "label": "Domotz",
+            "value": "Domotz"
+          },
+          {
+            "label": "DragonDisk",
+            "value": "DragonDisk"
+          },
+          {
+            "label": "Duet Display",
+            "value": "Duet Display"
+          },
+          {
+            "label": "DWService",
+            "value": "DWService"
+          },
+          {
+            "label": "eHorus / Pandora RC",
+            "value": "eHorus / Pandora RC"
+          },
+          {
+            "label": "Electric AI (Kaseya)",
+            "value": "Electric AI (Kaseya)"
+          },
+          {
+            "label": "EMCO Remote Console",
+            "value": "EMCO Remote Console"
+          },
+          {
+            "label": "EMCO Remote Installer",
+            "value": "EMCO Remote Installer"
+          },
+          {
+            "label": "Encapto",
+            "value": "Encapto"
+          },
+          {
+            "label": "Ericom",
+            "value": "Ericom"
+          },
+          {
+            "label": "ESET Remote Administrator",
+            "value": "ESET Remote Administrator"
+          },
+          {
+            "label": "ESQ RMM",
+            "value": "ESQ RMM"
+          },
+          {
+            "label": "ezHelp",
+            "value": "ezHelp"
+          },
+          {
+            "label": "Faronics Core",
+            "value": "Faronics Core"
+          },
+          {
+            "label": "Faronics Deep Freeze",
+            "value": "Faronics Deep Freeze"
+          },
+          {
+            "label": "Faronics Deploy",
+            "value": "Faronics Deploy"
+          },
+          {
+            "label": "Faronics Insight",
+            "value": "Faronics Insight"
+          },
+          {
+            "label": "FastViewer",
+            "value": "FastViewer"
+          },
+          {
+            "label": "FixMe.IT",
+            "value": "FixMe.IT"
+          },
+          {
+            "label": "FleetDeck",
+            "value": "FleetDeck"
+          },
+          {
+            "label": "Fortra",
+            "value": "Fortra"
+          },
+          {
+            "label": "Freshservice",
+            "value": "Freshservice"
+          },
+          {
+            "label": "GatherPlace",
+            "value": "GatherPlace"
+          },
+          {
+            "label": "GetScreen",
+            "value": "GetScreen"
+          },
+          {
+            "label": "GLPI Agent",
+            "value": "GLPI Agent"
+          },
+          {
+            "label": "Gorelo",
+            "value": "Gorelo"
+          },
+          {
+            "label": "GoTo Meeting / Opener",
+            "value": "GoTo Meeting / Opener"
+          },
+          {
+            "label": "GoTo Resolve",
+            "value": "GoTo Resolve"
+          },
+          {
+            "label": "GoToAssist",
+            "value": "GoToAssist"
+          },
+          {
+            "label": "GoToHTTP",
+            "value": "GoToHTTP"
+          },
+          {
+            "label": "Goverlan / EV Reach",
+            "value": "Goverlan / EV Reach"
+          },
+          {
+            "label": "GP remote executables (generic names)",
+            "value": "GP remote executables (generic names)"
+          },
+          {
+            "label": "GxM RMM",
+            "value": "GxM RMM"
+          },
+          {
+            "label": "HeartbeatRM",
+            "value": "HeartbeatRM"
+          },
+          {
+            "label": "HelpBeam",
+            "value": "HelpBeam"
+          },
+          {
+            "label": "HelpU",
+            "value": "HelpU"
+          },
+          {
+            "label": "HelpWire",
+            "value": "HelpWire"
+          },
+          {
+            "label": "HopToDesk",
+            "value": "HopToDesk"
+          },
+          {
+            "label": "I'm InTouch",
+            "value": "I'm InTouch"
+          },
+          {
+            "label": "iDrive",
+            "value": "iDrive"
+          },
+          {
+            "label": "ImmyBot",
+            "value": "ImmyBot"
+          },
+          {
+            "label": "Impero",
+            "value": "Impero"
+          },
+          {
+            "label": "Instant Housecall",
+            "value": "Instant Housecall"
+          },
+          {
+            "label": "IntelliAdmin",
+            "value": "IntelliAdmin"
+          },
+          {
+            "label": "InvGate",
+            "value": "InvGate"
+          },
+          {
+            "label": "Iperius Remote",
+            "value": "Iperius Remote"
+          },
+          {
+            "label": "ISL Online",
+            "value": "ISL Online"
+          },
+          {
+            "label": "ITAgent RMM",
+            "value": "ITAgent RMM"
+          },
+          {
+            "label": "ITarian / Comodo",
+            "value": "ITarian / Comodo"
+          },
+          {
+            "label": "Ivanti / LANDesk",
+            "value": "Ivanti / LANDesk"
+          },
+          {
+            "label": "Jump Desktop",
+            "value": "Jump Desktop"
+          },
+          {
+            "label": "JumpCloud",
+            "value": "JumpCloud"
+          },
+          {
+            "label": "Kabuto",
+            "value": "Kabuto"
+          },
+          {
+            "label": "Kaseya VSA",
+            "value": "Kaseya VSA"
+          },
+          {
+            "label": "KHelpDesk",
+            "value": "KHelpDesk"
+          },
+          {
+            "label": "KickIdler",
+            "value": "KickIdler"
+          },
+          {
+            "label": "KiTTY",
+            "value": "KiTTY"
+          },
+          {
+            "label": "Komari",
+            "value": "Komari"
+          },
+          {
+            "label": "Laplink",
+            "value": "Laplink"
+          },
+          {
+            "label": "Lavawall",
+            "value": "Lavawall"
+          },
+          {
+            "label": "Level",
+            "value": "Level"
+          },
+          {
+            "label": "LightRMM",
+            "value": "LightRMM"
+          },
+          {
+            "label": "LiteManager",
+            "value": "LiteManager"
+          },
+          {
+            "label": "LocalXpose",
+            "value": "LocalXpose"
+          },
+          {
+            "label": "LogMeIn / GoToMyPC / Rescue",
+            "value": "LogMeIn / GoToMyPC / Rescue"
+          },
+          {
+            "label": "LS RMM",
+            "value": "LS RMM"
+          },
+          {
+            "label": "Lunixar",
+            "value": "Lunixar"
+          },
+          {
+            "label": "ManageEngine",
+            "value": "ManageEngine"
+          },
+          {
+            "label": "MeshCentral",
+            "value": "MeshCentral"
+          },
+          {
+            "label": "Microsoft Remote Desktop / RDP",
+            "value": "Microsoft Remote Desktop / RDP"
+          },
+          {
+            "label": "Mikogo / BeamYourScreen",
+            "value": "Mikogo / BeamYourScreen"
+          },
+          {
+            "label": "MiniRMM",
+            "value": "MiniRMM"
+          },
+          {
+            "label": "MioNet",
+            "value": "MioNet"
+          },
+          {
+            "label": "Miradore",
+            "value": "Miradore"
+          },
+          {
+            "label": "MobaXterm",
+            "value": "MobaXterm"
+          },
+          {
+            "label": "Monitic",
+            "value": "Monitic"
+          },
+          {
+            "label": "Mouse Without Borders",
+            "value": "Mouse Without Borders"
+          },
+          {
+            "label": "mRemote Agent",
+            "value": "mRemote Agent"
+          },
+          {
+            "label": "mRemoteNG",
+            "value": "mRemoteNG"
+          },
+          {
+            "label": "MSP Agent",
+            "value": "MSP Agent"
+          },
+          {
+            "label": "MSP360 / CloudBerry Backup",
+            "value": "MSP360 / CloudBerry Backup"
+          },
+          {
+            "label": "myGreenPC",
+            "value": "myGreenPC"
+          },
+          {
+            "label": "MyIVO",
+            "value": "MyIVO"
+          },
+          {
+            "label": "N-able / SolarWinds",
+            "value": "N-able / SolarWinds"
+          },
+          {
+            "label": "NateOn",
+            "value": "NateOn"
+          },
+          {
+            "label": "Naverisk",
+            "value": "Naverisk"
+          },
+          {
+            "label": "NetBird",
+            "value": "NetBird"
+          },
+          {
+            "label": "NetLock RMM",
+            "value": "NetLock RMM"
+          },
+          {
+            "label": "NetMaster",
+            "value": "NetMaster"
+          },
+          {
+            "label": "Netop Remote Control",
+            "value": "Netop Remote Control"
+          },
+          {
+            "label": "Netreo",
+            "value": "Netreo"
+          },
+          {
+            "label": "NetSarang Xshell / Xftp",
+            "value": "NetSarang Xshell / Xftp"
+          },
+          {
+            "label": "NetSupport Manager",
+            "value": "NetSupport Manager"
+          },
+          {
+            "label": "Neturo",
+            "value": "Neturo"
+          },
+          {
+            "label": "Netviewer",
+            "value": "Netviewer"
+          },
+          {
+            "label": "Nexus RMM",
+            "value": "Nexus RMM"
+          },
+          {
+            "label": "Nezha",
+            "value": "Nezha"
+          },
+          {
+            "label": "ngrok",
+            "value": "ngrok"
+          },
+          {
+            "label": "NinjaOne / NinjaRMM",
+            "value": "NinjaOne / NinjaRMM"
+          },
+          {
+            "label": "NoMachine",
+            "value": "NoMachine"
+          },
+          {
+            "label": "NTRsupport",
+            "value": "NTRsupport"
+          },
+          {
+            "label": "O&O Syspectr",
+            "value": "O&O Syspectr"
+          },
+          {
+            "label": "Obliance",
+            "value": "Obliance"
+          },
+          {
+            "label": "OCS Inventory",
+            "value": "OCS Inventory"
+          },
+          {
+            "label": "OnionShare",
+            "value": "OnionShare"
+          },
+          {
+            "label": "Opale",
+            "value": "Opale"
+          },
+          {
+            "label": "OpenDesk RMM",
+            "value": "OpenDesk RMM"
+          },
+          {
+            "label": "OpenUEM",
+            "value": "OpenUEM"
+          },
+          {
+            "label": "OpsBridge",
+            "value": "OpsBridge"
+          },
+          {
+            "label": "OptiTune",
+            "value": "OptiTune"
+          },
+          {
+            "label": "Overlord",
+            "value": "Overlord"
+          },
+          {
+            "label": "PAExec",
+            "value": "PAExec"
+          },
+          {
+            "label": "Panorama9",
+            "value": "Panorama9"
+          },
+          {
+            "label": "Parallels Access",
+            "value": "Parallels Access"
+          },
+          {
+            "label": "Parsec",
+            "value": "Parsec"
+          },
+          {
+            "label": "pcAnywhere",
+            "value": "pcAnywhere"
+          },
+          {
+            "label": "PcHelpWare",
+            "value": "PcHelpWare"
+          },
+          {
+            "label": "pcvisit",
+            "value": "pcvisit"
+          },
+          {
+            "label": "PDQ Connect / Deploy / Inventory",
+            "value": "PDQ Connect / Deploy / Inventory"
+          },
+          {
+            "label": "Pilixo",
+            "value": "Pilixo"
+          },
+          {
+            "label": "Ping32",
+            "value": "Ping32"
+          },
+          {
+            "label": "PiTunnel",
+            "value": "PiTunnel"
+          },
+          {
+            "label": "Pixo IT",
+            "value": "Pixo IT"
+          },
+          {
+            "label": "Pocket Controller",
+            "value": "Pocket Controller"
+          },
+          {
+            "label": "PocketCloud",
+            "value": "PocketCloud"
+          },
+          {
+            "label": "ProxiPort",
+            "value": "ProxiPort"
+          },
+          {
+            "label": "PsExec",
+            "value": "PsExec"
+          },
+          {
+            "label": "Pulseway",
+            "value": "Pulseway"
+          },
+          {
+            "label": "PuTTY Tray",
+            "value": "PuTTY Tray"
+          },
+          {
+            "label": "Quick Assist",
+            "value": "Quick Assist"
+          },
+          {
+            "label": "Radmin",
+            "value": "Radmin"
+          },
+          {
+            "label": "Rapid7 Insight",
+            "value": "Rapid7 Insight"
+          },
+          {
+            "label": "rdesktop",
+            "value": "rdesktop"
+          },
+          {
+            "label": "RDP Wrapper",
+            "value": "RDP Wrapper"
+          },
+          {
+            "label": "RDP2TCP",
+            "value": "RDP2TCP"
+          },
+          {
+            "label": "RdViewer",
+            "value": "RdViewer"
+          },
+          {
+            "label": "RealVNC",
+            "value": "RealVNC"
+          },
+          {
+            "label": "RemCom",
+            "value": "RemCom"
+          },
+          {
+            "label": "Remcos",
+            "value": "Remcos"
+          },
+          {
+            "label": "RemMon",
+            "value": "RemMon"
+          },
+          {
+            "label": "Remobo",
+            "value": "Remobo"
+          },
+          {
+            "label": "Remote Desktop Plus",
+            "value": "Remote Desktop Plus"
+          },
+          {
+            "label": "Remote Utilities",
+            "value": "Remote Utilities"
+          },
+          {
+            "label": "Remote Workforce",
+            "value": "Remote Workforce"
+          },
+          {
+            "label": "remote.it",
+            "value": "remote.it"
+          },
+          {
+            "label": "RemoteAgent",
+            "value": "RemoteAgent"
+          },
+          {
+            "label": "Remotely",
+            "value": "Remotely"
+          },
+          {
+            "label": "RemotePass",
+            "value": "RemotePass"
+          },
+          {
+            "label": "RemotePC",
+            "value": "RemotePC"
+          },
+          {
+            "label": "RemotePulse",
+            "value": "RemotePulse"
+          },
+          {
+            "label": "RemSupp",
+            "value": "RemSupp"
+          },
+          {
+            "label": "RG Supervision",
+            "value": "RG Supervision"
+          },
+          {
+            "label": "RMMCRAT",
+            "value": "RMMCRAT"
+          },
+          {
+            "label": "RMMmax",
+            "value": "RMMmax"
+          },
+          {
+            "label": "Rocket Remote Desktop",
+            "value": "Rocket Remote Desktop"
+          },
+          {
+            "label": "Rodex",
+            "value": "Rodex"
+          },
+          {
+            "label": "Roster",
+            "value": "Roster"
+          },
+          {
+            "label": "Royal TS / Royal Server",
+            "value": "Royal TS / Royal Server"
+          },
+          {
+            "label": "RPort",
+            "value": "RPort"
+          },
+          {
+            "label": "Rsupport RemoteView / RemoteCall",
+            "value": "Rsupport RemoteView / RemoteCall"
+          },
+          {
+            "label": "RuDesktop / RMS",
+            "value": "RuDesktop / RMS"
+          },
+          {
+            "label": "RunSmart",
+            "value": "RunSmart"
+          },
+          {
+            "label": "RustDesk",
+            "value": "RustDesk"
+          },
+          {
+            "label": "S3 Browser",
+            "value": "S3 Browser"
+          },
+          {
+            "label": "Screen capture rule",
+            "value": "Screen capture rule"
+          },
+          {
+            "label": "ScreenMeet",
+            "value": "ScreenMeet"
+          },
+          {
+            "label": "SecureCRT",
+            "value": "SecureCRT"
+          },
+          {
+            "label": "Seetrol",
+            "value": "Seetrol"
+          },
+          {
+            "label": "Senso",
+            "value": "Senso"
+          },
+          {
+            "label": "Sentinel RMM Agent",
+            "value": "Sentinel RMM Agent"
+          },
+          {
+            "label": "Server-Eye",
+            "value": "Server-Eye"
+          },
+          {
+            "label": "SetMe",
+            "value": "SetMe"
+          },
+          {
+            "label": "ShellHub",
+            "value": "ShellHub"
+          },
+          {
+            "label": "ShowMyPC",
+            "value": "ShowMyPC"
+          },
+          {
+            "label": "SimpleHelp",
+            "value": "SimpleHelp"
+          },
+          {
+            "label": "Site24x7",
+            "value": "Site24x7"
+          },
+          {
+            "label": "SkyFex",
+            "value": "SkyFex"
+          },
+          {
+            "label": "SmartFTP",
+            "value": "SmartFTP"
+          },
+          {
+            "label": "Sorillus",
+            "value": "Sorillus"
+          },
+          {
+            "label": "Splashtop",
+            "value": "Splashtop"
+          },
+          {
+            "label": "SpyAnywhere",
+            "value": "SpyAnywhere"
+          },
+          {
+            "label": "StifleR (2Pint Software)",
+            "value": "StifleR (2Pint Software)"
+          },
+          {
+            "label": "Sunlogin / Oray",
+            "value": "Sunlogin / Oray"
+          },
+          {
+            "label": "SuperOps",
+            "value": "SuperOps"
+          },
+          {
+            "label": "Supremo",
+            "value": "Supremo"
+          },
+          {
+            "label": "Syncro",
+            "value": "Syncro"
+          },
+          {
+            "label": "SysAid",
+            "value": "SysAid"
+          },
+          {
+            "label": "Tactical RMM",
+            "value": "Tactical RMM"
+          },
+          {
+            "label": "Tailscale",
+            "value": "Tailscale"
+          },
+          {
+            "label": "Tanium",
+            "value": "Tanium"
+          },
+          {
+            "label": "TeamViewer",
+            "value": "TeamViewer"
+          },
+          {
+            "label": "TeleDesktop",
+            "value": "TeleDesktop"
+          },
+          {
+            "label": "Teleport Connect",
+            "value": "Teleport Connect"
+          },
+          {
+            "label": "Tencent QQ",
+            "value": "Tencent QQ"
+          },
+          {
+            "label": "Teramind",
+            "value": "Teramind"
+          },
+          {
+            "label": "TiFlux",
+            "value": "TiFlux"
+          },
+          {
+            "label": "TigerVNC",
+            "value": "TigerVNC"
+          },
+          {
+            "label": "TightVNC / Remote Ripple",
+            "value": "TightVNC / Remote Ripple"
+          },
+          {
+            "label": "tmate",
+            "value": "tmate"
+          },
+          {
+            "label": "ToDesk",
+            "value": "ToDesk"
+          },
+          {
+            "label": "ToolsIQ",
+            "value": "ToolsIQ"
+          },
+          {
+            "label": "Total Network Inventory",
+            "value": "Total Network Inventory"
+          },
+          {
+            "label": "Total Software Deployment",
+            "value": "Total Software Deployment"
+          },
+          {
+            "label": "TrustConnect",
+            "value": "TrustConnect"
+          },
+          {
+            "label": "TSIRC executable (unconfirmed tool)",
+            "value": "TSIRC executable (unconfirmed tool)"
+          },
+          {
+            "label": "TurboMeeting",
+            "value": "TurboMeeting"
+          },
+          {
+            "label": "UltraViewer",
+            "value": "UltraViewer"
+          },
+          {
+            "label": "UltraVNC",
+            "value": "UltraVNC"
+          },
+          {
+            "label": "UniRMM",
+            "value": "UniRMM"
+          },
+          {
+            "label": "Vector / LANutil",
+            "value": "Vector / LANutil"
+          },
+          {
+            "label": "Vicarius Topia",
+            "value": "Vicarius Topia"
+          },
+          {
+            "label": "VS Code Remote Tunnels",
+            "value": "VS Code Remote Tunnels"
+          },
+          {
+            "label": "Webex PCNow",
+            "value": "Webex PCNow"
+          },
+          {
+            "label": "Weezo",
+            "value": "Weezo"
+          },
+          {
+            "label": "Workspace ONE Assist (Omnissa / VMware)",
+            "value": "Workspace ONE Assist (Omnissa / VMware)"
+          },
+          {
+            "label": "XCmd",
+            "value": "XCmd"
+          },
+          {
+            "label": "XEOX",
+            "value": "XEOX"
+          },
+          {
+            "label": "Xpra",
+            "value": "Xpra"
+          },
+          {
+            "label": "Zecurit",
+            "value": "Zecurit"
+          },
+          {
+            "label": "Zero RMM",
+            "value": "Zero RMM"
+          },
+          {
+            "label": "ZeroTier",
+            "value": "ZeroTier"
+          },
+          {
+            "label": "Zoho Assist / Meeting",
+            "value": "Zoho Assist / Meeting"
+          }
+        ]
+      },
+      {
+        "name": "standards.BlockUnapprovedRMM.windows",
+        "type": "switch",
+        "label": "Windows (App Control for Business, Windows 11 24H2 or newer)",
+        "default": true
+      },
+      {
+        "name": "standards.BlockUnapprovedRMM.macOS",
+        "type": "switch",
+        "label": "macOS (macOS 27 or newer, supervised Macs)",
+        "default": true
+      },
+      {
+        "name": "standards.BlockUnapprovedRMM.AssignTo",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Who should the policies be assigned to?",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "value": "On",
+            "label": "Do not assign"
+          },
+          {
+            "value": "allLicensedUsers",
+            "label": "Assign to all users"
+          },
+          {
+            "value": "AllDevices",
+            "label": "Assign to all devices"
+          },
+          {
+            "value": "AllDevicesAndUsers",
+            "label": "Assign to all users and devices"
+          },
+          {
+            "value": "customGroup",
+            "label": "Assign to Custom Group"
+          }
+        ]
+      },
+      {
+        "name": "standards.BlockUnapprovedRMM.customGroup",
+        "type": "textField",
+        "label": "Custom group name (if Custom Group selected, wildcards allowed)",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.BlockUnapprovedRMM.excludeGroup",
+        "type": "textField",
+        "label": "Exclude group name(s), comma separated (wildcards allowed)",
+        "omitWhenBlank": true
       }
     ]
   },
@@ -1803,9 +3273,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_1_3_9"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "BookingsEnabled": "%enabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.Bookings.enabled",
@@ -1820,8 +3298,8 @@
     "name": "standards.Branding",
     "cat": "Global Standards",
     "tag": [],
-    "helpText": "Sets the branding for the tenant. This includes the login page, and the Office 365 portal.",
-    "docsDescription": "Sets the branding for the tenant. This includes the login page, and the Office 365 portal.",
+    "helpText": "Sets the sign-in page branding for the tenant: text, colours, which links show, custom link targets and the 'Stay signed in?' prompt.",
+    "docsDescription": "Sets the default sign-in page branding for the tenant: sign-in page and username hint text, layout, background and header colours, which self-service and footer links are shown, custom text and URLs for those links, and whether users see the 'Stay signed in?' prompt. Settings left blank are not managed. Images are not set by this standard.",
     "executiveText": "Customizes Microsoft 365 login pages and portals with company branding, including logos, colors, and messaging. This creates a consistent corporate identity experience for employees and reinforces brand recognition while maintaining professional appearance across all Microsoft services.",
     "label": "Set branding for the tenant",
     "impact": "Low Impact",
@@ -1834,6 +3312,36 @@
       "AAD_PREMIUM_P2",
       "OFFICE_BUSINESS"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "signInPageText": "%signInPageText%",
+      "usernameHintText": "%usernameHintText%",
+      "loginPageTextVisibilitySettings": {
+        "hideAccountResetCredentials": "%hideAccountResetCredentials%",
+        "hideForgotMyPassword": "%hideForgotMyPassword%",
+        "hideCannotAccessYourAccount": "%hideCannotAccessYourAccount%",
+        "hideResetItNow": "%hideResetItNow%",
+        "hideTermsOfUse": "%hideTermsOfUse%",
+        "hidePrivacyAndCookies": "%hidePrivacyAndCookies%"
+      },
+      "loginPageLayoutConfiguration": {
+        "layoutTemplateType": "%layoutTemplateType%",
+        "isHeaderShown": "%isHeaderShown%",
+        "isFooterShown": "%isFooterShown%"
+      },
+      "isKeepMeSignedInDisabled": "%isKeepMeSignedInDisabled%",
+      "backgroundColor": "%backgroundColor%",
+      "headerBackgroundColor": "%headerBackgroundColor%",
+      "customAccountResetCredentialsUrl": "%customAccountResetCredentialsUrl%",
+      "customForgotMyPasswordText": "%customForgotMyPasswordText%",
+      "customResetItNowText": "%customResetItNowText%",
+      "customCannotAccessYourAccountText": "%customCannotAccessYourAccountText%",
+      "customCannotAccessYourAccountUrl": "%customCannotAccessYourAccountUrl%",
+      "customTermsOfUseText": "%customTermsOfUseText%",
+      "customTermsOfUseUrl": "%customTermsOfUseUrl%",
+      "customPrivacyAndCookiesText": "%customPrivacyAndCookiesText%",
+      "customPrivacyAndCookiesUrl": "%customPrivacyAndCookiesUrl%"
+    },
     "addedComponent": [
       {
         "name": "standards.Branding.signInPageText",
@@ -1883,6 +3391,133 @@
         "type": "switch",
         "label": "Show footer",
         "default": false
+      },
+      {
+        "name": "standards.Branding.isKeepMeSignedInDisabled",
+        "type": "switch",
+        "label": "Hide the 'Stay signed in?' prompt",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.hideForgotMyPassword",
+        "type": "switch",
+        "label": "Hide 'Forgot my password'",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.hideCannotAccessYourAccount",
+        "type": "switch",
+        "label": "Hide 'Can't access your account?'",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.hideResetItNow",
+        "type": "switch",
+        "label": "Hide 'Reset it now'",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.hideTermsOfUse",
+        "type": "switch",
+        "label": "Hide 'Terms of use'",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.hidePrivacyAndCookies",
+        "type": "switch",
+        "label": "Hide 'Privacy & cookies'",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.backgroundColor",
+        "type": "colorPicker",
+        "label": "Background colour",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.headerBackgroundColor",
+        "type": "colorPicker",
+        "label": "Header background colour",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.customAccountResetCredentialsUrl",
+        "type": "textField",
+        "label": "Self-service password reset URL",
+        "omitWhenBlank": true,
+        "helperText": "Replaces Microsoft's password reset link",
+        "validators": {
+          "pattern": {
+            "value": "^https://\\S+$",
+            "message": "Enter a full https:// URL"
+          }
+        }
+      },
+      {
+        "name": "standards.Branding.customForgotMyPasswordText",
+        "type": "textField",
+        "label": "'Forgot my password' text",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.customResetItNowText",
+        "type": "textField",
+        "label": "'Reset it now' text",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.customCannotAccessYourAccountText",
+        "type": "textField",
+        "label": "'Can't access your account?' text",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.customCannotAccessYourAccountUrl",
+        "type": "textField",
+        "label": "'Can't access your account?' URL",
+        "omitWhenBlank": true,
+        "validators": {
+          "pattern": {
+            "value": "^https://\\S+$",
+            "message": "Enter a full https:// URL"
+          }
+        }
+      },
+      {
+        "name": "standards.Branding.customTermsOfUseText",
+        "type": "textField",
+        "label": "Terms of use text",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.customTermsOfUseUrl",
+        "type": "textField",
+        "label": "Terms of use URL",
+        "omitWhenBlank": true,
+        "validators": {
+          "pattern": {
+            "value": "^https://\\S+$",
+            "message": "Enter a full https:// URL"
+          }
+        }
+      },
+      {
+        "name": "standards.Branding.customPrivacyAndCookiesText",
+        "type": "textField",
+        "label": "Privacy & cookies text",
+        "omitWhenBlank": true
+      },
+      {
+        "name": "standards.Branding.customPrivacyAndCookiesUrl",
+        "type": "textField",
+        "label": "Privacy & cookies URL",
+        "omitWhenBlank": true,
+        "validators": {
+          "pattern": {
+            "value": "^https://\\S+$",
+            "message": "Enter a full https:// URL"
+          }
+        }
       }
     ]
   },
@@ -1903,9 +3538,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "MessageRecallEnabled": "%enabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.CloudMessageRecall.enabled",
@@ -1934,6 +3574,12 @@
     "powershellEquivalent": "Graph: PATCH policies/b2bManagementPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.CollaborationDomainRestriction.allowedDomains",
@@ -1960,9 +3606,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ColleagueImpersonationAlert.disclaimerHtml",
@@ -2046,6 +3699,45 @@
       "AAD_PREMIUM_P2"
     ],
     "multiple": true,
+    "appliesToTest": [
+      "CIS_5_2_2_1",
+      "CIS_5_2_2_10",
+      "CIS_5_2_2_11",
+      "CIS_5_2_2_12",
+      "CIS_5_2_2_2",
+      "CIS_5_2_2_3",
+      "CIS_5_2_2_4",
+      "CIS_5_2_2_5",
+      "CIS_5_2_2_6",
+      "CIS_5_2_2_7",
+      "CIS_5_2_2_8",
+      "CIS_5_2_2_9",
+      "SMB1001_2_5",
+      "SMB1001_2_6",
+      "SMB1001_2_9",
+      "ZTNA21783",
+      "ZTNA21786",
+      "ZTNA21806",
+      "ZTNA21808",
+      "ZTNA21824",
+      "ZTNA21825",
+      "ZTNA21828",
+      "ZTNA21830",
+      "ZTNA21883",
+      "ZTNA21892",
+      "ZTNA21941",
+      "ZTNA24827"
+    ],
+    "secureScoreImpact": 30,
+    "expected": {
+      "displayName": "%caTemplate%",
+      "state": "%state%"
+    },
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ConditionalAccessTemplate.caTemplate",
@@ -2099,6 +3791,12 @@
         "type": "switch",
         "label": "Create groups if they do not exist",
         "default": false
+      },
+      {
+        "name": "standards.ConditionalAccessTemplate.namedLocationsCreateOnly",
+        "type": "switch",
+        "label": "Only create missing named locations (never change existing ones)",
+        "default": false
       }
     ]
   },
@@ -2136,6 +3834,7 @@
       "AAD_PREMIUM_P2"
     ],
     "multiple": true,
+    "secureScoreImpact": 30,
     "addedComponent": [
       {
         "name": "standards.ConditionalAccessTemplatePackage.caTemplatePackage",
@@ -2186,6 +3885,12 @@
         "type": "switch",
         "label": "Create groups if they do not exist",
         "default": false
+      },
+      {
+        "name": "standards.ConditionalAccessTemplatePackage.namedLocationsCreateOnly",
+        "type": "switch",
+        "label": "Only create missing named locations (never change existing ones)",
+        "default": false
       }
     ]
   },
@@ -2214,6 +3919,11 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCACP03",
+      "EIDSCACP04"
+    ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.ConsentPolicySettings.BlockUserConsentForRiskyApps",
@@ -2245,6 +3955,14 @@
     "powershellEquivalent": "Graph API: PATCH /beta/copilot/admin/policySettings/{id}",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "copilotChatPinning": "%copilotChatPinning%",
+      "blockAccessToOpenFiles": "%blockAccessToOpenFiles%",
+      "imageGeneration": "%imageGeneration%",
+      "allowWebSearch": "%allowWebSearch%",
+      "allowInAdminCenters": "%allowInAdminCenters%"
+    },
     "addedComponent": [
       {
         "name": "standards.CopilotSettings.copilotChatPinning",
@@ -2384,10 +4102,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.CreateSharedMailbox.primarySmtpAddress",
@@ -2400,6 +4125,205 @@
         "type": "textField",
         "label": "Display name",
         "required": true
+      }
+    ]
+  },
+  {
+    "name": "standards.CrossTenantPartner",
+    "cat": "Entra (AAD) Standards",
+    "tag": [],
+    "helpText": "Adds a partner organisation to cross-tenant access and sets its B2B collaboration, B2B direct connect, inbound trust and automatic redemption settings. Add one instance per partner. Use %partnertenantid% for your own tenant, for example to trust MFA your technicians complete at home. Settings left blank are not checked.",
+    "docsDescription": "One instance per partner tenant ID. Grades that the partner organisation exists in cross-tenant access, then each configured setting. B2B collaboration and B2B direct connect accept Allow all, Block all or Use the default settings; a partner whose setting targets specific users, groups or applications reads as custom and drifts. Trust settings grade the partner's own trust, so a partner that inherits the default trust drifts until it has its own. Remediation adds the partner if it is missing, then updates only the configured settings, keeping the trust flags it was not asked to change.",
+    "executiveText": "Defines how the organisation collaborates with specific partner organisations: who can be invited in either direction, whether Teams shared channels work across the two tenants, and whether the partner's MFA and device compliance are trusted instead of being asked for again.",
+    "label": "Cross-Tenant Access Partner Organisation",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-11-24",
+    "powershellEquivalent": "Graph: POST/PATCH policies/crossTenantAccessPolicy/partners",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.CrossTenantPartner.partnerTenantId",
+        "type": "textField",
+        "label": "Partner tenant ID (or %partnertenantid% for your own tenant)",
+        "required": true
+      },
+      {
+        "name": "standards.CrossTenantPartner.b2bCollaborationInbound",
+        "type": "autoComplete",
+        "label": "B2B collaboration: their users invited here",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Allow all",
+            "value": "allowed"
+          },
+          {
+            "label": "Block all",
+            "value": "blocked"
+          },
+          {
+            "label": "Use the default settings",
+            "value": "inherit"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.b2bCollaborationOutbound",
+        "type": "autoComplete",
+        "label": "B2B collaboration: our users invited there",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Allow all",
+            "value": "allowed"
+          },
+          {
+            "label": "Block all",
+            "value": "blocked"
+          },
+          {
+            "label": "Use the default settings",
+            "value": "inherit"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.b2bDirectConnectInbound",
+        "type": "autoComplete",
+        "label": "B2B direct connect (Teams shared channels): inbound",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Allow all",
+            "value": "allowed"
+          },
+          {
+            "label": "Block all",
+            "value": "blocked"
+          },
+          {
+            "label": "Use the default settings",
+            "value": "inherit"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.b2bDirectConnectOutbound",
+        "type": "autoComplete",
+        "label": "B2B direct connect (Teams shared channels): outbound",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Allow all",
+            "value": "allowed"
+          },
+          {
+            "label": "Block all",
+            "value": "blocked"
+          },
+          {
+            "label": "Use the default settings",
+            "value": "inherit"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.isMfaAccepted",
+        "type": "autoComplete",
+        "label": "Trust MFA from this partner",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Trust",
+            "value": "true"
+          },
+          {
+            "label": "Don't trust",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.isCompliantDeviceAccepted",
+        "type": "autoComplete",
+        "label": "Trust compliant devices from this partner",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Trust",
+            "value": "true"
+          },
+          {
+            "label": "Don't trust",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.isHybridAzureADJoinedDeviceAccepted",
+        "type": "autoComplete",
+        "label": "Trust hybrid-joined devices from this partner",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Trust",
+            "value": "true"
+          },
+          {
+            "label": "Don't trust",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.inboundAllowed",
+        "type": "autoComplete",
+        "label": "Automatically redeem invitations: inbound",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "On",
+            "value": "true"
+          },
+          {
+            "label": "Off",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "name": "standards.CrossTenantPartner.outboundAllowed",
+        "type": "autoComplete",
+        "label": "Automatically redeem invitations: outbound",
+        "creatable": false,
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "On",
+            "value": "true"
+          },
+          {
+            "label": "Off",
+            "value": "false"
+          }
+        ]
       }
     ]
   },
@@ -2425,6 +4349,12 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 5,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.CustomBannedPasswordList.BannedWords",
@@ -2451,12 +4381,14 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.DefaultPlatformRestrictions.platformAndroidForWorkBlocked",
@@ -2658,11 +4590,21 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_11",
+      "CIS_7_2_7"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DefaultSharingLinkType": "%sharingLinkType%",
+      "DefaultLinkPermission": 1
+    },
     "addedComponent": [
       {
         "name": "standards.DefaultSharingLink.sharingLinkType",
@@ -2709,6 +4651,21 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAAP05",
+      "EIDSCAAP06",
+      "EIDSCAAP09",
+      "EIDSCAAP14"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToSignUpEmailBasedSubscriptions": "%allowedToSignUpEmailBasedSubscriptions%",
+      "allowEmailVerifiedUsersToJoinOrganization": "%allowEmailVerifiedUsersToJoinOrganization%",
+      "allowUserConsentForRiskyApps": "%allowUserConsentForRiskyApps%",
+      "defaultUserRolePermissions": {
+        "allowedToReadOtherUsers": "%allowedToReadOtherUsers%"
+      }
+    },
     "addedComponent": [
       {
         "name": "standards.DefaultUserPermissions.allowedToSignUpEmailBasedSubscriptions",
@@ -2778,6 +4735,12 @@
     "powershellEquivalent": "Graph API - deviceManagement/configurationPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 162,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DefenderASRPolicy.Mode",
@@ -2990,6 +4953,12 @@
     "powershellEquivalent": "Graph API - deviceManagement/configurationPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 50,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DefenderAVPolicy.ScanArchives",
@@ -3389,6 +5358,12 @@
     "powershellEquivalent": "Graph API - deviceManagement/mobileThreatDefenseConnectors",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DefenderCompliancePolicy.ConnectAndroid",
@@ -3536,6 +5511,12 @@
     "powershellEquivalent": "Graph API - deviceManagement/configurationPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 9,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DefenderEDRPolicy.Config",
@@ -3592,6 +5573,12 @@
     "powershellEquivalent": "Graph API - deviceManagement/configurationPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DefenderExclusionPolicy.excludedExtensions",
@@ -3655,9 +5642,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.DelegateSentItems.IncludeUserMailboxes",
@@ -3686,11 +5678,17 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "OrphanedPersonalSitesRetentionPeriod": "%days%"
+    },
     "addedComponent": [
       {
         "name": "standards.DeletedUserRentention.days",
@@ -3767,12 +5765,19 @@
     "powershellEquivalent": "Add-CIPPW32ScriptApplication",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DeployCheckChromeExtension.showNotifications",
@@ -3863,6 +5868,14 @@
         "label": "Enable domain squatting detection",
         "omitWhenBlank": true,
         "default": true
+      },
+      {
+        "name": "standards.DeployCheckChromeExtension.protectedDomains",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": true,
+        "label": "Domain squatting protected domains (empty = URL allowlist domains)",
+        "omitWhenBlank": true
       },
       {
         "name": "standards.DeployCheckChromeExtension.companyName",
@@ -3972,10 +5985,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DeployContactTemplates.contactTemplate",
@@ -4011,9 +6031,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DisplayName": "%DisplayName%",
+      "ExternalEmailAddress": "%ExternalEmailAddress%",
+      "FirstName": "%FirstName%",
+      "LastName": "%LastName%"
+    },
     "addedComponent": [
       {
         "name": "standards.DeployMailContact.ExternalEmailAddress",
@@ -4065,6 +6093,7 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
     "addedComponent": []
   },
   {
@@ -4086,12 +6115,14 @@
       "CIPP"
     ],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
     "addedComponent": []
   },
   {
@@ -4108,6 +6139,7 @@
     "powershellEquivalent": "Graph API - deviceManagement/configurationPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -4115,6 +6147,12 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DevicePrepProfile.ProfileName",
@@ -4252,11 +6290,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DisableAddToOneDrive": "%disableAddToOneDrive%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableAddShortcutsToOneDrive.disableAddToOneDrive",
@@ -4291,9 +6334,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_6_5_3"
+    ],
+    "secureScoreImpact": 5,
+    "expected": {
+      "AdditionalStorageProvidersAvailable": "%storageProvidersAvailable%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableAdditionalStorageProviders.storageProvidersAvailable",
@@ -4327,6 +6378,11 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToCreateAgentIdentityBlueprints": "%allowAgentBlueprintCreation%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableAgentBlueprintCreation.allowAgentBlueprintCreation",
@@ -4369,6 +6425,15 @@
       "SMB1001"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_2_2",
+      "EIDSCAAP10",
+      "SMB1001_2_8"
+    ],
+    "secureScoreImpact": 5,
+    "expected": {
+      "allowedToCreateApps": "%allowAppCreation%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableAppCreation.allowAppCreation",
@@ -4405,9 +6470,19 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CISAMSEXO51",
+      "CIS_6_5_4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "SmtpClientAuthenticationDisabled": "%disabled%",
+      "UsersWithSmtpAuthEnabled": []
+    },
     "addedComponent": [
       {
         "name": "standards.DisableBasicAuthSMTP.disabled",
@@ -4440,9 +6515,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EwsEnabled": "%ewsEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableEWS.ewsEnabled",
@@ -4475,6 +6555,14 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_2_3_7",
+      "SMB1001_2_5_L4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableEmail.state",
@@ -4524,9 +6612,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -4553,9 +6646,18 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CISAMSEXO62",
+      "CIS_1_3_3"
+    ],
+    "secureScoreImpact": 5,
+    "expected": {
+      "Enabled": "%externalCalendarSharingEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableExternalCalendarSharing.externalCalendarSharingEnabled",
@@ -4593,6 +6695,15 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_6_2",
+      "EIDSCAAP07",
+      "ZTNA21792"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "guestUserRoleId": "%guestUserRoleId%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableGuestDirectory.guestUserRoleId",
@@ -4642,6 +6753,13 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "appliesToTest": [
+      "ZTNA21858"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.DisableGuests.days",
@@ -4691,6 +6809,10 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.DisableInactiveApps.days",
@@ -4740,6 +6862,10 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.DisableInactiveUsers.days",
@@ -4785,6 +6911,12 @@
     "powershellEquivalent": "Graph: PATCH settings (Group.Unified)",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DisableM365GroupUsers.AllowedGroupName",
@@ -4824,9 +6956,18 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_6_3_2"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "PersonalAccountsEnabled": "%personalAccountsEnabled%",
+      "PersonalAccountCalendarsEnabled": "%personalAccountCalendarsEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableOWAPersonalAccounts.personalAccountsEnabled",
@@ -4865,9 +7006,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 3,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -4888,6 +7036,10 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableQRCodePin.state",
@@ -4935,12 +7087,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_5"
+    ],
+    "secureScoreImpact": 3,
+    "expected": {
+      "PreventExternalUsersFromResharing": true
+    },
     "addedComponent": []
   },
   {
@@ -4970,9 +7130,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "SMB1001_2_3"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -5001,6 +7169,15 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_2_3_5",
+      "EIDSCAAS04",
+      "SMB1001_2_5_L4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableSMS.state",
@@ -5045,6 +7222,14 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthorizationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_3_1",
+      "SMB1001_2_8"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToCreateSecurityGroups": "%allowSecurityGroupCreation%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableSecurityGroupUsers.allowSecurityGroupCreation",
@@ -5069,6 +7254,12 @@
     "powershellEquivalent": "Update-MSCommerceProductPolicy -PolicyId AllowSelfServicePurchase -Value Disabled",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DisableSelfServiceLicenses.Exclusions",
@@ -5111,12 +7302,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_1"
+    ],
+    "secureScoreImpact": 1,
+    "expected": {
+      "LegacyAuthProtocolsEnabled": "%legacyAuthEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableSharePointLegacyAuth.legacyAuthEnabled",
@@ -5155,6 +7354,14 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_1_2_2",
+      "SMB1001_2_3"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -5176,9 +7383,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "TNEFEnabled": "%tnefEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableTNEF.tnefEnabled",
@@ -5216,6 +7428,15 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_2_3",
+      "SMB1001_2_8",
+      "ZTNA21787"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToCreateTenants": "%allowTenantCreation%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableTenantCreation.allowTenantCreation",
@@ -5250,11 +7471,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isSiteCreationEnabled": false,
+      "isSiteCreationUIEnabled": false
+    },
     "addedComponent": []
   },
   {
@@ -5271,6 +7499,10 @@
     "powershellEquivalent": "Set-UserBriefingConfig",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isEnabledInOrganization": false
+    },
     "addedComponent": []
   },
   {
@@ -5299,6 +7531,15 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_2_3_5",
+      "EIDSCAAV01",
+      "SMB1001_2_5_L4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.DisableVoice.state",
@@ -5333,6 +7574,10 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.Disablex509Certificate.state",
@@ -5372,6 +7617,12 @@
     "recommendedBy": [],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.DlpCompliancePolicyTemplate.dlpCompliancePolicyTemplate",
@@ -5405,9 +7656,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DlpViaDcsEnabled": "%dlpViaDcsEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.DlpViaDcsEnabled.dlpViaDcsEnabled",
@@ -5434,9 +7690,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.EWSAllowedAppIds.presets",
@@ -5526,6 +7789,13 @@
     "powershellEquivalent": "Set-OrganizationConfig -RejectDirectSend $true/$false",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_6_5_5"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "RejectDirectSend": "%rejectDirectSend%"
+    },
     "addedComponent": [
       {
         "name": "standards.EXODirectSend.rejectDirectSend",
@@ -5565,9 +7835,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_6_2_1"
+    ],
+    "secureScoreImpact": 6,
+    "expected": {
+      "AutoForwardingMode": "%autoForwardingMode%"
+    },
     "addedComponent": [
       {
         "name": "standards.EXODisableAutoForwarding.autoForwardingMode",
@@ -5620,9 +7898,20 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_15"
+    ],
+    "secureScoreImpact": 4,
+    "expected": {
+      "RecipientLimitExternalPerHour": "%recipientLimitExternalPerHour%",
+      "RecipientLimitInternalPerHour": "%recipientLimitInternalPerHour%",
+      "RecipientLimitPerDay": "%recipientLimitPerDay%",
+      "ActionWhenThresholdReached": "%actionWhenThresholdReached%"
+    },
     "addedComponent": [
       {
         "name": "standards.EXOOutboundSpamLimits.recipientLimitExternalPerHour",
@@ -5682,6 +7971,12 @@
     "powershellEquivalent": "Update-MgPolicyHomeRealmDiscoveryPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.EmailAsAlternateLoginId.Enabled",
@@ -5715,9 +8010,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_12"
+    ],
+    "secureScoreImpact": 1,
+    "expected": {
+      "IPAllowList": []
+    },
     "addedComponent": [
       {
         "name": "standards.EmptyFilterIPAllowList."
@@ -5745,6 +8048,12 @@
       "CIS"
     ],
     "requiredCapabilities": [],
+    "secureScoreImpact": 5,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.EnableAppConsentRequests.ReviewerRoles",
@@ -5795,6 +8104,13 @@
       "LOCKBOX_ENTERPRISE_GOV",
       "CustomerLockboxA_Enterprise"
     ],
+    "appliesToTest": [
+      "CIS_1_3_6"
+    ],
+    "secureScoreImpact": 1,
+    "expected": {
+      "CustomerLockBoxEnabled": "%enabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.EnableCustomerLockbox.enabled",
@@ -5825,8 +8141,13 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.EnableExchangeCloudManagement.state",
@@ -5880,6 +8201,17 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAAF01",
+      "EIDSCAAF02",
+      "EIDSCAAF03",
+      "ZTNA21838",
+      "ZTNA21839"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "enabled"
+    },
     "addedComponent": []
   },
   {
@@ -5902,6 +8234,11 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.EnableHardwareOAuth.state",
@@ -5941,9 +8278,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "SMB1001_3_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.EnableLitigationHold.days",
@@ -5977,9 +8322,20 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_6_5_2"
+    ],
+    "secureScoreImpact": 3,
+    "expected": {
+      "MailTipsAllTipsEnabled": "%mailTipsEnabled%",
+      "MailTipsExternalRecipientsTipsEnabled": "%mailTipsEnabled%",
+      "MailTipsGroupMetricsEnabled": "%mailTipsEnabled%",
+      "MailTipsLargeAudienceThreshold": "%largeAudienceThreshold%"
+    },
     "addedComponent": [
       {
         "name": "standards.EnableMailTips.mailTipsEnabled",
@@ -6030,9 +8386,20 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CISAMSEXO131",
+      "CIS_6_1_1",
+      "CIS_6_1_2",
+      "CIS_6_1_3"
+    ],
+    "secureScoreImpact": 3,
+    "expected": {
+      "AuditDisabled": "%auditDisabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.EnableMailboxAuditing.auditDisabled",
@@ -6058,6 +8425,10 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isEnabledInOrganization": true
+    },
     "addedComponent": []
   },
   {
@@ -6081,9 +8452,15 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -6099,6 +8476,10 @@
     "powershellEquivalent": "Update-MgBetaAdminPeoplePronoun -IsEnabledInOrganization:$true",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isEnabledInOrganization": true
+    },
     "addedComponent": []
   },
   {
@@ -6125,12 +8506,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_1_2_1"
+    ],
+    "secureScoreImpact": 3,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.EnforcePrivateGroups.ExcludedGroupNames",
@@ -6160,6 +8549,7 @@
     "powershellEquivalent": "Graph: POST or PATCH deviceManagement/deviceEnrollmentConfigurations, then setPriority and assign",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -6167,6 +8557,12 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.EnrollmentRestrictionTemplate.enrollmentRestrictionTemplate",
@@ -6201,12 +8597,14 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.EnrollmentWindowsHelloForBusinessConfiguration.state",
@@ -6412,10 +8810,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ExchangeConnectorTemplate.exConnectorTemplate",
@@ -6448,11 +8853,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ExcludedfileExt.ext",
@@ -6479,6 +8891,12 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ExternalComplianceTrusted.state",
@@ -6506,6 +8924,12 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ExternalMFATrusted.state",
@@ -6539,6 +8963,12 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.FIDO2PasskeyProfiles.PasskeyTypes",
@@ -7073,9 +9503,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "FocusedInboxOn": "%enabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.FocusedInbox.enabled",
@@ -7109,6 +9544,13 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_1_3_5"
+    ],
+    "secureScoreImpact": 6,
+    "expected": {
+      "isInOrgFormsPhishingScanEnabled": true
+    },
     "addedComponent": []
   },
   {
@@ -7128,9 +9570,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.GlobalQuarantineNotifications.NotificationInterval",
@@ -7172,9 +9621,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.GlobalQuarantineSettings.SenderName",
@@ -7237,6 +9693,7 @@
         "AAD_PREMIUM_P2"
       ],
       [
+        "INTUNE_EDU",
         "INTUNE_A",
         "MDM_Services",
         "EMS",
@@ -7244,6 +9701,12 @@
         "MICROSOFTINTUNEPLAN1"
       ]
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.GlobalSecureAccessCompliantNetwork.deployWindows",
@@ -7380,6 +9843,7 @@
         "Entra_Premium_Internet_Access"
       ]
     ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.GlobalSecureAccessInternetAccess.profileState",
@@ -7520,6 +9984,7 @@
         "AAD_PREMIUM_P2"
       ]
     ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.GlobalSecureAccessM365Profile.profileState",
@@ -7601,6 +10066,7 @@
       ]
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.GlobalSecureAccessProfileTemplate.profileTemplate",
@@ -7637,6 +10103,16 @@
         "AAD_PREMIUM_P2"
       ]
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "onboardingStatus": {
+        "$anyOf": [
+          "onboarded",
+          "onboardingInProgress"
+        ]
+      },
+      "signalingStatus": "%signalingStatus%"
+    },
     "addedComponent": [
       {
         "name": "standards.GlobalSecureAccessSetup.signalingStatus",
@@ -7673,6 +10149,12 @@
     "recommendedBy": [],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.GroupTemplate.groupTemplate",
@@ -7714,6 +10196,15 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_6_3",
+      "EIDSCAAP04",
+      "ZTNA21791"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowInvitesFrom": "%allowInvitesFrom%"
+    },
     "addedComponent": [
       {
         "name": "standards.GuestInvite.allowInvitesFrom",
@@ -7746,8 +10237,8 @@
     "name": "standards.IntuneAppTemplateDeploy",
     "cat": "Intune Standards",
     "tag": [],
-    "helpText": "Deploys selected Intune application templates to the tenant. Supports WinGet/Store apps, Office apps, Chocolatey apps, Win32 script apps, and MSP apps.",
-    "docsDescription": "Resolves each configured App Template to its per-app list and grades an empty missing-apps set against the IntuneMobileApps cache; Office is tracked by @odata.type because Graph renames it. Remediation QUEUES each missing app through New-CIPPIntuneAppDeployment - deployment is asynchronous, so the first compare afterwards may briefly still report the apps missing until the uploads land.",
+    "helpText": "Deploys selected Intune application templates to the tenant. Supports WinGet/Store apps, Office apps, Chocolatey apps, Win32 script apps, MSP apps and uploaded Win32 (.intunewin) and macOS (.pkg, .dmg) packages. A tenant on an older version of an uploaded package is reported as outdated and updated in place or superseded, as the template is set.",
+    "docsDescription": "Resolves each configured App Template to its per-app list and grades empty missing-apps and outdated-apps sets against the IntuneMobileApps cache (an uploaded package is current only when the app carries the template's package marker in its notes); Office is tracked by @odata.type because Graph renames it. Remediation QUEUES each missing app through New-CIPPIntuneAppDeployment - deployment is asynchronous, so the first compare afterwards may briefly still report the apps missing until the uploads land.",
     "executiveText": "Automatically deploys approved Intune applications across all managed tenants, ensuring consistent software availability.",
     "label": "Deploy Intune Application Template",
     "impact": "Medium Impact",
@@ -7756,12 +10247,19 @@
     "powershellEquivalent": "Graph API - /deviceAppManagement/mobileApps",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.IntuneAppTemplateDeploy.templateIds",
@@ -7799,12 +10297,21 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "appliesToTest": [
+      "CIS_4_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "secureByDefault": "%secureByDefault%",
+      "deviceComplianceCheckinThresholdDays": "%deviceComplianceCheckinThresholdDays%"
+    },
     "addedComponent": [
       {
         "name": "standards.IntuneComplianceSettings.secureByDefault",
@@ -7828,6 +10335,118 @@
         "type": "number",
         "label": "Compliance status validity period (days)",
         "default": 120
+      }
+    ]
+  },
+  {
+    "name": "standards.IntuneMinimumOSVersion",
+    "cat": "Intune Standards",
+    "tag": [],
+    "helpText": "Checks the minimum OS version, and on Android the minimum security patch level, in every Intune compliance and app protection policy against the versions the vendor still supports, using endoflife.date. Policies that are behind are reported, and raised when remediation is on. Devices below the new minimum become non-compliant or lose access to company data, so start in Report mode. Based on the IntuneComplianceMaintainer project by James Robinson (SkipToTheEndpoint).",
+    "docsDescription": "Looks up the supported releases of Windows, macOS, iOS/iPadOS and Android on endoflife.date once a day and compares them with every compliance policy and app protection policy in the tenant. A policy is reported when its minimum OS version is missing or lower than the required version; remediation raises it and never lowers a value. The required version is the oldest release you chose to allow: for iOS/iPadOS and macOS its latest update, for Android the release number plus the monthly security patch level, for Windows the build of the feature update. A new update or patch level only becomes required after the grace period, and a release that reached end of life stays allowed for the same number of days. App protection policies get the new version as a warning straight away and as a requirement after the grace period. Windows is checked on the feature update build only, not on the monthly cumulative update, and LTSC releases and paid extended support (ESU) do not count as supported. Policies whose name matches an exclusion are neither reported nor changed. The idea and the approach come from IntuneComplianceMaintainer by James Robinson (SkipToTheEndpoint): https://github.com/SkipToTheEndpoint/IntuneComplianceMaintainer",
+    "executiveText": "Keeps devices on operating system versions the vendor still supports by raising the minimum version in Intune a set number of days after each release, as frameworks such as Cyber Essentials require, without anyone editing policies by hand.",
+    "label": "Keep minimum OS versions in compliance and app protection policies up to date",
+    "impact": "High Impact",
+    "impactColour": "danger",
+    "addedDate": "2026-11-16",
+    "powershellEquivalent": "Graph: PATCH deviceManagement/deviceCompliancePolicies and deviceAppManagement/*ManagedAppProtections",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "INTUNE_EDU",
+      "INTUNE_A",
+      "MDM_Services",
+      "EMS",
+      "SCCM",
+      "MICROSOFTINTUNEPLAN1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
+    "addedComponent": [
+      {
+        "name": "standards.IntuneMinimumOSVersion.cadenceDays",
+        "type": "number",
+        "label": "Grace period in days after a release or end of life",
+        "helperText": "Cyber Essentials expects updates within 14 days.",
+        "required": true,
+        "default": 14,
+        "validators": {
+          "min": {
+            "value": 0,
+            "message": "Minimum value is 0"
+          },
+          "max": {
+            "value": 90,
+            "message": "Maximum value is 90"
+          }
+        }
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.supportedReleases",
+        "type": "select",
+        "multiple": false,
+        "label": "Releases to allow",
+        "required": true,
+        "options": [
+          {
+            "label": "Every release the vendor still supports",
+            "value": "supported"
+          },
+          {
+            "label": "The latest release and the one before it",
+            "value": "latestTwo"
+          },
+          {
+            "label": "Only the latest release",
+            "value": "latest"
+          }
+        ],
+        "default": "supported"
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.compliancePolicies",
+        "type": "switch",
+        "label": "Check compliance policies",
+        "default": true
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.appProtectionPolicies",
+        "type": "switch",
+        "label": "Check app protection policies",
+        "default": true
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.windows",
+        "type": "switch",
+        "label": "Windows",
+        "default": true
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.macOS",
+        "type": "switch",
+        "label": "macOS",
+        "default": true
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.iOS",
+        "type": "switch",
+        "label": "iOS/iPadOS",
+        "default": true
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.android",
+        "type": "switch",
+        "label": "Android",
+        "default": true
+      },
+      {
+        "name": "standards.IntuneMinimumOSVersion.excludedPolicies",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": true,
+        "omitWhenBlank": true,
+        "label": "Do not change or alert on policies containing the following name (wildcards allowed)"
       }
     ]
   },
@@ -7859,6 +10478,7 @@
       "CIPP"
     ],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -7866,6 +10486,47 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "appliesToTest": [
+      "SMB1001_1_10",
+      "SMB1001_1_2",
+      "SMB1001_1_3",
+      "SMB1001_1_4",
+      "SMB1001_1_8",
+      "SMB1001_1_9",
+      "SMB1001_2_2",
+      "SMB1001_4_7",
+      "ZTNA24540",
+      "ZTNA24541",
+      "ZTNA24542",
+      "ZTNA24543",
+      "ZTNA24545",
+      "ZTNA24547",
+      "ZTNA24548",
+      "ZTNA24549",
+      "ZTNA24550",
+      "ZTNA24552",
+      "ZTNA24553",
+      "ZTNA24564",
+      "ZTNA24568",
+      "ZTNA24569",
+      "ZTNA24572",
+      "ZTNA24574",
+      "ZTNA24575",
+      "ZTNA24576",
+      "ZTNA24784",
+      "ZTNA24839",
+      "ZTNA24840",
+      "ZTNA24870"
+    ],
+    "secureScoreImpact": 20,
+    "expected": {
+      "displayName": "%intuneTemplate%"
+    },
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.IntuneTemplate.intuneTemplate",
@@ -7980,6 +10641,7 @@
       "CIPP"
     ],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -7987,6 +10649,7 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 20,
     "addedComponent": [
       {
         "name": "standards.IntuneTemplatePackage.intuneTemplatePackage",
@@ -8091,12 +10754,18 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "areDataProcessorServiceForWindowsFeaturesEnabled": "%areDataProcessorServiceForWindowsFeaturesEnabled%",
+      "hasValidWindowsLicense": "%hasValidWindowsLicense%"
+    },
     "addedComponent": [
       {
         "name": "standards.IntuneWindowsDiagnostic.areDataProcessorServiceForWindowsFeaturesEnabled",
@@ -8128,6 +10797,10 @@
       "Microsoft"
     ],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -8152,6 +10825,11 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAST08",
+      "EIDSCAST09"
+    ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.M365GroupGuestSettings.AllowGuestsToBeGroupOwner",
@@ -8183,12 +10861,17 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isMdmEnrollmentDuringRegistrationDisabled": "%disableEnrollment%"
+    },
     "addedComponent": [
       {
         "name": "standards.MDMEnrollmentDuringRegistration.disableEnrollment",
@@ -8212,12 +10895,19 @@
     "powershellEquivalent": "Graph: PATCH policies/mobileDeviceManagementPolicies",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.MDMScope.appliesTo",
@@ -8262,6 +10952,12 @@
     "powershellEquivalent": "Update-MgServicePrincipal",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.MFAPushApps.Enabled",
@@ -8285,6 +10981,12 @@
     "powershellEquivalent": "Graph: PATCH organization",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.MailContacts.GeneralContact",
@@ -8313,6 +11015,217 @@
     ]
   },
   {
+    "name": "standards.MailboxComposeSettings",
+    "cat": "Exchange Standards",
+    "tag": [],
+    "helpText": "Sets Outlook on the web and new Outlook compose settings on every user and shared mailbox: the undo send delay, whether the From and Bcc fields always show, the forgotten attachment reminder, Reply all as the default, the message format, read receipt handling and link previews. Leave a setting on Do not change to leave it alone. Classic Outlook for Windows and Mac keeps its own settings and is not affected. With remediation on, a user who changes one of these settings has it set back on the next run.",
+    "docsDescription": "Loops through all UserMailbox and SharedMailbox recipients and applies the configured compose settings with `Set-MailboxMessageConfiguration`. Current values are read from the MailboxMessageConfiguration cache, refreshed when older than 3 hours, and only mailboxes that differ from a configured setting are changed, so new mailboxes are picked up on the next run and steady-state runs make no writes. Settings left on Do not change are neither checked nor written. Mailboxes whose settings cannot be read are reported as drift. The undo send delay is 0 to 10 seconds, the range Outlook on the web offers; 0 turns undo send off. These settings apply to Outlook on the web and the new Outlook client only. See [Microsoft's documentation.](https://learn.microsoft.com/powershell/module/exchangepowershell/set-mailboxmessageconfiguration)",
+    "executiveText": "Gives every mailbox the same safe sending defaults, such as a short delay that lets people take back an email sent by mistake and a reminder when an attachment is mentioned but missing. This affects the web and new Outlook clients.",
+    "label": "Set Outlook compose settings for all mailboxes (undo send, From/Bcc, read receipts)",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-11-25",
+    "powershellEquivalent": "Set-MailboxMessageConfiguration -MailSendUndoInterval -AlwaysShowFrom -AlwaysShowBcc -CheckForForgottenAttachments -IsReplyAllTheDefaultResponse -DefaultFormat -ReadReceiptResponse -LinkPreviewEnabled",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "EXCHANGE_S_STANDARD",
+      "EXCHANGE_S_ENTERPRISE",
+      "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
+      "EXCHANGE_S_ENTERPRISE_GOV",
+      "EXCHANGE_LITE"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": [],
+      "unreadable": []
+    },
+    "addedComponent": [
+      {
+        "name": "standards.MailboxComposeSettings.MailSendUndoInterval",
+        "type": "number",
+        "label": "Undo send delay in seconds (0-10)",
+        "helperText": "How long Outlook waits before sending, so the user can take the message back. 0 turns undo send off. Leave blank to not change it.",
+        "omitWhenBlank": true,
+        "validators": {
+          "min": {
+            "value": 0,
+            "message": "Minimum value is 0"
+          },
+          "max": {
+            "value": 10,
+            "message": "Maximum value is 10"
+          }
+        }
+      },
+      {
+        "name": "standards.MailboxComposeSettings.AlwaysShowFrom",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Always show the From field",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "Show",
+            "value": true
+          },
+          {
+            "label": "Hide",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.MailboxComposeSettings.AlwaysShowBcc",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Always show the Bcc field",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "Show",
+            "value": true
+          },
+          {
+            "label": "Hide",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.MailboxComposeSettings.CheckForForgottenAttachments",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Remind users about forgotten attachments",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.MailboxComposeSettings.IsReplyAllTheDefaultResponse",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Default reply action",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "Reply all",
+            "value": true
+          },
+          {
+            "label": "Reply",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.MailboxComposeSettings.DefaultFormat",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Message format",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "HTML",
+            "value": "Html"
+          },
+          {
+            "label": "Plain text",
+            "value": "PlainText"
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.MailboxComposeSettings.ReadReceiptResponse",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Read receipt requests",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "Ask the user each time",
+            "value": "DoNotAutomaticallySend"
+          },
+          {
+            "label": "Always send a receipt",
+            "value": "AlwaysSend"
+          },
+          {
+            "label": "Never send a receipt",
+            "value": "NeverSend"
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.MailboxComposeSettings.LinkPreviewEnabled",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Link previews in messages",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      }
+    ]
+  },
+  {
     "name": "standards.MailboxDefaultAuditSet",
     "cat": "Exchange Standards",
     "tag": [
@@ -8333,9 +11246,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -8357,9 +11275,15 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": [],
+      "planIssues": []
+    },
     "addedComponent": [
       {
         "name": "standards.MailboxRecipientLimits.RecipientLimit",
@@ -8410,9 +11334,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_2"
+    ],
+    "secureScoreImpact": 11,
     "addedComponent": [
       {
         "name": "standards.MalwareFilterPolicy.name",
@@ -8512,6 +11441,16 @@
     ],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "expected": {
+      "completed": true
+    },
+    "manual": {
+      "taskName": "%taskName%",
+      "instructions": "%instructions%",
+      "documentationUrl": "%documentationUrl%",
+      "reopen": "%recurrence%"
+    },
     "addedComponent": [
       {
         "name": "standards.ManualTask.taskName",
@@ -8580,6 +11519,7 @@
         "EXCHANGE_S_STANDARD",
         "EXCHANGE_S_ENTERPRISE",
         "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
         "EXCHANGE_S_ENTERPRISE_GOV",
         "EXCHANGE_LITE"
       ],
@@ -8588,6 +11528,21 @@
         "RMS_S_ENTERPRISE_GOV"
       ]
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AzureRMSLicensingEnabled": true,
+      "SimplifiedClientAccessEnabled": true,
+      "EnablePdfEncryption": "%EnablePdfEncryption%",
+      "DecryptAttachmentForEncryptOnly": "%DecryptAttachmentForEncryptOnly%",
+      "SimplifiedClientAccessDoNotForwardDisabled": "%SimplifiedClientAccessDoNotForwardDisabled%",
+      "SimplifiedClientAccessEncryptOnlyDisabled": "%SimplifiedClientAccessEncryptOnlyDisabled%",
+      "TransportDecryptionSetting": "%TransportDecryptionSetting%"
+    },
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.MessageEncryption.EnablePdfEncryption",
@@ -8730,9 +11685,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "MessageExpiration": "%messageExpiration%"
+    },
     "addedComponent": [
       {
         "name": "standards.MessageExpiration.messageExpiration",
@@ -8765,11 +11725,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVEENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -8792,6 +11757,12 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.NudgeMFA.state",
@@ -8870,9 +11841,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.OMEBranding.BackgroundColor",
@@ -9021,9 +11999,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ConditionalAccessPolicy": "%ConditionalAccessPolicy%"
+    },
     "addedComponent": [
       {
         "name": "standards.OWAAttachmentRestrictions.ConditionalAccessPolicy",
@@ -9065,6 +12048,12 @@
     "powershellEquivalent": "Graph: PATCH policies/authorizationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.OauthConsent.AllowedApps",
@@ -9096,6 +12085,12 @@
     "powershellEquivalent": "Update-MgPolicyAuthorizationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 4,
+    "expected": {
+      "permissionGrantPolicyIdsAssignedToDefaultUserRole": [
+        "ManagePermissionGrantsForSelf.microsoft-user-default-low"
+      ]
+    },
     "addedComponent": []
   },
   {
@@ -9112,11 +12107,21 @@
     "powershellEquivalent": "Set-SPOSite -Identity https://tenant-my.sharepoint.com/personal/user -StorageQuota 5242880",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVEENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -9145,11 +12150,19 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ODBSharingCapability": "%sharingCapability%"
+    },
     "addedComponent": [
       {
         "name": "standards.OneDriveSharingCapability.sharingCapability",
@@ -9203,9 +12216,21 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_6"
+    ],
+    "secureScoreImpact": 3,
+    "expected": {
+      "NotifyOutboundSpam": "%NotifyOutboundSpam%",
+      "NotifyOutboundSpamRecipients": [
+        "%OutboundSpamContact%"
+      ],
+      "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%"
+    },
     "addedComponent": [
       {
         "name": "standards.OutBoundSpamAlert.NotifyOutboundSpam",
@@ -9257,6 +12282,12 @@
       "AAD_PREMIUM_P2"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.PIMRoleSettings.TemplateList",
@@ -9296,6 +12327,13 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_2_3_10"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.PWcompanionAppAllowedState.state",
@@ -9348,7 +12386,50 @@
       "CIS"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_2_3_1",
+      "EIDSCAAM01",
+      "EIDSCAAM06",
+      "EIDSCAAM07"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "enabled",
+      "featureSettings": {
+        "displayAppInformationRequiredState": {
+          "state": "enabled"
+        }
+      }
+    },
     "addedComponent": []
+  },
+  {
+    "name": "standards.PasswordChangeAfterSecureSignIn",
+    "cat": "Entra (AAD) Standards",
+    "tag": [],
+    "helpText": "Sets whether users can change their password from My Sign-Ins without entering their current password after signing in with a strong authentication method. Microsoft preview feature (MC1437671), requires Entra ID P1.",
+    "docsDescription": "Sets allowPasswordChangeAfterSecureSignIn on the Password configuration of the authentication methods policy. When enabled, a user who signed in with a strong authentication method can set a new password from My Sign-Ins without supplying the current one. The feature is a Microsoft preview (MC1437671) that requires Entra ID P1 and has no effect until Microsoft has rolled it out to the tenant. The state of the Password method itself is never changed.",
+    "executiveText": "Controls whether employees who have proven their identity with a strong sign-in method, such as a passkey or the Authenticator app, may replace their password without knowing the current one. Enabling it supports passwordless adoption and reduces helpdesk password resets, while disabling it keeps the current password as a requirement for every password change.",
+    "label": "Allow password change after secure sign-in (Preview)",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-11-16",
+    "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowPasswordChangeAfterSecureSignIn": "%state%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.PasswordChangeAfterSecureSignIn.state",
+        "type": "switch",
+        "label": "Allow password change after secure sign-in",
+        "default": false
+      }
+    ]
   },
   {
     "name": "standards.PasswordExpireDisabled",
@@ -9370,6 +12451,14 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_1_3_1",
+      "ZTNA21811"
+    ],
+    "secureScoreImpact": 8,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -9401,6 +12490,15 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "SMB1001_2_5",
+      "SMB1001_2_6",
+      "SMB1001_2_9"
+    ],
+    "secureScoreImpact": 19,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -9424,6 +12522,12 @@
       "AAD_PREMIUM_P2",
       "OFFICE_BUSINESS"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": true,
+      "warn": true,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -9443,9 +12547,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.PhishSimSpoofIntelligence.AllowedDomains",
@@ -9480,9 +12591,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.PhishingSimulations.Domains",
@@ -9532,6 +12650,10 @@
     "requiredCapabilities": [
       "PROJECTWORKMANAGEMENT"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.PlannerBlockTaskDelete.includeGroups",
@@ -9568,9 +12690,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ProfilePhotos.state",
@@ -9608,9 +12737,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "NotifyUserPresent": true
+    },
     "addedComponent": [
       {
         "name": "standards.QuarantineRequestAlert.State",
@@ -9670,10 +12804,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.QuarantineTemplate.displayName",
@@ -9737,6 +12878,33 @@
     ]
   },
   {
+    "name": "standards.RecommendationEmailNotifications",
+    "cat": "Entra (AAD) Standards",
+    "tag": [],
+    "helpText": "Turns the Microsoft Entra emails about new recommendations on or off for the whole tenant. These are the \"You have a new recommendation\" emails sent to admins.",
+    "docsDescription": "Sets the tenant-wide **Send email notifications for tenant recommendations** setting (Microsoft Entra admin center, Overview, Recommendations, Email Settings). Turned off, Entra stops emailing admins when a new recommendation appears; the recommendations themselves are still listed in the admin center.",
+    "executiveText": "Controls whether Microsoft emails the tenant's administrators each time Microsoft Entra has a new security recommendation. Turning them off removes notices that are not acted on, for example where the tenant is not managed for security.",
+    "label": "Set email notifications for Entra recommendations",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-11-16",
+    "powershellEquivalent": "Graph API: PATCH https://graph.microsoft.com/beta/directory/recommendationConfiguration",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isNotificationEnabled": "%sendEmails%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.RecommendationEmailNotifications.sendEmails",
+        "type": "switch",
+        "label": "Send email notifications for new recommendations",
+        "default": false
+      }
+    ]
+  },
+  {
     "name": "standards.RestrictThirdPartyStorageServices",
     "cat": "Global Standards",
     "tag": [
@@ -9756,12 +12924,19 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -9779,6 +12954,12 @@
     "recommendedBy": [],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.RetentionCompliancePolicyTemplate.retentionCompliancePolicyTemplate",
@@ -9812,9 +12993,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.RetentionPolicyTag.AgeLimitForRetention",
@@ -9838,6 +13026,7 @@
     "powershellEquivalent": "Graph: POST or PUT deviceManagement/reusablePolicySettings",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
@@ -9845,6 +13034,12 @@
       "MICROSOFTINTUNEPLAN1"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.ReusableSettingsTemplate.reusableSettingsTemplate",
@@ -9888,9 +13083,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -9920,11 +13122,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "RequireAnonymousLinksExpireInDays": "%days%",
+      "FileAnonymousLinkType": "%linkPermission%",
+      "FolderAnonymousLinkType": "%linkPermission%"
+    },
     "addedComponent": [
       {
         "name": "standards.SPAnonymousLinkExpiration.days",
@@ -9985,11 +13194,19 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_2"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnableAzureADB2BIntegration": true
+    },
     "addedComponent": []
   },
   {
@@ -10012,11 +13229,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": []
   },
   {
@@ -10040,11 +13264,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "CustomScriptsRestrictMode": true
+    },
     "addedComponent": []
   },
   {
@@ -10065,11 +13294,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "StopNew2010Workflows": true,
+      "StopNew2013Workflows": true,
+      "DisableBackToClassic": true
+    },
     "addedComponent": []
   },
   {
@@ -10093,11 +13329,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DisableSharePointStoreAccess": true
+    },
     "addedComponent": []
   },
   {
@@ -10125,11 +13366,19 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_3_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DisallowInfectedFileDownload": true
+    },
     "addedComponent": []
   },
   {
@@ -10153,11 +13402,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_10"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EmailAttestationRequired": true,
+      "EmailAttestationReAuthDays": "%days%"
+    },
     "addedComponent": [
       {
         "name": "standards.SPEmailAttestation.days",
@@ -10191,11 +13449,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_9"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ExternalUserExpirationRequired": true,
+      "ExternalUserExpireInDays": "%days%"
+    },
     "addedComponent": [
       {
         "name": "standards.SPExternalUserExpiration.days",
@@ -10233,12 +13500,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "SHAREPOINTENTERPRISE_GOV",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "CoreRequestFilesLinkEnabled": "%state%",
+      "OneDriveRequestFilesLinkEnabled": "%state%",
+      "CoreRequestFilesLinkExpirationInDays": "%expirationDays%",
+      "OneDriveRequestFilesLinkExpirationInDays": "%expirationDays%"
+    },
     "addedComponent": [
       {
         "name": "standards.SPFileRequests.state",
@@ -10283,11 +13558,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.SPGuestPeoplePicker.showGuests",
@@ -10313,11 +13593,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SPOVersionControl.EnableAutoTrim",
@@ -10360,11 +13647,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "HideSyncButtonOnDocLib": "%hideSyncButton%"
+    },
     "addedComponent": [
       {
         "name": "standards.SPSyncButtonState.hideSyncButton",
@@ -10405,6 +13697,7 @@
         "EXCHANGE_S_STANDARD",
         "EXCHANGE_S_ENTERPRISE",
         "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
         "EXCHANGE_S_ENTERPRISE_GOV",
         "EXCHANGE_LITE"
       ],
@@ -10415,6 +13708,11 @@
         "THREAT_INTELLIGENCE_GOV"
       ]
     ],
+    "appliesToTest": [
+      "CIS_2_1_4",
+      "ORCA227"
+    ],
+    "secureScoreImpact": 13,
     "addedComponent": [
       {
         "name": "standards.SafeAttachmentPolicy.name",
@@ -10516,6 +13814,7 @@
         "EXCHANGE_S_STANDARD",
         "EXCHANGE_S_ENTERPRISE",
         "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
         "EXCHANGE_S_ENTERPRISE_GOV",
         "EXCHANGE_LITE"
       ],
@@ -10526,6 +13825,10 @@
         "THREAT_INTELLIGENCE_GOV"
       ]
     ],
+    "appliesToTest": [
+      "CIS_2_1_1"
+    ],
+    "secureScoreImpact": 12,
     "addedComponent": [
       {
         "name": "standards.SafeLinksPolicy.name",
@@ -10586,6 +13889,7 @@
         "EXCHANGE_S_STANDARD",
         "EXCHANGE_S_ENTERPRISE",
         "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
         "EXCHANGE_S_ENTERPRISE_GOV",
         "EXCHANGE_LITE"
       ],
@@ -10597,6 +13901,12 @@
       ]
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SafeLinksTemplatePolicy.safeLinksTemplate",
@@ -10635,17 +13945,66 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "This is a remediate only standard. This means we cannot read the status, and always resolve it for all items"
+    },
     "addedComponent": []
+  },
+  {
+    "name": "standards.SecOpsMailbox",
+    "cat": "Exchange Standards",
+    "tag": [],
+    "helpText": "Adds mailboxes to the SecOps mailbox list in Defender advanced delivery, so mail sent to them is delivered unfiltered. Use it for the reporting mailbox behind the Report button, as Microsoft requires.",
+    "docsDescription": "Microsoft requires the mailbox that receives user-reported messages to be a SecOps mailbox, especially where a non-Microsoft product reads the reports. Without it, Exchange Online Protection can quarantine a reported message as high confidence phish before the reporting mailbox receives it. Grades two legs: the SecOps override policy is enabled and lists the configured mailboxes, and exactly one override rule exists in Enforce mode, enabled and bound to that policy. The mailbox list is additive unless strict ownership is enabled. Remediation enables the policy or creates it, adds missing mailboxes, removes any override rule that is not valid (Microsoft's documented fix for a rule pending deletion), and creates the rule when no valid one remains. Supports %defaultdomain% in the addresses.",
+    "executiveText": "Ensures messages users report as phishing reach the security team's reporting mailbox instead of being quarantined on the way, so real threats get reviewed.",
+    "label": "Configure SecOps Mailboxes (Advanced Delivery)",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-11-21",
+    "powershellEquivalent": "New-SecOpsOverridePolicy, Set-SecOpsOverridePolicy, New-ExoSecOpsOverrideRule or Remove-ExoSecOpsOverrideRule",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "EXCHANGE_S_STANDARD",
+      "EXCHANGE_S_ENTERPRISE",
+      "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
+      "EXCHANGE_S_ENTERPRISE_GOV",
+      "EXCHANGE_LITE"
+    ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.SecOpsMailbox.SentTo",
+        "type": "autoComplete",
+        "required": true,
+        "creatable": true,
+        "label": "SecOps mailboxes",
+        "multiple": true
+      },
+      {
+        "name": "standards.SecOpsMailbox.RemoveExtraMailboxes",
+        "default": false,
+        "type": "switch",
+        "label": "Remove SecOps mailboxes outside the configured list"
+      }
+    ]
   },
   {
     "name": "standards.SecureScoreRemediation",
     "cat": "Global Standards",
     "tag": [],
     "helpText": "Marks the configured Secure Score controls as default, ignored, reviewed, or resolved by a third party.",
-    "docsDescription": "Grades each configured control's EFFECTIVE state - the newest controlStateUpdates entry, or default when none exist. Controls outside the configured lists are never graded. Remediation bulk-patches the drifted controls; Defender (scid_) controls cannot be set through this endpoint and are skipped with a log line.",
+    "docsDescription": "Grades each configured control's EFFECTIVE state - the newest controlStateUpdates entry, or default when none exist. Controls outside the configured lists are never graded. Remediation bulk-patches the drifted controls. Defender (scid_) controls cannot be set through this endpoint, so they are not offered in the lists and are never graded or changed.",
     "executiveText": "Keeps the Secure Score honest across tenants by consistently marking controls that are handled elsewhere or deliberately ignored, so the score reflects real posture.",
     "label": "Set Secure Score control states",
     "impact": "Low Impact",
@@ -10654,6 +14013,12 @@
     "powershellEquivalent": "Graph: PATCH security/secureScoreControlProfiles",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SecureScoreRemediation.Default",
@@ -10665,7 +14030,8 @@
         "api": {
           "url": "/secureScore.json",
           "labelField": "title",
-          "valueField": "id"
+          "valueField": "id",
+          "excludeValuePrefix": "scid_"
         }
       },
       {
@@ -10678,7 +14044,8 @@
         "api": {
           "url": "/secureScore.json",
           "labelField": "title",
-          "valueField": "id"
+          "valueField": "id",
+          "excludeValuePrefix": "scid_"
         }
       },
       {
@@ -10691,7 +14058,8 @@
         "api": {
           "url": "/secureScore.json",
           "labelField": "title",
-          "valueField": "id"
+          "valueField": "id",
+          "excludeValuePrefix": "scid_"
         }
       },
       {
@@ -10704,7 +14072,8 @@
         "api": {
           "url": "/secureScore.json",
           "labelField": "title",
-          "valueField": "id"
+          "valueField": "id",
+          "excludeValuePrefix": "scid_"
         }
       }
     ]
@@ -10732,6 +14101,15 @@
     "powershellEquivalent": "[Read more here](https://www.cyberdrain.com/automating-with-powershell-enabling-secure-defaults-and-sd-explained/)",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "SMB1001_2_5",
+      "SMB1001_2_6",
+      "SMB1001_2_9"
+    ],
+    "secureScoreImpact": 8,
+    "expected": {
+      "isEnabled": true
+    },
     "addedComponent": []
   },
   {
@@ -10753,9 +14131,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "SendFromAliasEnabled": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.SendFromAlias.state",
@@ -10783,9 +14166,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SendReceiveLimitTenant.SendLimit",
@@ -10816,6 +14206,12 @@
     "recommendedBy": [],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SensitiveInfoTypeTemplate.sensitiveInfoTypeTemplate",
@@ -10853,6 +14249,12 @@
     "recommendedBy": [],
     "requiredCapabilities": [],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SensitivityLabelTemplate.sensitivityLabelTemplate",
@@ -10887,9 +14289,15 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": [],
+      "unreadable": []
+    },
     "addedComponent": [
       {
         "name": "standards.SetDefaultMailboxFont.DefaultFontName",
@@ -10999,6 +14407,12 @@
     "requiredCapabilities": [
       "RMS_S_PREMIUM2"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "Threshold": "%Threshold%",
+      "TimeWindow": "%TimeWindow%",
+      "NotifyUser": "%NotifyUser%"
+    },
     "addedComponent": [
       {
         "name": "standards.SharePointMassDeletionAlert.Threshold",
@@ -11038,9 +14452,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ShortenEventScopeDefault": "%ShortenEventScopeDefault%",
+      "DefaultMinutesToReduceShortEventsBy": "%DefaultMinutesToReduceShortEventsBy%",
+      "DefaultMinutesToReduceLongEventsBy": "%DefaultMinutesToReduceLongEventsBy%"
+    },
     "addedComponent": [
       {
         "name": "standards.ShortenMeetings.ShortenEventScopeDefault",
@@ -11104,6 +14525,19 @@
       "AAD_PREMIUM",
       "AAD_PREMIUM_P2"
     ],
+    "appliesToTest": [
+      "EIDSCAPR01",
+      "EIDSCAPR02",
+      "EIDSCAPR03",
+      "EIDSCAPR05",
+      "EIDSCAPR06"
+    ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.SmartLockout.LockoutDurationInSeconds",
@@ -11200,9 +14634,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CIS_2_1_6"
+    ],
+    "secureScoreImpact": 28,
     "addedComponent": [
       {
         "name": "standards.SpamFilterPolicy.name",
@@ -11617,9 +15056,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "appliesToTest": [
+      "CISAMSEXO71",
+      "CIS_6_2_3",
+      "ORCA240"
+    ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.SpoofWarn.externalWarningEnabled",
@@ -11659,6 +15105,10 @@
     "powershellEquivalent": "Remove-MgDevice, Update-MgDevice or Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.StaleEntraDevices.deviceAgeThreshold",
@@ -11703,6 +15153,21 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAAT01",
+      "EIDSCAAT02",
+      "ZTNA21845",
+      "ZTNA21846"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "enabled",
+      "isUsableOnce": "%isUsableOnce%",
+      "minimumLifetimeInMinutes": "%MinimumLifetime%",
+      "maximumLifetimeInMinutes": "%MaximumLifetime%",
+      "defaultLifetimeInMinutes": "%DefaultLifetime%",
+      "defaultLength": "%TAPLength%"
+    },
     "addedComponent": [
       {
         "name": "standards.TAP.isUsableOnce",
@@ -11821,6 +15286,15 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_4_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "DefaultCatalogAppsType": "%DefaultCatalogAppsType%",
+      "GlobalCatalogAppsType": "%GlobalCatalogAppsType%",
+      "PrivateCatalogAppsType": "%PrivateCatalogAppsType%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsAppPermissionPolicy.DefaultCatalogAppsType",
@@ -11902,6 +15376,13 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_2_4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ExternalAccessWithTrialTenants": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsBlockTrialTenants.state",
@@ -11948,6 +15429,11 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "FileTypeCheck": "%FileTypeCheck%",
+      "UrlReputationCheck": "%UrlReputationCheck%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsChatProtection.FileTypeCheck",
@@ -12014,6 +15500,10 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": []
   },
   {
@@ -12040,6 +15530,13 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_1_2"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AllowEmailIntoChannel": "%AllowEmailIntoChannel%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsEmailIntegration.AllowEmailIntoChannel",
@@ -12070,6 +15567,10 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnrollUserOverride": "%EnrollUserOverride%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsEnrollUser.EnrollUserOverride",
@@ -12116,6 +15617,17 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_2_1",
+      "CIS_8_2_2",
+      "CIS_8_2_3"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnableFederationAccess": "%EnableFederationAccess%",
+      "EnableTeamsConsumerAccess": "%EnableTeamsConsumerAccess%",
+      "EnableTeamsConsumerInbound": "%EnableTeamsConsumerInbound%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsExternalAccessPolicy.EnableFederationAccess",
@@ -12169,6 +15681,10 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "UseB2BInvitesToAddExternalUsers": "%UseB2BInvitesToAddExternalUsers%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsExternalChatWithAnyone.UseB2BInvitesToAddExternalUsers",
@@ -12205,6 +15721,17 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_1_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AllowGoogleDrive": "%AllowGoogleDrive%",
+      "AllowShareFile": "%AllowShareFile%",
+      "AllowBox": "%AllowBox%",
+      "AllowDropBox": "%AllowDropBox%",
+      "AllowEgnyte": "%AllowEgnyte%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsExternalFileSharing.AllowGoogleDrive",
@@ -12267,6 +15794,12 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsFederationConfiguration.DomainControl",
@@ -12335,6 +15868,12 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "FileSharingInChatsWithExternalUsers": "%FileSharingInChatsWithExternalUsers%",
+      "NativeFileEntryPoints": "%NativeFileEntryPoints%",
+      "SPChannelFilesTab": "%SPChannelFilesTab%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsFilesPolicy.FileSharingInChatsWithExternalUsers",
@@ -12445,6 +15984,32 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_5_1",
+      "CIS_8_5_2",
+      "CIS_8_5_3",
+      "CIS_8_5_4",
+      "CIS_8_5_5",
+      "CIS_8_5_6",
+      "CIS_8_5_7",
+      "CIS_8_5_8",
+      "CIS_8_5_9"
+    ],
+    "secureScoreImpact": 8,
+    "expected": {
+      "AllowAnonymousUsersToJoinMeeting": "%AllowAnonymousUsersToJoinMeeting%",
+      "AllowAnonymousUsersToStartMeeting": "%AllowAnonymousUsersToStartMeeting%",
+      "AutoAdmittedUsers": "%AutoAdmittedUsers%",
+      "AllowPSTNUsersToBypassLobby": "%AllowPSTNUsersToBypassLobby%",
+      "MeetingChatEnabledType": "%MeetingChatEnabledType%",
+      "DesignatedPresenterRoleMode": "%DesignatedPresenterRoleMode%",
+      "AllowExternalParticipantGiveRequestControl": "%AllowExternalParticipantGiveRequestControl%",
+      "AllowParticipantGiveRequestControl": "%AllowParticipantGiveRequestControl%",
+      "AllowExternalNonTrustedMeetingChat": "%AllowExternalNonTrustedMeetingChat%",
+      "AllowCloudRecording": "%AllowCloudRecording%",
+      "AllowTranscription": "%AllowTranscription%",
+      "ExternalBotAccessMode": "%ExternalBotAccessMode%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsGlobalMeetingPolicy.DesignatedPresenterRoleMode",
@@ -12672,6 +16237,10 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AllowGuestUser": "%AllowGuestUser%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsGuestAccess.AllowGuestUser",
@@ -12701,6 +16270,10 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "NewMeetingRecordingExpirationDays": "%ExpirationDays%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsMeetingRecordingExpiration.ExpirationDays",
@@ -12732,6 +16305,10 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "CaptchaVerificationForMeetingJoin": "%CaptchaVerificationForMeetingJoin%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsMeetingVerification.CaptchaVerificationForMeetingJoin",
@@ -12768,9 +16345,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "OnlineMeetingsByDefaultEnabled": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsMeetingsByDefault.state",
@@ -12802,6 +16384,22 @@
       "TEAMS1",
       "Teams_Room_Standard"
     ],
+    "appliesToTest": [
+      "CIS_8_6_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AllowOwnerDeleteMessage": "%AllowOwnerDeleteMessage%",
+      "AllowUserDeleteMessage": "%AllowUserDeleteMessage%",
+      "AllowUserEditMessage": "%AllowUserEditMessage%",
+      "AllowUserDeleteChat": "%AllowUserDeleteChat%",
+      "ReadReceiptsEnabledType": "%ReadReceiptsEnabledType%",
+      "CreateCustomEmojis": "%CreateCustomEmojis%",
+      "DeleteCustomEmojis": "%DeleteCustomEmojis%",
+      "AllowSecurityEndUserReporting": "%AllowSecurityEndUserReporting%",
+      "AllowCommunicationComplianceEndUserReporting": "%AllowCommunicationComplianceEndUserReporting%",
+      "AutoShareFilesInExternalChats": "%AutoShareFilesInExternalChats%"
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsMessagingPolicy.AllowOwnerDeleteMessage",
@@ -12922,6 +16520,7 @@
         "EXCHANGE_S_STANDARD",
         "EXCHANGE_S_ENTERPRISE",
         "EXCHANGE_S_STANDARD_GOV",
+        "EXCHANGE_S_DESKLESS",
         "EXCHANGE_S_ENTERPRISE_GOV",
         "EXCHANGE_LITE"
       ],
@@ -12932,6 +16531,13 @@
         "THREAT_INTELLIGENCE_GOV"
       ]
     ],
+    "appliesToTest": [
+      "CIS_2_4_4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ZapEnabled": true
+    },
     "addedComponent": [
       {
         "name": "standards.TeamsZAP."
@@ -12955,10 +16561,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.TenantAllowBlockListTemplate.tenantAllowBlockListTemplate",
@@ -12991,11 +16604,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "tenantDefaultTimezone": "%Timezone%"
+    },
     "addedComponent": [
       {
         "name": "standards.TenantDefaultTimezone.Timezone",
@@ -13455,8 +17073,8 @@
     "name": "standards.TransportRuleTemplate",
     "cat": "Templates",
     "tag": [],
-    "helpText": "Deploy transport rules to manage email flow. Compares presence by name; an existing rule is only rewritten when overwrite is on.",
-    "docsDescription": "Deploys a transport rule from a CIPP template. The standard grades whether the rule exists by name - it does not diff rule bodies, matching the classic standard.",
+    "helpText": "Deploy transport rules to manage email flow. Compares presence by name; with overwrite on, every run reapplies the template to the existing rule.",
+    "docsDescription": "Deploys a transport rule from a CIPP template. The standard grades whether the rule exists by name - it does not diff rule bodies, so with overwrite on the full template is reapplied on every remediation run, matching the classic standard.",
     "executiveText": "Deploys standardized email flow rules that automatically manage how emails are processed, filtered, and routed within the organization. These templates ensure consistent email security policies, compliance requirements, and business rules are applied across all email communications.",
     "label": "Transport Rule Template",
     "impact": "Medium Impact",
@@ -13468,10 +17086,17 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
     "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": true,
+      "warn": true,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.TransportRuleTemplate.transportRuleTemplate",
@@ -13511,9 +17136,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "TwoClickMailPreviewEnabled": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.TwoClickEmailProtection.state",
@@ -13536,6 +17166,12 @@
     "powershellEquivalent": "Update-MgPolicyAuthorizationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "permissionGrantPolicyIdsAssignedToDefaultUserRole": [
+        "ManagePermissionGrantsForSelf.microsoft-user-default-legacy"
+      ]
+    },
     "addedComponent": []
   },
   {
@@ -13552,6 +17188,10 @@
     "powershellEquivalent": "Update-MgUser -UserId user@domain.com -UsageLocation 'US'",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.UsageLocation.usageLocation",
@@ -13597,6 +17237,10 @@
     "powershellEquivalent": "Update-MgUser -UserId user@domain.com -BodyParameter @{preferredLanguage='en-US'}",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.UserPreferredLanguage.preferredLanguage",
@@ -13630,9 +17274,16 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.UserSubmissions.state",
@@ -13691,12 +17342,14 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
     "addedComponent": [
       {
         "name": "standards.WindowsBackupRestore.state",
@@ -13737,6 +17390,11 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "state": "%state%"
+    },
     "addedComponent": [
       {
         "name": "standards.allowOAuthTokens.state",
@@ -13775,6 +17433,13 @@
     "powershellEquivalent": "Update-MgBetaPolicyAuthenticationMethodPolicyAuthenticationMethodConfiguration",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "EIDSCAAM02"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "isSoftwareOathEnabled": "%isSoftwareOathEnabled%"
+    },
     "addedComponent": [
       {
         "name": "standards.allowOTPTokens.isSoftwareOathEnabled",
@@ -13802,9 +17467,14 @@
       "EXCHANGE_S_STANDARD",
       "EXCHANGE_S_ENTERPRISE",
       "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
       "EXCHANGE_S_ENTERPRISE_GOV",
       "EXCHANGE_LITE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "offenders": []
+    },
     "addedComponent": [
       {
         "name": "standards.calDefault.permissionLevel",
@@ -13876,11 +17546,16 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "BlockMacSync": true
+    },
     "addedComponent": []
   },
   {
@@ -13897,12 +17572,26 @@
     "powershellEquivalent": "Graph API",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "displayName": "%displayName%",
+      "showLogo": "%showLogo%",
+      "showDisplayNameNextToLogo": "%showDisplayNameNextToLogo%",
+      "contactITName": "%contactITName%",
+      "contactITPhoneNumber": "%contactITPhoneNumber%",
+      "contactITEmailAddress": "%contactITEmailAddress%",
+      "contactITNotes": "%contactITNotes%",
+      "onlineSupportSiteName": "%onlineSupportSiteName%",
+      "onlineSupportSiteUrl": "%onlineSupportSiteUrl%",
+      "privacyUrl": "%privacyUrl%"
+    },
     "addedComponent": [
       {
         "name": "standards.intuneBrandingProfile.displayName",
@@ -14069,12 +17758,21 @@
     "powershellEquivalent": "Update-MgBetaPolicyDeviceRegistrationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "appliesToTest": [
+      "CIS_5_1_4_2",
+      "ZTNA21837"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "userDeviceQuota": "%max%"
+    },
     "addedComponent": [
       {
         "name": "standards.intuneDeviceReg.max",
@@ -14106,6 +17804,16 @@
     "powershellEquivalent": "Update-MgBetaPolicyDeviceRegistrationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_4_3",
+      "CIS_5_1_4_4",
+      "SMB1001_2_2"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "localAdminsRegisteringUsers": "%registeringUsers%",
+      "localAdminsEnableGlobalAdmins": "%enableGlobalAdmins%"
+    },
     "addedComponent": [
       {
         "name": "standards.intuneDeviceRegLocalAdmins.registeringUsers",
@@ -14149,12 +17857,19 @@
     "powershellEquivalent": "Graph: POST or PATCH deviceManagement/managedDeviceCleanupRules",
     "recommendedBy": [],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.intuneDeviceRetirementDays.days",
@@ -14182,17 +17897,43 @@
       "FedRAMP A-D (KSI-IAM-APM)",
       "NIST SP 800-171 (3.5.3)"
     ],
-    "helpText": "Requires MFA for all users to register devices with Intune. This is useful when not using Conditional Access.",
-    "docsDescription": "Requires MFA for all users to register devices with Intune. This is useful when not using Conditional Access.",
-    "executiveText": "Requires employees to use multi-factor authentication when registering devices for corporate access, adding an extra security layer to prevent unauthorized device enrollment. This helps ensure only legitimate users can connect their devices to company systems.",
-    "label": "Require Multi-factor Authentication to register or join devices with Microsoft Entra",
+    "helpText": "Sets whether MFA is required to register or join devices with Microsoft Entra. Microsoft recommends enforcing this with a Conditional Access policy for the 'Register or join devices' user action and setting this to Not required. Setting Not required without such a policy leaves device registration without MFA.",
+    "docsDescription": "Sets whether MFA is required to register or join devices with Microsoft Entra. Microsoft recommends enforcing this with a Conditional Access policy for the 'Register or join devices' user action and setting this to Not required. Setting Not required without such a policy leaves device registration without MFA.",
+    "executiveText": "Controls whether employees must use multi-factor authentication when registering or joining devices through the Entra device setting. Microsoft recommends enforcing this through Conditional Access instead, which allows exceptions for scenarios such as meeting room equipment while still protecting device enrollment.",
+    "label": "Configure MFA requirement to register or join devices with Microsoft Entra",
     "impact": "Medium Impact",
     "impactColour": "warning",
     "addedDate": "2023-10-23",
     "powershellEquivalent": "Update-MgBetaPolicyDeviceRegistrationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
-    "addedComponent": []
+    "appliesToTest": [
+      "ZTNA21872"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "multiFactorAuthConfiguration": "%state%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.intuneRequireMFA.state",
+        "type": "autoComplete",
+        "multiple": false,
+        "label": "MFA to register or join devices",
+        "required": true,
+        "options": [
+          {
+            "label": "Required",
+            "value": "required"
+          },
+          {
+            "label": "Not required (enforce with Conditional Access)",
+            "value": "notRequired"
+          }
+        ],
+        "default": "required"
+      }
+    ]
   },
   {
     "name": "standards.intuneRestrictUserDeviceJoin",
@@ -14207,8 +17948,8 @@
       "NIST SP 800-171 (3.1.2)",
       "NIST SP 800-171 (3.1.5)"
     ],
-    "helpText": "Controls whether users can join devices to Entra: no users, all users, or only members of selected groups. Tenants where Entra reports this setting as not admin-configurable are reported but not written to.",
-    "docsDescription": "Configures whether users can join devices to Entra. With selected groups, only members of the listed groups (comma-separated names or IDs, custom variables including list variables allowed) can join, and the group list is graded against the tenant by ID. When disabled, users are unable to Entra-join devices, which prevents them from creating new Entra-joined (cloud-managed) device identities.",
+    "helpText": "Controls whether users can join devices to Entra: no users, all users, or only selected users and members of selected groups. Tenants where Entra reports this setting as not admin-configurable are reported but not written to.",
+    "docsDescription": "Configures whether users can join devices to Entra. With selected users and groups, only the listed users (comma-separated UPNs or IDs) and members of the listed groups (comma-separated names or IDs) can join; both fields take custom variables, including list variables, and both lists are graded against the tenant by ID. When disabled, users are unable to Entra-join devices, which prevents them from creating new Entra-joined (cloud-managed) device identities.",
     "executiveText": "Controls whether employees can join their devices to the corporate Entra directory. Disabling user device join prevents unauthorized or unmanaged devices from becoming corporate-managed identities, enhancing overall security posture.",
     "label": "Configure user restriction for Entra device join",
     "impact": "High Impact",
@@ -14217,6 +17958,13 @@
     "powershellEquivalent": "Update-MgBetaPolicyDeviceRegistrationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_4_1"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToJoin": "%allowedToJoin%"
+    },
     "addedComponent": [
       {
         "name": "standards.intuneRestrictUserDeviceJoin.allowedToJoin",
@@ -14234,7 +17982,7 @@
             "value": "#microsoft.graph.allDeviceRegistrationMembership"
           },
           {
-            "label": "Selected groups",
+            "label": "Selected users and groups",
             "value": "#microsoft.graph.enumeratedDeviceRegistrationMembership"
           }
         ],
@@ -14246,6 +17994,19 @@
         "type": "textField",
         "label": "Groups allowed to join devices",
         "helperText": "Comma-separated group names or IDs. Custom variables work too, including list variables such as %DeviceJoinGroups%.",
+        "omitWhenBlank": true,
+        "default": "",
+        "condition": {
+          "field": "allowedToJoin",
+          "compareType": "contains",
+          "compareValue": "enumerated"
+        }
+      },
+      {
+        "name": "standards.intuneRestrictUserDeviceJoin.allowedToJoinUsers",
+        "type": "textField",
+        "label": "Users allowed to join devices",
+        "helperText": "Comma-separated user principal names or IDs, such as itadmin@%defaultdomain%. Custom variables work too, including list variables.",
         "omitWhenBlank": true,
         "default": "",
         "condition": {
@@ -14277,6 +18038,11 @@
     "powershellEquivalent": "Update-MgBetaPolicyDeviceRegistrationPolicy",
     "recommendedBy": [],
     "requiredCapabilities": [],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "allowedToRegister": "%allowedToRegister%"
+    },
     "addedComponent": [
       {
         "name": "standards.intuneRestrictUserDeviceRegistration.allowedToRegister",
@@ -14319,6 +18085,17 @@
       "CIPP"
     ],
     "requiredCapabilities": [],
+    "appliesToTest": [
+      "CIS_5_1_4_5",
+      "SMB1001_2_2",
+      "ZTNA21953",
+      "ZTNA21955",
+      "ZTNA24560"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "localAdminPasswordEnabled": true
+    },
     "addedComponent": []
   },
   {
@@ -14350,11 +18127,20 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "appliesToTest": [
+      "CIS_7_2_3",
+      "CIS_7_2_4"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "SharingCapability": "%sharingCapability%"
+    },
     "addedComponent": [
       {
         "name": "standards.sharingCapability.sharingCapability",
@@ -14404,11 +18190,18 @@
     "requiredCapabilities": [
       "SHAREPOINTWAC",
       "SHAREPOINTSTANDARD",
+      "SHAREPOINTDESKLESS",
       "SHAREPOINTENTERPRISE",
       "SHAREPOINTENTERPRISE_EDU",
       "ONEDRIVE_BASIC",
       "ONEDRIVE_ENTERPRISE"
     ],
+    "secureScoreImpact": 3,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
     "addedComponent": [
       {
         "name": "standards.sharingDomainRestriction.Mode",
@@ -14434,8 +18227,16 @@
       {
         "name": "standards.sharingDomainRestriction.Domains",
         "type": "textField",
-        "label": "Domains, comma separated (list modes only)",
-        "omitWhenBlank": true
+        "label": "Domains, comma separated",
+        "omitWhenBlank": true,
+        "validators": {
+          "required": "Enter at least one domain for the allow or block list"
+        },
+        "condition": {
+          "field": "Mode",
+          "compareType": "contains",
+          "compareValue": "List"
+        }
       }
     ]
   },
@@ -14463,12 +18264,18 @@
       "CIS"
     ],
     "requiredCapabilities": [
+      "INTUNE_EDU",
       "INTUNE_A",
       "MDM_Services",
       "EMS",
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "appliesToTest": [],
+    "secureScoreImpact": 0,
+    "expected": {
+      "ConditionalAccessPolicy": "%conditionalAccessPolicy%"
+    },
     "addedComponent": [
       {
         "name": "standards.unmanagedSync.conditionalAccessPolicy",

@@ -38,9 +38,10 @@ function Compare-CIPPIntuneAssignments {
     .PARAMETER ExpectedAssignmentFilterType
         'include' or 'exclude'. Defaults to 'include'.
     .PARAMETER PolicyType
-        The policy's type, so the broad targets are read the same way remediation writes them. App
-        Protection expresses "all users" as a group assignment rather than an allLicensedUsers
-        target; without this the comparison would demand a target remediation never writes.
+        The policy's type, so the broad targets are read the same way remediation writes them.
+        Device Preparation expresses "all users" as a group assignment, and App Protection cannot be
+        assigned to all users at all; without this the comparison would demand a target remediation
+        never writes.
     .PARAMETER TenantFilter
         The tenant to query for group/filter resolution.
     .OUTPUTS
@@ -153,6 +154,11 @@ function Compare-CIPPIntuneAssignments {
         # Group targets are reported by id below, so only the broad All Users / All Devices targets
         # are compared at type level here.
         $TargetTypeMatch = $true
+        # Remediation refuses this target, so the policy can never match it.
+        if ($Target.Managed -and $BroadTarget.Unsupported) {
+            $TargetTypeMatch = $false
+            $Reasons.Add($BroadTarget.Unsupported)
+        }
         if ($Target.Managed) {
             $MissingTypes = @($ExpectedIncludeTypes | Where-Object { $_ -ne $GroupType -and $_ -notin $ExistingIncludeTypes })
             $ExtraTypes = @($ExistingIncludeTypes | Where-Object { $_ -ne $GroupType -and $_ -notin $ExpectedIncludeTypes -and $_ -notin $EquivalentTypes })

@@ -227,54 +227,33 @@ Describe 'Compare-CIPPIntuneAssignments' {
     }
 
     Context 'broad targets on an App Protection policy' {
-        # Remediation cannot write an allLicensedUsers target here - the MAM service rejects it -
-        # so expecting one would be a deviation no run could ever clear.
+        # Remediation refuses every broad target here, so a standard expecting one can never match.
         BeforeAll {
             $script:AllUsersGroupId = 'acacacac-9df4-4c7d-9d50-4ef0226f57a9'
         }
 
-        It 'matches the group assignment remediation actually writes for all users' {
+        It 'reports all users as unsupported even on a policy CIPP assigned to the virtual group' {
             $Existing = @(New-GroupAssignment -GroupId $script:AllUsersGroupId)
 
             $Result = Compare-CIPPIntuneAssignments -ExistingAssignments $Existing -ExpectedAssignTo 'allLicensedUsers' -PolicyType 'AppProtection' -TenantFilter $script:Tenant
 
-            $Result.Matched | Should -BeTrue
-            $Result.ExtraIncludeGroups | Should -BeNullOrEmpty
+            $Result.Matched | Should -BeFalse
+            $Result.Reasons -join '; ' | Should -BeLike '*only assign app protection and app configuration policies to groups*'
+            $Result.ExtraIncludeGroups.displayName | Should -Be 'All Users'
         }
 
-        It 'reports the virtual group by name when it is missing' {
-            $Result = Compare-CIPPIntuneAssignments -ExistingAssignments @() -ExpectedAssignTo 'allLicensedUsers' -PolicyType 'AppProtection' -TenantFilter $script:Tenant
+        It 'reports an unassigned policy as unsupported rather than as matching' {
+            $Result = Compare-CIPPIntuneAssignments -ExistingAssignments @() -ExpectedAssignTo 'AllDevices' -PolicyType 'iosManagedAppProtections' -TenantFilter $script:Tenant
 
             $Result.Matched | Should -BeFalse
-            $Result.MissingIncludeGroups.displayName | Should -Be 'All Users'
-            $Result.Reasons -join '; ' | Should -Not -BeLike "*$script:AllUsersGroupId*"
+            $Result.Reasons -join '; ' | Should -BeLike '*only assign app protection and app configuration policies to groups*'
         }
 
-        It 'does not demand an allLicensedUsers target that cannot be written' {
-            $Existing = @(New-GroupAssignment -GroupId $script:AllUsersGroupId)
+        It 'still matches a custom group assignment' {
+            $Existing = @(New-GroupAssignment -GroupId $script:SalesId)
 
-            $Result = Compare-CIPPIntuneAssignments -ExistingAssignments $Existing -ExpectedAssignTo 'allLicensedUsers' -PolicyType 'iosManagedAppProtections' -TenantFilter $script:Tenant
-
-            $Result.Reasons -join '; ' | Should -Not -BeLike '*allLicensedUsersAssignmentTarget*'
-        }
-
-        It 'expects only the users half of AllDevicesAndUsers, matching what remediation applies' {
-            $Existing = @(New-GroupAssignment -GroupId $script:AllUsersGroupId)
-
-            (Compare-CIPPIntuneAssignments -ExistingAssignments $Existing -ExpectedAssignTo 'AllDevicesAndUsers' -PolicyType 'AppProtection' -TenantFilter $script:Tenant).Matched |
+            (Compare-CIPPIntuneAssignments -ExistingAssignments $Existing -ExpectedAssignTo 'customGroup' -ExpectedCustomGroup 'Sales Users' -PolicyType 'AppProtection' -TenantFilter $script:Tenant).Matched |
                 Should -BeTrue
-        }
-
-        It 'still reports a group the standard does not expect' {
-            $Existing = @(
-                New-GroupAssignment -GroupId $script:AllUsersGroupId
-                New-GroupAssignment -GroupId $script:PilotId
-            )
-
-            $Result = Compare-CIPPIntuneAssignments -ExistingAssignments $Existing -ExpectedAssignTo 'allLicensedUsers' -PolicyType 'AppProtection' -TenantFilter $script:Tenant
-
-            $Result.Matched | Should -BeFalse
-            $Result.ExtraIncludeGroups.displayName | Should -Be 'Pilot Users'
         }
     }
 
@@ -310,13 +289,13 @@ Describe 'Compare-CIPPIntuneAssignments' {
             $Result.MissingIncludeGroups.displayName | Should -Be 'All Users'
         }
 
-        It 'rejects the same target on a MAM policy, which the service refuses to accept' {
+        It 'does not accept the same target on a MAM policy, where all users cannot be assigned' {
             $Existing = @(New-BroadAssignment -ODataType '#microsoft.graph.allLicensedUsersAssignmentTarget')
 
             $Result = Compare-CIPPIntuneAssignments -ExistingAssignments $Existing -ExpectedAssignTo 'allLicensedUsers' -PolicyType 'iosManagedAppProtections' -TenantFilter $script:Tenant
 
             $Result.Matched | Should -BeFalse
-            $Result.MissingIncludeGroups.displayName | Should -Be 'All Users'
+            $Result.Reasons -join '; ' | Should -BeLike '*only assign app protection and app configuration policies to groups*'
         }
     }
 

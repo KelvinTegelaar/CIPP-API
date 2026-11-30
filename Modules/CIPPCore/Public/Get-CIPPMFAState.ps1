@@ -32,25 +32,29 @@ function Get-CIPPMFAState {
     try {
         $SecureDefaultsState = (New-GraphGetRequest -Uri 'https://graph.microsoft.com/beta/policies/identitySecurityDefaultsEnforcementPolicy' -tenantid $TenantFilter ).IsEnabled
     } catch {
-        Write-Host "Secure Defaults not available: $($_.Exception.Message)"
+        Write-Information "Secure Defaults not available: $($_.Exception.Message)"
         $Errors.Add(@{Step = 'SecureDefaults'; Message = $_.Exception.Message })
         $SecureDefaultsState = $null
     }
 
-    try {
-        $MFARegistration = (New-GraphGetRequest -uri "https://graph.microsoft.com/beta/reports/authenticationMethods/userRegistrationDetails?`$top=999&`$select=userPrincipalName,isMfaRegistered,isMfaCapable,methodsRegistered" -tenantid $TenantFilter -asapp $true)
-        foreach ($MFAEntry in $MFARegistration) {
-            if ($null -ne $MFAEntry.userPrincipalName) {
-                $MFAIndex[$MFAEntry.userPrincipalName] = $MFAEntry
+    $MFARegistration = $null
+    $NoRegistrationError = 'MFA registration not available - licensing required for Conditional Access reporting'
+    if (Test-CIPPStandardLicense -StandardName 'MFAReport' -TenantFilter $TenantFilter -Preset Entra -SkipLog) {
+        try {
+            $MFARegistration = (New-GraphGetRequest -uri "https://graph.microsoft.com/beta/reports/authenticationMethods/userRegistrationDetails?`$top=999&`$select=userPrincipalName,isMfaRegistered,isMfaCapable,methodsRegistered" -tenantid $TenantFilter -asapp $true)
+            foreach ($MFAEntry in $MFARegistration) {
+                if ($null -ne $MFAEntry.userPrincipalName) {
+                    $MFAIndex[$MFAEntry.userPrincipalName] = $MFAEntry
+                }
             }
-        }
-    } catch {
-        $MFARegistration = $null
-        $CAError = 'MFA registration not available - licensing required for Conditional Access reporting'
-        if ($_.Exception.Message -ne "Tenant is not a B2C tenant and doesn't have premium licenses") {
+        } catch {
+            $MFARegistration = $null
+            $CAError = $NoRegistrationError
             $Errors.Add(@{Step = 'MFARegistration'; Message = $_.Exception.Message })
+            Write-Information "User registration details not available: $($_.Exception.Message)"
         }
-        Write-Host "User registration details not available: $($_.Exception.Message)"
+    } else {
+        $CAError = $NoRegistrationError
     }
 
     if ($null -ne $MFARegistration) {
@@ -152,7 +156,7 @@ function Get-CIPPMFAState {
                 }
                 foreach ($GroupId in $ExcludeGroupsToResolve) {
                     $GroupMemberRequests.Add(@{ id = "exclude-$GroupId"; method = 'GET'; url = "groups/$($GroupId)/members?`$select=id" })
-                    $GroupDetailsRequests.Add(@{ id = "details-$GroupId"; method = 'GET'; url = "groups/$($GroupId)?`$select=id,displayName" })
+                    if (-not $GroupsToResolve.Contains($GroupId)) { $GroupDetailsRequests.Add(@{ id = "details-$GroupId"; method = 'GET'; url = "groups/$($GroupId)?`$select=id,displayName" }) }
                 }
 
                 $GroupMembersResults = New-GraphBulkRequest -Requests @($GroupMemberRequests) -tenantid $TenantFilter
@@ -162,7 +166,7 @@ function Get-CIPPMFAState {
                     if ($GroupDetail.status -eq 200 -and $GroupDetail.body) {
                         $GroupNameLookup[($GroupDetail.id -replace '^details-', '')] = $GroupDetail.body.displayName
                     } else {
-                        Write-Host "Failed to get group details: $($GroupDetail.id) - Status: $($GroupDetail.status)"
+                        Write-Information "Failed to get group details: $($GroupDetail.id) - Status: $($GroupDetail.status)"
                     }
                 }
 
@@ -260,7 +264,7 @@ function Get-CIPPMFAState {
             $DomainTenantLookup = $TenantResolution.Lookup
             $UnresolvedDomains = $TenantResolution.Unresolved
             if ($TenantResolution.Error) {
-                Write-Host "External tenant lookup failed: $($TenantResolution.Error)"
+                Write-Information "External tenant lookup failed: $($TenantResolution.Error)"
                 $Errors.Add(@{Step = 'ExternalTenants'; Message = $TenantResolution.Error })
             }
             if ($UnresolvedDomains.Count -gt 0) {

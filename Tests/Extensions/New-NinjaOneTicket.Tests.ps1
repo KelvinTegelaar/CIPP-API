@@ -171,6 +171,13 @@ Describe 'New-NinjaOneTicket' {
             $Body.description.htmlBody | Should -Be '<p>d</p>'
         }
 
+        It 'records the task key without the user, so the alert can close every user ticket it raised' {
+            Mock -CommandName Get-NinjaOneTicketUser -MockWith { [pscustomobject]@{ uid = 'user-uid'; email = 'jane@contoso.com' } }
+            $null = New-NinjaOneTicket -Title 'MFA' -Description '<p>d</p>' -Client 9 -UserUPN 'jane@contoso.com' -ConsolidationKey 'contoso.com|task1|jane@contoso.com'
+            Should -Invoke -CommandName Get-StringHash -Times 1 -ParameterFilter { $String -eq 'contoso.com|task1|jane@contoso.com|jane@contoso.com' }
+            Should -Invoke -CommandName Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.ConsolidationKey -eq 'contoso.com|task1|jane@contoso.com' }
+        }
+
         It 'notes an unmatched user in the description and sends no requester' {
             $null = New-NinjaOneTicket -Title 'MFA' -Description '<p>d</p>' -Client 9 -UserUPN 'jane@contoso.com' -DisplayName 'Jane'
             $Body = (Get-CreateCall).Body | ConvertFrom-Json

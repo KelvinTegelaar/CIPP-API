@@ -12,6 +12,7 @@ BeforeAll {
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/New-GraphGetRequest.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/New-GraphPOSTRequest.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Assert-CIPPMicrosoftHost.ps1')
 
     function New-HttpFailure([int]$Status, [string]$RetryAfter) {
         $Headers = [System.Collections.Generic.Dictionary[string, string[]]]::new()
@@ -69,5 +70,22 @@ Describe 'Graph request retries' -ForEach @(
 
         $script:Calls | Should -Be 2
         Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Seconds -ge 1 -and $Seconds -le 4 }
+    }
+}
+
+Describe 'New-GraphGetRequest gateway errors' {
+    It 'retries a 502 from the reports gateway' {
+        $script:Calls = 0
+        Mock -CommandName Start-Sleep -MockWith { }
+        Mock -CommandName Invoke-CIPPRestMethod -MockWith {
+            $script:Calls++
+            if ($script:Calls -eq 1) { throw (New-HttpFailure 502) }
+            [PSCustomObject]@{ value = @([PSCustomObject]@{ id = 'ok' }) }
+        }
+
+        $Result = New-GraphGetRequest -uri 'https://graph.microsoft.com/beta/reports/getTeamsUserActivityUserDetail' -tenantid 'contoso.com' -NoAuthCheck $true -Headers $script:Headers
+
+        $script:Calls | Should -Be 2
+        @($Result)[0].id | Should -Be 'ok'
     }
 }

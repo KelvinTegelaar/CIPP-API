@@ -10,7 +10,7 @@ BeforeAll {
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
     function New-GraphGetRequest { param($uri, $tenantid) }
     function New-GraphBulkRequest { param($tenantid, $Requests) }
-    function New-ExoRequest { param($tenantid, $cmdlet, $cmdParams) }
+    function New-ExoRequest { param($tenantid, $cmdlet, $cmdParams, $Select) }
     function Test-CIPPStandardLicense { param($StandardName, $TenantFilter, $Preset, [switch]$SkipLog) }
     function Write-LogMessage { param($headers, $API, $tenant, $tenantId, $message, $sev, $LogData, $level) }
     function Get-CippException { param($Exception) }
@@ -185,6 +185,96 @@ Describe 'Test-CIPPAccessTenant' {
             $Result = Test-CIPPAccessTenant -Tenant 'gdap.onmicrosoft.com'
             @($Result.MissingRoles).Count | Should -BeGreaterThan 0
             $Result.GraphTest | Should -BeLike '*missing required GDAP roles*'
+        }
+    }
+
+    Context 'Exchange access' {
+        BeforeEach {
+            $script:PreviousRootPath = $env:CIPPRootPath
+            $env:CIPPRootPath = $RepoRoot
+            $script:OrgRoles = Get-Content (Join-Path $RepoRoot 'Config/OrganizationManagementRoles.json') -Raw | ConvertFrom-Json
+            $script:AssignedOrgRoles = $script:OrgRoles
+
+            Mock -CommandName Get-Tenants -MockWith {
+                [pscustomobject]@{
+                    customerId               = '33333333-3333-3333-3333-333333333333'
+                    defaultDomainName        = 'exo.onmicrosoft.com'
+                    displayName              = 'EXO Tenant'
+                    delegatedPrivilegeStatus = 'granularDelegatedAdminPrivileges'
+                }
+            }
+            Mock -CommandName New-GraphBulkRequest -MockWith { @() }
+            Mock -CommandName New-GraphGetRequest -MockWith { @() }
+            Mock -CommandName New-GraphGetRequest -ParameterFilter { $uri -like '*roleManagement/exchange/roleDefinitions*' } -MockWith {
+                throw 'UnknownError'
+            }
+            Mock -CommandName Test-CIPPStandardLicense -MockWith { $true }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-OrganizationConfig' } -MockWith { [pscustomobject]@{ Name = 'exo' } }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-ManagementRoleAssignment' } -MockWith {
+                foreach ($Role in $script:AssignedOrgRoles) {
+                    [pscustomobject]@{ RoleAssigneeName = 'Organization Management'; Role = $Role; Guid = [guid]::NewGuid() }
+                }
+            }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-ManagementRole' } -MockWith {
+                foreach ($Role in @($script:OrgRoles) + 'Some Other Role') {
+                    [pscustomobject]@{ Name = $Role; Description = "$Role description" }
+                }
+            }
+        }
+
+        AfterEach {
+            $env:CIPPRootPath = $script:PreviousRootPath
+        }
+
+        It 'reads available roles from Exchange instead of the Graph role definitions' {
+            $Result = Test-CIPPAccessTenant -Tenant 'exo.onmicrosoft.com'
+            $Result.ExchangeStatus | Should -BeTrue
+            $Result.ExchangeTest | Should -Be 'Successfully connected to Exchange'
+            Should -Invoke -CommandName New-GraphGetRequest -ParameterFilter { $uri -like '*roleManagement/exchange*' } -Times 0 -Exactly
+        }
+
+        It 'retries a failed connection before reporting Exchange as unreachable' {
+            Mock -CommandName Start-Sleep -MockWith { }
+            $script:OrgConfigCalls = 0
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-OrganizationConfig' } -MockWith {
+                $script:OrgConfigCalls++
+                if ($script:OrgConfigCalls -lt 3) { throw 'UnknownError' }
+                [pscustomobject]@{ Name = 'exo' }
+            }
+            $Result = Test-CIPPAccessTenant -Tenant 'exo.onmicrosoft.com'
+            $Result.ExchangeStatus | Should -BeTrue
+            $Result.ExchangeTest | Should -Be 'Successfully connected to Exchange'
+            $script:OrgConfigCalls | Should -Be 3
+        }
+
+        It 'reports Exchange as unreachable when every connection attempt fails' {
+            Mock -CommandName Start-Sleep -MockWith { }
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-OrganizationConfig' } -MockWith { throw 'UnknownError' }
+            $Result = Test-CIPPAccessTenant -Tenant 'exo.onmicrosoft.com'
+            $Result.ExchangeStatus | Should -BeFalse
+            $Result.ExchangeTest | Should -BeLike 'Failed to connect to Exchange*'
+            Should -Invoke -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-OrganizationConfig' } -Times 3 -Exactly
+            Should -Invoke -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-ManagementRoleAssignment' } -Times 0 -Exactly
+        }
+
+        It 'stays connected when the role lookup fails after connecting' {
+            Mock -CommandName New-ExoRequest -ParameterFilter { $cmdlet -eq 'Get-ManagementRoleAssignment' } -MockWith {
+                throw "Server SY7PR01A05DC006 doesn't belong to partition auspr01a017"
+            }
+            $Result = Test-CIPPAccessTenant -Tenant 'exo.onmicrosoft.com'
+            $Result.ExchangeStatus | Should -BeTrue
+            $Result.ExchangeTest | Should -BeLike 'Connected to Exchange, but could not verify the Organization Management roles*'
+            @($Result.OrgManagementRolesMissing).Count | Should -Be 0
+        }
+
+        It 'reports missing Organization Management roles by display name' {
+            $script:AssignedOrgRoles = $script:OrgRoles | Select-Object -Skip 5
+            $Result = Test-CIPPAccessTenant -Tenant 'exo.onmicrosoft.com'
+            $Result.ExchangeStatus | Should -BeFalse
+            $Result.ExchangeTest | Should -BeLike 'Connected to Exchange but missing permissions*'
+            @($Result.OrgManagementRolesMissing).Count | Should -Be 5
+            @($Result.OrgManagementRolesMissing.displayName) | Should -Be @($script:OrgRoles | Select-Object -First 5)
+            $Result.OrgManagementRolesMissing[0].description | Should -Be "$($script:OrgRoles[0]) description"
         }
     }
 }

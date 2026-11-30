@@ -21,11 +21,20 @@ function Get-CIPPAuthentication {
                     Set-Item -Path env:$Var -Value $Secret.$Var -Force -ErrorAction Stop
                 }
             }
-            Write-Host "Got secrets from dev storage. ApplicationID: $env:ApplicationID"
+            Write-Information "Got secrets from dev storage. ApplicationID: $env:ApplicationID"
         } else {
             $keyvaultname = Get-CippKeyVaultName
-            $Variables | ForEach-Object {
-                Set-Item -Path env:$_ -Value (Get-CippKeyVaultSecret -VaultName $keyvaultname -Name $_ -AsPlainText -ErrorAction Stop) -Force
+            foreach ($Var in $Variables) {
+                try {
+                    $Value = Get-CippKeyVaultSecret -VaultName $keyvaultname -Name $Var -AsPlainText -ErrorAction Stop
+                } catch {
+                    # Certificate auth needs no client secret, so a certificate-only install can lack one
+                    if ($Var -ne 'ApplicationSecret' -or $_.Exception.Message -notmatch '404|SecretNotFound' -or
+                        (Get-CIPPFeatureFlag -Id 'CertificateAuthentication').Enabled -ne $true) { throw }
+                    Remove-Item -Path env:ApplicationSecret -ErrorAction SilentlyContinue
+                    continue
+                }
+                Set-Item -Path env:$Var -Value $Value -Force
             }
         }
         # TenantID must be the tenant GUID: a domain name (contoso.onmicrosoft.com)
@@ -141,11 +150,11 @@ function Get-CIPPAuthentication {
             Write-Information "Could not resolve certificate auth mode: $($_.Exception.Message)"
         }
 
-        Write-LogMessage -message 'Reloaded authentication data from KeyVault' -Sev 'debug' -API 'CIPP Authentication'
+        Write-LogMessage -message 'Reloaded authentication data from KeyVault' -Sev 'Debug' -API 'CIPP Authentication'
 
         return $true
     } catch {
-        Write-LogMessage -message 'Could not retrieve keys from Keyvault' -Sev 'CRITICAL' -API 'CIPP Authentication' -LogData (Get-CippException -Exception $_)
+        Write-LogMessage -message 'Could not retrieve keys from Keyvault' -Sev 'Critical' -API 'CIPP Authentication' -LogData (Get-CippException -Exception $_)
         return $false
     }
 }

@@ -62,11 +62,13 @@ function Set-CIPPDBCacheIntuneAppProtectionPolicies {
                     'targetedManagedAppConfiguration' { 'targetedManagedAppConfigurations' }
                     default { $null }
                 }
+                # Target apps feed the template drift compare; WIP policies have no apps property.
+                $Expand = if ($type -eq 'mdmWindowsInformationProtectionPolicy') { 'assignments' } else { 'assignments,apps' }
                 if ($urlSegment) {
                     @{
                         id     = $type
                         method = 'GET'
-                        url    = "/deviceAppManagement/${urlSegment}?`$expand=assignments&`$orderby=displayName"
+                        url    = "/deviceAppManagement/${urlSegment}?`$expand=$Expand&`$orderby=displayName"
                     }
                 }
             }

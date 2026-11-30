@@ -10,10 +10,10 @@ function Invoke-PublicPhishingCheck {
     #this has been switched to the external free service by cyberdrain at clone.cipp.app due to extreme numbers of executions if selfhosted.
     param($Request, $TriggerMetadata)
 
-    $Tenant = Get-Tenants -TenantFilter $Request.body.TenantId
+    $Tenant = (Get-CIPPTenantLookup)[[string]$Request.body.TenantId]
 
     if ($Request.body.Cloned -and $Tenant.customerId -eq $Request.body.TenantId) {
-        Write-AlertMessage -message $Request.body.AlertMessage -sev 'Alert' -tenant $Request.body.TenantId
+        Write-AlertMessage -message $Request.body.AlertMessage -tenant $Request.body.TenantId
     } elseif ($Request.Body.source -and $Tenant) {
         $table = Get-CIPPTable -tablename CheckExtensionAlerts
         $Message = "Alert received from $($Request.Body.source) for $($Request.body.TenantId)"

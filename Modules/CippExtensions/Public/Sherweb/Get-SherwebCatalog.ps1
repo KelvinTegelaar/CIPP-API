@@ -16,6 +16,6 @@ function Get-SherwebCatalog {
         $SubscriptionsList = Invoke-RestMethod -Uri "https://api.sherweb.com/service-provider/v1/customer-catalogs/$CustomerId" -Method GET -Headers $AuthHeader
         return $SubscriptionsList.catalogItems
     } else {
-        throw 'No Sherweb mapping found'
+        throw [System.Management.Automation.ItemNotFoundException]::new('No Sherweb mapping found')
     }
 }

@@ -14,7 +14,9 @@ function Get-CIPPTextReplacement {
     param (
         [string]$TenantFilter = $env:TenantID,
         $Text,
-        [switch]$EscapeForJson
+        [switch]$EscapeForJson,
+        # An unsaved variable (Name, Value, VariableType, JoinInherited) resolved as if stored. Without a tenant, only global variables apply.
+        [hashtable]$PreviewVariable
     )
     # Escapes a replacement value so it can be safely spliced into a serialized JSON
     # string literal. Handles quotes, backslashes, newlines, tabs and control chars.
@@ -81,8 +83,9 @@ function Get-CIPPTextReplacement {
 
     # A list variable holds a JSON array. Used as an array element it is spliced in as several
     # elements; filling a whole slot it is the array; inside a longer string it is comma-joined.
+    # A collection variable is the same, except an array entry object holding it is repeated per item.
     function Expand-CIPPListToken {
-        param([string]$Text, [string]$Token, $Value, [bool]$Escape)
+        param([string]$Text, [string]$Token, $Value, [bool]$Escape, [bool]$RepeatEntries)
         try {
             $Items = @(ConvertFrom-Json -InputObject ([string]$Value) -Depth 100 -NoEnumerate -ErrorAction Stop | ForEach-Object { $_ })
         } catch {
@@ -90,6 +93,13 @@ function Get-CIPPTextReplacement {
         }
         $Quoted = [regex]::Escape('"{0}"' -f $Token)
         $Encoded = @(foreach ($Item in $Items) { ConvertTo-Json -InputObject $Item -Depth 100 -Compress })
+        if ($RepeatEntries) {
+            $Text = $Text -replace "(?<=[\[,]\s*)\{[^{}\[\]]*$Quoted[^{}\[\]]*\}(?=\s*[\],])", {
+                if ($Encoded.Count -eq 0) { return '"{0}"' -f $Token }
+                $Element = $_.Value
+                @(foreach ($Entry in $Encoded) { $Element -replace $Quoted, (ConvertTo-CIPPLiteralReplacement -Value $Entry) }) -join ','
+            }
+        }
         if ($Encoded.Count -gt 0) {
             $Text = $Text -replace "(?<=[\[,]\s*)$Quoted(?=\s*[\],])", (ConvertTo-CIPPLiteralReplacement -Value ($Encoded -join ','))
         } else {
@@ -105,7 +115,8 @@ function Get-CIPPTextReplacement {
     }
 
     # Without a tenant context, skip replacement lookups and return input as-is.
-    if ([string]::IsNullOrWhiteSpace($TenantFilter)) {
+    $NoTenant = [string]::IsNullOrWhiteSpace($TenantFilter)
+    if ($NoTenant -and -not $PreviewVariable) {
         return $Text
     }
 
@@ -124,6 +135,7 @@ function Get-CIPPTextReplacement {
         '%tenantid%',
         '%tenantfilter%',
         '%initialdomain%',
+        '%initialdomainprefix%',
         '%tenantname%',
         '%partnertenantid%',
         '%samappid%',
@@ -146,42 +158,77 @@ function Get-CIPPTextReplacement {
     # variables and built-in tokens the same way its domain name does. When it is not in the tenant
     # cache, Get-Tenants returns nothing for the partner GUID without triggering a cache rebuild,
     # and the raw filter still serves as the partition key.
-    $Tenant = Get-Tenants -TenantFilter $TenantFilter
+    $Tenant = if (-not $NoTenant) { Get-Tenants -TenantFilter $TenantFilter }
     $CustomerId = if ($Tenant.customerId) { $Tenant.customerId } else { $TenantFilter }
 
-    #connect to table, get replacement map. The replacement map will allow users to create custom vars that get replaced by the actual values per tenant. Example:
-    # %WallPaperPath% gets replaced by RowKey WallPaperPath which is set to C:\Wallpapers for tenant 1, and D:\Wallpapers for tenant 2
+    # One read per tenant serves repeated substitutions. Initialize-CippRequestContext clears it per request; background
+    # workers keep $script: between tasks, so it also expires after 60 s for a variable change to reach them.
+    $Now = [datetime]::UtcNow
+    if (-not $script:CIPPVariableMemo -or $script:CIPPVariableMemo.Expires -lt $Now) {
+        $script:CIPPVariableMemo = @{ Expires = $Now.AddSeconds(60); Tenants = @{} }
+    }
+    $Memo = $script:CIPPVariableMemo.Tenants[$CustomerId]
+    if (-not $Memo) {
+        # Values are kept unescaped here and escaped at substitution time, so every token - custom and
+        # built-in alike - goes through one code path. A typed variable is rendered from the raw value
+        # too: escaping is a no-op for a number, and would break a JSON one.
+        $Vars = @{}
+        $VarTypes = @{}
+        $GroupConflicts = @{}
+        # What each tenant row replaced, so a preview of that row joins with the inherited value rather than its own.
+        $Inherited = @{}
 
-    # Global Variables
-    $ReplaceTable = Get-CIPPTable -tablename 'CippReplacemap'
-    $GlobalMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq 'AllTenants'"
-    # Values are kept unescaped here and escaped at substitution time, so every token - custom and
-    # built-in alike - goes through one code path. A typed variable is rendered from the raw value
-    # too: escaping is a no-op for a number, and would break a JSON one.
-    $Vars = @{}
-    $VarTypes = @{}
-    if ($GlobalMap) {
-        foreach ($Var in $GlobalMap) {
-            if (-not $Var.PSObject.Properties['Value']) { continue }
+        # Global and tenant rows in one query. Rows keyed on the domain predate the customerId convention
+        # and only count when the tenant has none under its id.
+        $ReplaceTable = Get-CIPPTable -tablename 'CippReplacemap'
+        $Partitions = @('AllTenants'; if ($Tenant) { $CustomerId; $Tenant.defaultDomainName })
+        $Rows = @(Get-CIPPAzDataTableEntity @ReplaceTable -Filter (@($Partitions.Where({ $_ }).ForEach({ "PartitionKey eq '$_'" })) -join ' or '))
+        $TenantRows = @()
+        if ($Tenant) {
+            $TenantRows = @($Rows.Where({ $_.PartitionKey -eq $CustomerId }))
+            if ($TenantRows.Count -eq 0) { $TenantRows = @($Rows.Where({ $_.PartitionKey -eq $Tenant.defaultDomainName })) }
+        }
+        foreach ($Var in $Rows) {
+            if (-not $Var.PSObject.Properties['Value'] -or ($Tenant -and $Var.PartitionKey -in @($CustomerId, $Tenant.defaultDomainName))) { continue }
             $Vars[$Var.RowKey] = $Var.Value
             $VarTypes[$Var.RowKey] = $Var.VariableType
         }
-    }
 
-    if ($Tenant) {
-        # Tenant Specific Variables
-        $ReplaceMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq '$CustomerId'"
-        # If no results found by customerId, try by defaultDomainName
-        if (!$ReplaceMap) {
-            $ReplaceMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq '$($Tenant.defaultDomainName)'"
-        }
-        if ($ReplaceMap) {
-            foreach ($Var in $ReplaceMap) {
+        if ($Tenant) {
+            # Tenant group variables sit between global and tenant. Groups that disagree leave the global value in place.
+            foreach ($Entry in (Get-CIPPTenantGroupVariables -CustomerId $CustomerId).GetEnumerator()) {
+                if ($Entry.Value.Conflict) {
+                    $GroupConflicts[$Entry.Key] = $Entry.Value.Groups
+                    continue
+                }
+                $Vars[$Entry.Key] = Merge-CIPPListVariableValue -InheritedValue $Vars[$Entry.Key] -InheritedType $VarTypes[$Entry.Key] -Value $Entry.Value.Value -VariableType $Entry.Value.VariableType -JoinInherited $Entry.Value.JoinInherited
+                $VarTypes[$Entry.Key] = $Entry.Value.VariableType
+            }
+            foreach ($Var in $TenantRows) {
                 if (-not $Var.PSObject.Properties['Value']) { continue }
-                $Vars[$Var.RowKey] = $Var.Value
+                $Inherited[$Var.RowKey] = @{ Value = $Vars[$Var.RowKey]; VariableType = $VarTypes[$Var.RowKey] }
+                $Vars[$Var.RowKey] = Merge-CIPPListVariableValue -InheritedValue $Vars[$Var.RowKey] -InheritedType $VarTypes[$Var.RowKey] -Value $Var.Value -VariableType $Var.VariableType -JoinInherited $Var.JoinInherited
                 $VarTypes[$Var.RowKey] = $Var.VariableType
+                $GroupConflicts.Remove($Var.RowKey)
             }
         }
+        $Memo = @{ Vars = $Vars; VarTypes = $VarTypes; GroupConflicts = $GroupConflicts; Inherited = $Inherited }
+        $script:CIPPVariableMemo.Tenants[$CustomerId] = $Memo
+    }
+    $Vars = $Memo.Vars
+    $VarTypes = $Memo.VarTypes
+    $GroupConflicts = $Memo.GroupConflicts
+    if ($PreviewVariable) {
+        $Vars = $Vars.Clone()
+        $VarTypes = $VarTypes.Clone()
+        $Base = $Memo.Inherited[$PreviewVariable.Name] ?? @{ Value = $Vars[$PreviewVariable.Name]; VariableType = $VarTypes[$PreviewVariable.Name] }
+        $Vars[$PreviewVariable.Name] = Merge-CIPPListVariableValue -InheritedValue $Base.Value -InheritedType $Base.VariableType -Value $PreviewVariable.Value -VariableType $PreviewVariable.VariableType -JoinInherited $PreviewVariable.JoinInherited
+        $VarTypes[$PreviewVariable.Name] = $PreviewVariable.VariableType
+    }
+    foreach ($Conflict in $GroupConflicts.GetEnumerator()) {
+        if (-not $Text.Contains("%$($Conflict.Key)%", [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $Fallback = if ($Vars.ContainsKey($Conflict.Key)) { 'the global value was used' } else { 'it was left unresolved' }
+        Write-LogMessage -API 'CustomVariables' -tenant $Tenant.defaultDomainName -message "%$($Conflict.Key)% is set to different values by the tenant groups $($Conflict.Value -join ', '), so $Fallback. Set it on the tenant, or on only one of these groups." -sev 'Warning'
     }
     # Replace custom variables. A second pass lets one variable reference another whatever order they enumerate in; nesting stops there.
     for ($Pass = 0; $Pass -lt 2; $Pass++) {
@@ -189,8 +236,8 @@ function Get-CIPPTextReplacement {
         foreach ($Replace in $Vars.GetEnumerator()) {
             $String = '%{0}%' -f $Replace.Key
             if ($string -notin $ReservedVariables) {
-                if ("$($VarTypes[$Replace.Key])" -eq 'list') {
-                    $Expanded = Expand-CIPPListToken -Text $Text -Token $String -Value $Replace.Value -Escape $EscapeForJson.IsPresent
+                if ("$($VarTypes[$Replace.Key])" -in @('list', 'collection')) {
+                    $Expanded = Expand-CIPPListToken -Text $Text -Token $String -Value $Replace.Value -Escape $EscapeForJson.IsPresent -RepeatEntries ("$($VarTypes[$Replace.Key])" -eq 'collection')
                     if ($null -ne $Expanded) {
                         $Text = $Expanded
                         continue
@@ -219,6 +266,8 @@ function Get-CIPPTextReplacement {
         }
         if ($Text -ceq $Before -or -not $Text.Contains('%')) { break }
     }
+    # Tenant tokens differ per tenant, so a preview with no tenant leaves them as typed.
+    if ($NoTenant) { return $Text }
     #default replacements for all tenants: %tenantid% becomes $tenant.customerId, %tenantfilter% becomes $tenant.defaultDomainName, %tenantname% becomes $tenant.displayName
     $BuiltInVars = [ordered]@{
         '%tenantid%'        = $Tenant.customerId
@@ -226,6 +275,7 @@ function Get-CIPPTextReplacement {
         '%tenantfilter%'    = $Tenant.defaultDomainName
         '%defaultdomain%'   = $Tenant.defaultDomainName
         '%initialdomain%'   = $Tenant.initialDomainName
+        '%initialdomainprefix%' = ($Tenant.initialDomainName -split '\.')[0]
         '%tenantname%'      = $Tenant.displayName
         # Partner specific replacements
         '%partnertenantid%' = $env:TenantID

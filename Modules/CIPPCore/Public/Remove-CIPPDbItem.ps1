@@ -68,7 +68,7 @@ function Remove-CIPPDbItem {
             }
         }
 
-        $Filter = "PartitionKey eq '$TenantFilter' and RowKey eq '$RowKey'"
+        $Filter = "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $TenantFilter)' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $RowKey)'"
         $Entity = Get-CIPPAzDataTableEntity @Table -Filter $Filter
 
         if ($Entity) {
@@ -85,17 +85,15 @@ function Remove-CIPPDbItem {
 
             try {
                 $CountRowKey = "$Type-Count"
-                $CountFilter = "PartitionKey eq '$TenantFilter' and RowKey eq '$CountRowKey'"
+                $CountFilter = "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $TenantFilter)' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $CountRowKey)'"
                 $CountEntity = Get-CIPPAzDataTableEntity @Table -Filter $CountFilter
 
                 if ($CountEntity -and $CountEntity.DataCount -gt 0) {
                     $CountEntity.DataCount = [int]$CountEntity.DataCount - 1
-                    Add-CIPPAzDataTableEntity @Table -Entity @{
-                        PartitionKey = $CountEntity.PartitionKey
-                        RowKey       = $CountEntity.RowKey
-                        DataCount    = $CountEntity.DataCount
-                        ETag         = $CountEntity.ETag
-                    } -Force | Out-Null
+                    Add-CIPPAzDataTableEntity @Table -Entity @(
+                        @{ PartitionKey = $CountEntity.PartitionKey; RowKey = $CountEntity.RowKey; DataCount = $CountEntity.DataCount; ETag = $CountEntity.ETag }
+                        @{ PartitionKey = 'CippCounts'; RowKey = "$Type|$TenantFilter"; Tenant = $TenantFilter; DataCount = $CountEntity.DataCount; Type = $Type }
+                    ) -Force | Out-Null
                     Write-LogMessage -API 'CIPPDbItem' -tenant $TenantFilter -message "Decremented $Type count to $($CountEntity.DataCount)" -sev Debug
                 }
             } catch {

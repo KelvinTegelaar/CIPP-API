@@ -20,7 +20,7 @@ function Invoke-CIPPBaselineAppDeploy {
     )
 
     try {
-        $ServicePrincipals = @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'ServicePrincipals')
+        $ServicePrincipals = @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'ServicePrincipals' -Fields 'appId', 'applicationTemplateId', 'displayName')
     } catch {
         # Without this, a storage hiccup here surfaces as a bare transport error with no hint
         # of what AppDeploy was doing.
@@ -105,12 +105,12 @@ function Invoke-CIPPBaselineAppDeploy {
                     continue
                 }
                 $CleanManifest = $ApplicationManifest | ConvertTo-Json -Depth 10 | ConvertFrom-Json
-                foreach ($Property in @('appId', 'id', 'createdDateTime', 'deletedDateTime', 'createdByAppId', 'publisherDomain', 'servicePrincipalLockConfiguration', 'identifierUris', 'applicationIdUris')) {
+                foreach ($Property in @('appId', 'id', 'createdDateTime', 'deletedDateTime', 'createdByAppId', 'publisherDomain', 'servicePrincipalLockConfiguration', 'identifierUris', 'applicationIdUris', 'signInActivity', 'lastSignInDateTime', 'daysSinceLastSignIn', 'lastCredentialSignInDateTime', 'unusedCredentialCount', 'credentialUse')) {
                     $CleanManifest.PSObject.Properties.Remove($Property)
                 }
                 $CreatedApp = New-GraphPostRequest -uri 'https://graph.microsoft.com/beta/applications' -type POST -tenantid $TenantFilter -body ($CleanManifest | ConvertTo-Json -Depth 10)
                 if ("$($CreatedApp.appId)") {
-                    $null = New-GraphPostRequest -uri 'https://graph.microsoft.com/beta/servicePrincipals' -type POST -tenantid $TenantFilter -body (@{ appId = $CreatedApp.appId } | ConvertTo-Json)
+                    $null = New-GraphPostRequest -uri 'https://graph.microsoft.com/beta/servicePrincipals' -type POST -tenantid $TenantFilter -body (@{ appId = $CreatedApp.appId; tags = @('WindowsAzureActiveDirectoryIntegratedApp') } | ConvertTo-Json -Compress)
                     if ($CreatedApp.requiredResourceAccess) {
                         Add-CIPPDelegatedPermission -RequiredResourceAccess $CreatedApp.requiredResourceAccess -ApplicationId $CreatedApp.appId -Tenantfilter $TenantFilter
                         Add-CIPPApplicationPermission -RequiredResourceAccess $CreatedApp.requiredResourceAccess -ApplicationId $CreatedApp.appId -Tenantfilter $TenantFilter
@@ -122,7 +122,7 @@ function Invoke-CIPPBaselineAppDeploy {
             } else {
                 $AppId = "$($TemplateData.AppId)"
                 if ($AppId -notin @($ServicePrincipals.appId)) {
-                    $null = New-GraphPostRequest -uri 'https://graph.microsoft.com/beta/servicePrincipals' -type POST -tenantid $TenantFilter -body "{ `"appId`": `"$AppId`" }"
+                    $null = New-GraphPostRequest -uri 'https://graph.microsoft.com/beta/servicePrincipals' -type POST -tenantid $TenantFilter -body (@{ appId = $AppId; tags = @('WindowsAzureActiveDirectoryIntegratedApp') } | ConvertTo-Json -Compress)
                 }
                 Add-CIPPApplicationPermission -TemplateId $TemplateId -TenantFilter $TenantFilter
                 Add-CIPPDelegatedPermission -TemplateId $TemplateId -TenantFilter $TenantFilter

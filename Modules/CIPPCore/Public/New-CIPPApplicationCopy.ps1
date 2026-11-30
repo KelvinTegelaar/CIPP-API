@@ -6,7 +6,7 @@ function New-CIPPApplicationCopy {
     )
 
     Write-Information "Copying application $($App) to tenant $Tenant"
-    $CurrentInfo = New-GraphGetRequest -Uri 'https://graph.microsoft.com/v1.0/servicePrincipals?$top=999' -tenantid $env:TenantID -NoAuthCheck $true -AsApp $true
+    $CurrentInfo = New-GraphGetRequest -Uri 'https://graph.microsoft.com/v1.0/servicePrincipals?$top=999&$select=id,appId' -tenantid $env:TenantID -NoAuthCheck $true -AsApp $true
 
     if ($CurrentInfo.appId -notcontains $App) {
         Write-Information "Application $($App) not found in partner tenant. Cannot copy permissions."
@@ -23,7 +23,7 @@ function New-CIPPApplicationCopy {
             $Type = 'ServicePrincipal'
         }
         if (!$ExistingApp -and !$ExistingAppRoleAssignments) {
-            Write-LogMessage -message "Failed to add $App to tenant. This app does not exist or does not have any consented permissions." -tenant $tenant -API 'Application Copy' -sev error
+            Write-LogMessage -message "Failed to add $App to tenant. This app does not exist or does not have any consented permissions." -tenant $tenant -API 'Application Copy' -sev Error
             continue
         }
         if ($Type -eq 'Application') {
@@ -43,12 +43,13 @@ function New-CIPPApplicationCopy {
             }
             $NoTranslateRequired = $true
         }
-        $TenantInfo = New-GraphGetRequest -Uri 'https://graph.microsoft.com/beta/servicePrincipals?$top=999' -tenantid $Tenant -NoAuthCheck $true -AsApp $true
+        $TenantInfo = New-GraphGetRequest -Uri 'https://graph.microsoft.com/beta/servicePrincipals?$top=999&$select=id,appId' -tenantid $Tenant -NoAuthCheck $true -AsApp $true
 
         if ($App -Notin $TenantInfo.appId) {
             Write-Information "Creating service principal with ID: $($App)"
             $Body = @{
                 appId = $App
+                tags  = @('WindowsAzureActiveDirectoryIntegratedApp')
             }
             $Body = $Body | ConvertTo-Json -Compress
             Write-Information ($Body | ConvertTo-Json -Depth 10)

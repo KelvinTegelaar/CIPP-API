@@ -3,6 +3,7 @@
 # picker offers.
 
 BeforeAll {
+    . (Join-Path $PSScriptRoot '../../Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     Add-Type -Path (Join-Path $RepoRoot 'Shared/CIPPSharp/bin/CIPPSharp.dll')
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Add-CIPPDbItem.ps1' | Select-Object -First 1 -ExpandProperty FullName)
@@ -39,6 +40,16 @@ Describe 'Add-CIPPDbItem shape' {
         $Shape | Should -Contain 'apps.name:string'
         $Shape | Should -Contain 'lastSeen:null'
         $script:Written['Devices-Count'].DataCount | Should -Be 2
+    }
+
+    It 'writes a copy of the count row to the CippCounts partition' {
+        @([PSCustomObject]@{ id = 'a'; deviceName = 'PC1' }) | Add-CIPPDbItem -TenantFilter 'contoso.onmicrosoft.com' -Type 'Devices' -AddCount
+
+        $Copy = $script:Written['Devices|contoso.onmicrosoft.com']
+        $Copy.PartitionKey | Should -Be 'CippCounts'
+        $Copy.Tenant | Should -Be 'contoso.onmicrosoft.com'
+        $Copy.DataCount | Should -Be 1
+        $Copy.Shape | Should -Be $script:Written['Devices-Count'].Shape
     }
 
     It 'samples only the first 10 rows' {

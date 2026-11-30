@@ -27,6 +27,7 @@ function New-GraphPOSTRequest {
         $ApprovalAssignParams
     )
 
+    Assert-CIPPMicrosoftHost -Uri $uri
     if ($scope -like '*.sharepoint*') { Assert-CIPPSharePointHost -Uri $uri -Scope $scope }
 
     if ($NoAuthCheck -or (Get-AuthorisedRequest -Uri $uri -TenantID $tenantid)) {
@@ -175,6 +176,6 @@ function New-GraphPOSTRequest {
             return $ReturnedData
         }
     } else {
-        Write-Error (Get-AuthorisedRequestError -TenantID $tenantid -Context 'Graph request')
+        throw (Get-AuthorisedRequestError -TenantID $tenantid -Context 'Graph request')
     }
 }

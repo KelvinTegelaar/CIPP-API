@@ -6,14 +6,13 @@ function Invoke-HuduExtensionSync {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [object]$Configuration,
-
-        [Parameter(Mandatory = $true)]
         [string]$TenantFilter
     )
     try {
-        Connect-HuduAPI -configuration $Configuration | Out-Null
-        $Configuration = $Configuration.Hudu
+        # Stored config only: a caller must not be able to switch on LAPS or BitLocker sync.
+        $ExtensionTable = Get-CIPPTable -TableName Extensionsconfig
+        $Configuration = ((Get-CIPPAzDataTableEntity @ExtensionTable).config | ConvertFrom-Json).Hudu
+        Connect-HuduAPI | Out-Null
         $Culture = Get-CippExtensionCulture -Value $Configuration.Locale
         $TimeZone = try { [TimeZoneInfo]::FindSystemTimeZoneById([string]$env:CIPP_TIMEZONE) } catch { [TimeZoneInfo]::Utc }
         $Tenant = Get-Tenants -TenantFilter $TenantFilter -IncludeErrors
@@ -75,7 +74,7 @@ function Invoke-HuduExtensionSync {
         $company_id = $TenantMap.IntegrationId
         $HuduCompany = Get-HuduCompanies -Id $company_id
         if ($HuduCompany.archived -eq $true) {
-            Write-Host "Company $($HuduCompany.name) is archived. Skipping sync."
+            Write-Information "Company $($HuduCompany.name) is archived. Skipping sync."
             $ReturnObject = [PSCustomObject]@{
                 Name    = $Tenant.displayName
                 Users   = 0
@@ -140,10 +139,10 @@ function Invoke-HuduExtensionSync {
             $CreateUsers = $false
             $People = [System.Collections.Generic.List[object]]::new()
             $CompanyResult.Errors.add("Company: Unable to fetch People $_")
-            Write-Host "Hudu People - Error: $_"
+            Write-Information "Hudu People - Error: $_"
         }
 
-        Write-Host "Configuration: $($Configuration | ConvertTo-Json)"
+        Write-Information "Configuration: $($Configuration | ConvertTo-Json)"
 
         try {
             if (![string]::IsNullOrEmpty($DeviceLayoutId)) {
@@ -182,7 +181,7 @@ function Invoke-HuduExtensionSync {
             $CreateDevices = $false
             $HuduDevices = [System.Collections.Generic.List[object]]::new()
             $CompanyResult.Errors.add("Company: Unable to fetch Devices $_")
-            Write-Host "Hudu Devices - Error: $_"
+            Write-Information "Hudu Devices - Error: $_"
         }
 
         # Hudu people by the addresses they can match: Email Address field values, primary_mail, and ConnectWise Manage and Halo contact emails.
@@ -252,8 +251,9 @@ function Invoke-HuduExtensionSync {
         # Only asset to asset relations are checked below, so only those are cached
         $RelationKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         if ($null -ne $RelationsCacheAgeMinutes -and $RelationsCacheAgeMinutes -lt $HuduRelationsCacheTTLMinutes) {
-            foreach ($CachedRelationRow in Get-CIPPAzDataTableEntity @HuduRelationsCache -Filter "PartitionKey eq 'HuduRelation'") {
-                $null = $RelationKeys.Add("$($CachedRelationRow.FromableType)|$($CachedRelationRow.FromableId)|$($CachedRelationRow.ToableType)|$($CachedRelationRow.ToableId)")
+            # The cache is account-wide, so stream it rather than hold every row in each concurrent sync
+            Get-CIPPAzDataTableEntity @HuduRelationsCache -Filter "PartitionKey eq 'HuduRelation'" -Property PartitionKey, RowKey, FromableType, FromableId, ToableType, ToableId -Stream | ForEach-Object {
+                $null = $RelationKeys.Add("$($_.FromableType)|$($_.FromableId)|$($_.ToableType)|$($_.ToableId)")
             }
         } else {
             # Stamped first so syncs starting during the refresh read the existing rows instead of refreshing too
@@ -1257,15 +1257,16 @@ function Invoke-HuduExtensionSync {
 
 
         $DashParams = @{
-            Tenant   = $Tenant
-            Links    = $Links
-            Domains  = $Domains
-            Licenses = $Licenses
-            Roles    = $Roles
-            Users    = $OutputUsers
-            Culture  = $Culture
-            HideLicenseFull     = [bool]$Configuration.HideLicenseFullWarning
-            HideLicenseNearFull = [bool]$Configuration.HideLicenseNearFullWarning
+            Tenant               = $Tenant
+            Links                = $Links
+            Domains              = $Domains
+            Licenses             = $Licenses
+            Roles                = $Roles
+            Users                = $OutputUsers
+            Culture              = $Culture
+            ShowLicenseFull      = [bool]$Configuration.ShowLicenseFullWarning
+            ShowLicenseNearFull  = [bool]$Configuration.ShowLicenseNearFullWarning
+            ShowGlobalAdminCount = [bool]$Configuration.ShowGlobalAdminCountWarning
         }
         $DashTitle = "Microsoft 365 - $($Tenant.displayName)"
         $DashSet = $false

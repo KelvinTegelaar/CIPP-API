@@ -36,14 +36,19 @@ BeforeAll {
     function Add-CIPPAzDataTableEntity { param($Entity, [switch]$Force) $script:SavedEntity = $Entity }
     function Remove-CIPPAzDataTableEntity { param($Entity, [switch]$Force) $script:RemovedEntity = $Entity }
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
+    function Get-CIPPTenantGroupVariables { param($CustomerId) if ($script:GroupVariables) { $script:GroupVariables } else { @{} } }
+    $script:AllowedGroups = @('AllGroups')
+    function Test-CippAccess { param($Request, [switch]$GroupList) , @($script:AllowedGroups) }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
     $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite')
     function Get-CippRequestAllowedPermissions { , @($script:CallerPermissions) }
 
     . $FunctionPath
     . (Join-Path (Split-Path -Parent $FunctionPath) 'Invoke-ExecCippGlobalReplacemap.ps1')
+    . (Join-Path (Split-Path -Parent $FunctionPath) 'Invoke-ExecCippGroupReplacemap.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/Select-CippAllowedTenantData.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
 
     function New-SaveRequest {
         param(
@@ -169,6 +174,47 @@ Describe 'Invoke-ExecCippReplacemap - variable types' {
             $script:SavedEntity.Value | Should -Be '["Site A","Site, B","Site \"C\""]'
         }
 
+        It 'stores a list posted as a real JSON array, not space-joined' {
+            $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'sites' -Value @('Site A', 'Site, B') -VariableType 'list')
+
+            $Response.StatusCode | Should -Be 200
+            $script:SavedEntity.Value | Should -Be '["Site A","Site, B"]'
+        }
+
+        It 'stores a one-item list posted as a real JSON array' {
+            $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'sites' -Value @(, 'Site A') -VariableType 'list')
+
+            $Response.StatusCode | Should -Be 200
+            $script:SavedEntity.Value | Should -Be '["Site A"]'
+        }
+
+        It 'stores a json variable posted as a real object' {
+            $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'cfg' -Value ([pscustomobject]@{ a = 1; b = @(2, 3) }) -VariableType 'json')
+
+            $Response.StatusCode | Should -Be 200
+            $script:SavedEntity.Value | Should -Be '{"a":1,"b":[2,3]}'
+        }
+
+        It 'stores a collection typed one value per line as a JSON array' {
+            $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'tenants' -Value "tenant-a`ntenant-b" -VariableType 'collection')
+
+            $Response.StatusCode | Should -Be 200
+            $script:SavedEntity.VariableType | Should -Be 'collection'
+            $script:SavedEntity.Value | Should -Be '["tenant-a","tenant-b"]'
+        }
+
+        It 'stores the join setting on a tenant or group list only' -ForEach @(
+            @{ TenantId = 'contoso.onmicrosoft.com'; VariableType = 'list'; Expected = $true }
+            @{ TenantId = 'contoso.onmicrosoft.com'; VariableType = 'collection'; Expected = $true }
+            @{ TenantId = 'AllTenants'; VariableType = 'list'; Expected = $false }
+            @{ TenantId = 'contoso.onmicrosoft.com'; VariableType = 'string'; Expected = $false }
+        ) {
+            $Request = New-SaveRequest -Name 'sites' -Value '["Site A"]' -VariableType $VariableType -TenantId $TenantId
+            $Request.Body | Add-Member -NotePropertyName 'JoinInherited' -NotePropertyValue $true
+            $null = Invoke-ExecCippReplacemap -Request $Request
+            $script:SavedEntity.JoinInherited | Should -Be $Expected
+        }
+
         It 'stores a single line as a one item list' {
             $null = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'sites' -Value 'Site A' -VariableType 'list')
             $script:SavedEntity.Value | Should -Be '["Site A"]'
@@ -236,6 +282,26 @@ Describe 'Invoke-ExecCippReplacemap - variable types' {
         }
     }
 
+    Context 'variable names' {
+        It 'rejects <Name>' -ForEach @(
+            @{ Name = 'an empty name'; RowKey = '' }
+            @{ Name = 'a blank name'; RowKey = '  ' }
+            @{ Name = 'a space'; RowKey = 'has space' }
+            @{ Name = 'a percent sign'; RowKey = 'pct%x' }
+            @{ Name = 'a quote'; RowKey = "quo'te" }
+            @{ Name = 'brackets'; RowKey = 'brk[0]' }
+        ) {
+            $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name $RowKey)
+
+            $Response.StatusCode | Should -Be 400
+            $script:SavedEntity | Should -BeNullOrEmpty
+        }
+
+        It 'accepts <RowKey>' -ForEach @(@{ RowKey = 'site_code' }, @{ RowKey = 'dot.0' }, @{ RowKey = 'paren(x)' }) {
+            (Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name $RowKey)).StatusCode | Should -Be 200
+            $script:SavedEntity.RowKey | Should -Be $RowKey
+        }
+    }
     Context 'values at the edges of each type' {
         It 'accepts zero and negative integers' {
             foreach ($Value in @('0', '-5')) {
@@ -302,6 +368,24 @@ Describe 'Invoke-ExecCippReplacemap - variable types' {
 
             $Response.StatusCode | Should -Be 200
             $script:RemovedEntity.RowKey | Should -Be 'wallpaperpath'
+        }
+        It 'cannot widen the delete filter to another partition through the name' {
+            $script:RowsByFilter = @{}
+            $script:ExistingEntity = $null
+            $Name = "x' or PartitionKey eq 'other-tenant' and RowKey eq 'secret"
+            $Request = [pscustomobject]@{
+                Params  = @{ CIPPEndpoint = 'ExecCippReplacemap' }
+                Headers = @{}
+                Query   = @{}
+                Body    = [pscustomobject]@{ Action = 'Delete'; tenantId = 'contoso.onmicrosoft.com'; RowKey = $Name }
+            }
+            Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { param($Filter) $script:LastFilter = $Filter }
+
+            $Response = Invoke-ExecCippReplacemap -Request $Request
+
+            $script:LastFilter | Should -BeExactly "PartitionKey eq '11111111-1111-1111-1111-111111111111' and RowKey eq 'x'' or PartitionKey eq ''other-tenant'' and RowKey eq ''secret'"
+            $Response.StatusCode | Should -Be 404
+            $script:RemovedEntity | Should -BeNullOrEmpty
         }
     }
 }
@@ -508,6 +592,95 @@ Describe 'Invoke-ExecCippReplacemap - List marks overridden variables' {
     }
 }
 
+Describe 'Invoke-ExecCippReplacemap - tenant group variables' {
+    BeforeEach {
+        $script:SavedEntity = $null
+        $script:ExistingEntity = $null
+        $script:AllRows = @()
+        $script:GroupVariables = $null
+        $script:AllowedGroups = @('AllGroups')
+        $script:CallerPermissions = @('Tenant.Groups.ReadWrite')
+        $script:RowsByFilter = @{
+            "PartitionKey eq 'TenantGroup' and RowKey eq 'g1'" = [pscustomobject]@{ PartitionKey = 'TenantGroup'; RowKey = 'g1'; Name = 'Allow OneDrive' }
+            "PartitionKey eq 'AllTenants'"                     = @(
+                [pscustomobject]@{ PartitionKey = 'AllTenants'; RowKey = 'onedrive'; Value = 'block' }
+                [pscustomobject]@{ PartitionKey = 'AllTenants'; RowKey = 'aiblock'; Value = 'global' }
+            )
+            "PartitionKey eq 'contoso-id'"                     = @([pscustomobject]@{ PartitionKey = 'contoso-id'; RowKey = 'tenantwins'; Value = 'local' })
+            "PartitionKey eq 'group:g1'"                       = @([pscustomobject]@{ PartitionKey = 'group:g1'; RowKey = 'onedrive'; Value = 'allow' })
+        }
+        Mock -CommandName Get-CIPPTable -MockWith { @{} }
+        Mock -CommandName Get-Tenants -MockWith { [pscustomobject]@{ customerId = 'contoso-id' } }
+    }
+    AfterEach {
+        $script:GroupVariables = $null
+        $script:RowsByFilter = $null
+        $script:AllowedGroups = @('AllGroups')
+        $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite')
+    }
+
+    It 'saves a variable to the group partition with the tenant group permission alone' {
+        $Response = Invoke-ExecCippGroupReplacemap -Request (New-SaveRequest -TenantId 'group:g1')
+        $Response.StatusCode | Should -Be 200
+        $script:SavedEntity.PartitionKey | Should -Be 'group:g1'
+    }
+
+    It 'keeps ExecCippGroupReplacemap to group variables' {
+        $Response = Invoke-ExecCippGroupReplacemap -Request (New-SaveRequest -TenantId 'contoso.onmicrosoft.com')
+        $Response.StatusCode | Should -Be 400
+        $script:SavedEntity | Should -BeNullOrEmpty
+    }
+
+    It 'returns 404 for a group that does not exist' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -TenantId 'group:missing')
+        $Response.StatusCode | Should -Be 404
+        $script:SavedEntity | Should -BeNullOrEmpty
+    }
+
+    It 'needs Tenant.Groups.ReadWrite to change a group variable' {
+        $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite')
+        $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -TenantId 'group:g1')
+        $Response.StatusCode | Should -Be 403
+        $script:SavedEntity | Should -BeNullOrEmpty
+    }
+
+    It 'refuses a role scoped to particular tenant groups, as managing the group does' {
+        $script:AllowedGroups = @('g1')
+        $Response = Invoke-ExecCippGroupReplacemap -Request (New-SaveRequest -TenantId 'group:g1')
+        $Response.StatusCode | Should -Be 403
+        $script:SavedEntity | Should -BeNullOrEmpty
+    }
+
+    It 'lists a group page as Group' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-ListRequest -TenantId 'group:g1' -IncludeGlobal $false)
+        @($Response.Body.Results).RowKey | Should -Be @('onedrive')
+        @($Response.Body.Results).Scope | Should -Be @('Group')
+    }
+
+    It 'shows a tenant the group value in place of the global one' {
+        $script:GroupVariables = @{ onedrive = @{ Value = 'allow'; VariableType = 'string'; Groups = [System.Collections.Generic.List[string]]@('Allow OneDrive'); Conflict = $false } }
+        $Rows = @((Invoke-ExecCippReplacemap -Request (New-ListRequest)).Body.Results | Where-Object { $_.RowKey -eq 'onedrive' })
+        $Rows.Count | Should -Be 1
+        $Rows[0].Scope | Should -Be 'Group'
+        $Rows[0].Value | Should -Be 'allow'
+        $Rows[0].Groups | Should -Be 'Allow OneDrive'
+    }
+
+    It 'lists a conflict next to the global value it falls back to' {
+        $script:GroupVariables = @{ aiblock = @{ Value = 'a'; VariableType = 'string'; Groups = [System.Collections.Generic.List[string]]@('One', 'Two'); Conflict = $true } }
+        $Rows = @((Invoke-ExecCippReplacemap -Request (New-ListRequest)).Body.Results | Where-Object { $_.RowKey -eq 'aiblock' })
+        @($Rows.Scope | Sort-Object) | Should -Be @('Conflict', 'Global')
+    }
+
+    It 'marks a tenant value that shadows a group one as Overridden' {
+        $script:GroupVariables = @{ tenantwins = @{ Value = 'group'; VariableType = 'string'; Groups = [System.Collections.Generic.List[string]]@('One'); Conflict = $false } }
+        $Rows = @((Invoke-ExecCippReplacemap -Request (New-ListRequest)).Body.Results | Where-Object { $_.RowKey -eq 'tenantwins' })
+        $Rows.Count | Should -Be 1
+        $Rows[0].Scope | Should -Be 'Overridden'
+        $Rows[0].Value | Should -Be 'local'
+    }
+}
+
 Describe 'Invoke-ExecCippReplacemap - a failed read' {
     BeforeEach {
         Mock -CommandName Get-CIPPTable -MockWith { @{} }
@@ -541,5 +714,114 @@ Describe 'Invoke-ExecCippReplacemap - a failed read' {
 
         $Response.StatusCode | Should -Be 500
         $Response.Body.Results | Should -BeLike '*server is busy*'
+    }
+}
+
+Describe 'Invoke-ExecCippReplacemap - Preview' {
+    BeforeAll {
+        function Get-CIPPTextReplacement { param($TenantFilter, $Text, [switch]$EscapeForJson) }
+        function New-PreviewRequest {
+            param([string]$TenantId = 'contoso.onmicrosoft.com', $Text)
+            [pscustomobject]@{
+                Params  = @{ CIPPEndpoint = 'ExecCippReplacemap' }
+                Headers = @{}
+                Query   = @{}
+                Body    = [pscustomobject]@{ Action = 'Preview'; tenantId = $TenantId; Text = $Text }
+            }
+        }
+    }
+
+    BeforeEach {
+        Mock -CommandName Get-Tenants -MockWith { [pscustomobject]@{ customerId = 'contoso-id' } }
+        Mock -CommandName Get-CIPPTextReplacement -MockWith { "resolved:${TenantFilter}:${Text}:$($EscapeForJson.IsPresent)" }
+    }
+
+    It 'resolves the text for the tenant' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewRequest -Text 'mail+%initialdomainprefix%@example.com')
+
+        $Response.StatusCode | Should -Be 200
+        $Response.Body.Results | Should -Be 'resolved:contoso-id:mail+%initialdomainprefix%@example.com:False'
+    }
+
+    It 'escapes values for JSON when the text is JSON' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewRequest -Text '{"name":"%tenantname%"}')
+
+        $Response.Body.Results | Should -BeLike '*:True'
+    }
+
+    It 'rejects <Name>' -ForEach @(
+        @{ Name = 'global scope'; TenantId = 'AllTenants'; Text = '%tenantname%' }
+        @{ Name = 'empty text'; TenantId = 'contoso.onmicrosoft.com'; Text = ' ' }
+    ) {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewRequest -TenantId $TenantId -Text $Text)
+
+        $Response.StatusCode | Should -Be 400
+        Should -Invoke Get-CIPPTextReplacement -Times 0
+    }
+}
+
+Describe 'Invoke-ExecCippReplacemap - PreviewValue' {
+    BeforeAll {
+        . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTextReplacement.ps1')
+        . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/TenantGroups/Merge-CIPPListVariableValue.ps1')
+        function New-PreviewValueRequest {
+            param([string]$TenantId = 'AllTenants', $Value, $VariableType)
+            [pscustomobject]@{
+                Params  = @{ CIPPEndpoint = 'ExecCippReplacemap' }
+                Headers = @{}
+                Query   = @{}
+                Body    = [pscustomobject]@{ Action = 'PreviewValue'; tenantId = $TenantId; RowKey = 'partners'; Value = $Value; VariableType = $VariableType }
+            }
+        }
+        function Get-PreviewResult {
+            param($Response, [string]$Usage)
+            @($Response.Body.Results).Where({ $_.Usage -eq $Usage })[0].Result
+        }
+    }
+
+    BeforeEach {
+        $script:SavedEntity = $null
+        $script:ExistingEntity = $null
+        $script:RowsByFilter = @{}
+        $script:CIPPVariableMemo = $null
+        # Only the tenant group lookup finds a row; the variable table is empty.
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { param($Filter) if ($Filter -like "*'TenantGroup'*") { [pscustomobject]@{ RowKey = 'g1'; Name = 'Group 1' } } }
+        Mock -CommandName Get-Tenants -MockWith {
+            [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.onmicrosoft.com'; displayName = 'Contoso' }
+        }
+    }
+
+    It 'shows a collection typed one per line in every position, without saving it' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewValueRequest -Value "a`nb" -VariableType 'collection')
+
+        $Response.StatusCode | Should -Be 200
+        Get-PreviewResult $Response 'A field' | Should -Be '["a","b"]'
+        Get-PreviewResult $Response 'A list entry' | Should -Be '["a","b"]'
+        Get-PreviewResult $Response 'An Intune list entry' | Should -Be '[{"value":"a"},{"value":"b"}]'
+        Get-PreviewResult $Response 'Inside text' | Should -Be '"Text a, b text"'
+        $script:SavedEntity | Should -BeNullOrEmpty
+    }
+
+    It 'shows a list nesting the array inside an Intune list entry' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewValueRequest -Value "a`nb" -VariableType 'list')
+
+        Get-PreviewResult $Response 'An Intune list entry' | Should -Be '[{"value":["a","b"]}]'
+    }
+
+    It 'resolves tenant tokens on a tenant, and leaves them as typed on <Name>' -ForEach @(
+        @{ Name = 'global variables'; TenantId = 'AllTenants'; Expected = '"%tenantid%"' }
+        @{ Name = 'a tenant group'; TenantId = 'group:g1'; Expected = '"%tenantid%"' }
+        @{ Name = 'a tenant'; TenantId = 'contoso.onmicrosoft.com'; Expected = '"11111111-1111-1111-1111-111111111111"' }
+    ) {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewValueRequest -TenantId $TenantId -Value '%tenantid%' -VariableType 'string')
+
+        Get-PreviewResult $Response 'A field' | Should -Be $Expected
+    }
+
+    It 'rejects a value that does not match its type, as saving would' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-PreviewValueRequest -Value 'abc' -VariableType 'integer')
+
+        $Response.StatusCode | Should -Be 400
+        $Response.Body.Results | Should -BeLike "*not a whole number*"
     }
 }

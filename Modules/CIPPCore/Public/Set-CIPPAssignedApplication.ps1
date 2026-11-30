@@ -17,18 +17,18 @@ function Set-CIPPAssignedApplication {
         $AssignmentFilterName,
         $AssignmentFilterType = 'include'
     )
-    Write-Host "GroupName: $GroupName Intent: $Intent AppType: $AppType ApplicationId: $ApplicationId TenantFilter: $TenantFilter APIName: $APIName"
+    Write-Information "GroupName: $GroupName Intent: $Intent AppType: $AppType ApplicationId: $ApplicationId TenantFilter: $TenantFilter APIName: $APIName"
     try {
         # Resolve assignment filter name to ID if provided
         $ResolvedFilterId = $null
         if ($AssignmentFilterName) {
-            Write-Host "Looking up assignment filter by name: $AssignmentFilterName"
+            Write-Information "Looking up assignment filter by name: $AssignmentFilterName"
             $AllFilters = New-GraphGetRequest -uri 'https://graph.microsoft.com/beta/deviceManagement/assignmentFilters' -tenantid $TenantFilter
             $MatchingFilter = $AllFilters | Where-Object { $_.displayName -like $AssignmentFilterName } | Select-Object -First 1
 
             if ($MatchingFilter) {
                 $ResolvedFilterId = $MatchingFilter.id
-                Write-Host "Found assignment filter: $($MatchingFilter.displayName) with ID: $ResolvedFilterId"
+                Write-Information "Found assignment filter: $($MatchingFilter.displayName) with ID: $ResolvedFilterId"
             } else {
                 $ErrorMessage = "No assignment filter found matching the name: $AssignmentFilterName. Application not assigned."
                 Write-LogMessage -headers $Headers -API $APIName -message $ErrorMessage -sev 'Warning' -tenant $TenantFilter
@@ -36,10 +36,18 @@ function Set-CIPPAssignedApplication {
             }
         }
 
+        # Only these app types have an assignment settings type in Graph; any other (MSI line-of-business,
+        # web link, Office, Edge) is rejected with "Invalid OData type" and must be sent without settings.
+        $SettingsAppTypes = [System.Collections.Generic.HashSet[string]]::new(
+            [string[]]@('androidManagedStore', 'iosDdmLob', 'iosDdmStore', 'iosDdmVpp', 'iosLob', 'iosStore', 'iosVpp', 'macOsDdmVpp', 'macOsLob', 'macOsVpp', 'microsoftStoreForBusiness', 'win32Catalog', 'win32Lob', 'winGet', 'windowsAppX', 'windowsAutoUpdateCatalog', 'windowsUniversalAppX'),
+            [System.StringComparer]::OrdinalIgnoreCase
+        )
         $assignmentSettings = $null
-        if ($AppType) {
+        $SettingsAppType = $null
+        # TryGetValue returns the list's spelling: Graph type names are case-sensitive (macOSLobApp -> macOsLob).
+        if ($AppType -and $SettingsAppTypes.TryGetValue([string]$AppType, [ref]$SettingsAppType)) {
             $assignmentSettings = @{
-                '@odata.type' = "#microsoft.graph.$($AppType)AppAssignmentSettings"
+                '@odata.type' = "#microsoft.graph.$($SettingsAppType)AppAssignmentSettings"
             }
 
             switch ($AppType) {
@@ -158,18 +166,29 @@ function Set-CIPPAssignedApplication {
             # Prefer explicit group IDs (from the picker); fall back to name resolution
             # for templates/wizards/API callers that still send ExcludeGroup names.
             if ($ExcludeGroupIds -and @($ExcludeGroupIds).Count -gt 0) {
-                Write-Host "Excluding group(s) by id from application assignment: $($ExcludeGroupIds -join ', ')"
+                Write-Information "Excluding group(s) by id from application assignment: $($ExcludeGroupIds -join ', ')"
                 $ResolvedExcludeIds = @($ExcludeGroupIds)
             } else {
-                Write-Host "Excluding group(s) from application assignment: $ExcludeGroup"
-                $ExcludeGroupNames = $ExcludeGroup.Split(',').Trim()
-                $ResolvedExcludeIds = New-GraphGetRequest -uri 'https://graph.microsoft.com/beta/groups?$top=999&$select=id,displayName' -tenantid $TenantFilter | ForEach-Object {
-                    $Group = $_
-                    foreach ($SingleName in $ExcludeGroupNames) {
-                        if ($Group.displayName -like ($SingleName -replace '\[', '`[' -replace '\]', '`]')) {
-                            $Group.id
-                        }
+                Write-Information "Excluding group(s) from application assignment: $ExcludeGroup"
+                $RequestedExcludeNames = @($ExcludeGroup.Split(',').Trim() | Where-Object { $_ })
+                $AllGroups = @(New-GraphGetRequest -uri 'https://graph.microsoft.com/beta/groups?$top=999&$select=id,displayName' -tenantid $TenantFilter)
+                $ResolvedExcludeIds = [System.Collections.Generic.List[string]]::new()
+                $ExcludeGroupNames = [System.Collections.Generic.List[string]]::new()
+                $UnresolvedExcludeNames = [System.Collections.Generic.List[string]]::new()
+                foreach ($SingleName in $RequestedExcludeNames) {
+                    $Pattern = $SingleName -replace '\[', '`[' -replace '\]', '`]'
+                    $Matched = $AllGroups.Where({ $_.displayName -like $Pattern })
+                    if ($Matched.Count -eq 0) { $UnresolvedExcludeNames.Add($SingleName) }
+                    foreach ($m in $Matched) {
+                        $ResolvedExcludeIds.Add($m.id)
+                        $ExcludeGroupNames.Add($m.displayName)
                     }
+                }
+                # An unresolved exclusion must not fall through to a broader assignment.
+                if ($UnresolvedExcludeNames.Count -gt 0) {
+                    $ErrorMessage = "No groups found matching the specified exclude group name(s): $($UnresolvedExcludeNames -join ', '). Application not assigned."
+                    Write-LogMessage -headers $Headers -API $APIName -message $ErrorMessage -sev 'Warning' -tenant $TenantFilter
+                    throw $ErrorMessage
                 }
             }
 
@@ -189,7 +208,7 @@ function Set-CIPPAssignedApplication {
 
         # Add assignment filter to each assignment if specified
         if ($ResolvedFilterId) {
-            Write-Host "Adding assignment filter $ResolvedFilterId with type $AssignmentFilterType to assignments"
+            Write-Information "Adding assignment filter $ResolvedFilterId with type $AssignmentFilterType to assignments"
             foreach ($assignment in $MobileAppAssignment) {
                 # Don't add filters to exclusion targets
                 if ($assignment.target.'@odata.type' -ne '#microsoft.graph.exclusionGroupAssignmentTarget') {

@@ -26,7 +26,7 @@ function Get-HuduMapping {
     try {
         $Configuration = (Get-CIPPAzDataTableEntity @Table).config | ConvertFrom-Json -ea stop
 
-        Connect-HuduAPI -configuration $Configuration
+        Connect-HuduAPI
         $HuduCompanies = Get-HuduCompanies
 
     } catch {
@@ -36,7 +36,7 @@ function Get-HuduMapping {
             $_.Exception.message
         }
 
-        Write-LogMessage -Message "Could not get Hudu Companies, error: $Message " -Level Error -tenant 'CIPP' -API 'HuduMapping'
+        Write-LogMessage -Message "Could not get Hudu Companies, error: $Message " -sev 'Error' -tenant 'CIPP' -API 'HuduMapping'
         $HuduCompanies = @(@{name = "Could not get Hudu Companies, error: $Message"; value = '-1' })
     }
     $HuduCompanies = $HuduCompanies | ForEach-Object {

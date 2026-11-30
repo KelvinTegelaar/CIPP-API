@@ -26,22 +26,22 @@ function Get-CIPPBaselineCreateSharedMailboxState {
         $TenantFilter
     )
 
-    $Mailboxes = @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'Mailboxes' | Where-Object { $_ })
+    $Mailboxes = @(@(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'Mailboxes' -Fields 'UPN', 'primarySmtpAddress', 'displayName', 'recipientTypeDetails', 'AccountDisabled', 'ExternalDirectoryObjectId').Where({ $_ }))
     if ($Mailboxes.Count -eq 0) { return @{ Current = $null } }
 
     $V = $Item.Variables
     # The identity may arrive as an option object ({label, value}) from some save paths.
     $Address = "$($V.primarySmtpAddress.value ?? $V.primarySmtpAddress)".Trim()
-    if ([string]::IsNullOrWhiteSpace($Address)) { return @{ Current = $null } }
+    if ([string]::IsNullOrWhiteSpace($Address)) { return @{ Current = $null; ConfigError = $true } }
     try { $null = [System.Net.Mail.MailAddress]::new($Address) } catch {
         Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "CreateSharedMailbox: '$Address' is not a valid email address and cannot be evaluated." -Sev 'Error'
         return @{ Current = $null; NoDataReason = "the configured address '$Address' is not a valid email address"; ConfigError = $true }
     }
 
-    $Existing = @($Mailboxes | Where-Object {
+    $Existing = @($Mailboxes.Where({
             "$($_.primarySmtpAddress)".Equals($Address, [System.StringComparison]::OrdinalIgnoreCase) -or
             "$($_.UPN)".Equals($Address, [System.StringComparison]::OrdinalIgnoreCase)
-        }) | Select-Object -First 1
+        })) | Select-Object -First 1
 
     $Current = [PSCustomObject]@{
         exists             = ($null -ne $Existing)

@@ -114,6 +114,37 @@ Describe 'Build-CippBaselineWhatIfReportTree' {
         $Aligned[0].excludes | Should -Be 'BreakGlass Admin'
     }
 
+    It 'names a tenant value no variable option covers from the definition valueLabels' {
+        $Sample = $script:SampleJson | ConvertFrom-Json -AsHashtable
+        $Row = @{
+            standardName = 'DefaultSharingLink'; standardLabel = 'Set Default Sharing Link Settings'; status = 'Drift'; templateId = 'tpl-core'
+            expectedValue = [ordered]@{ DefaultSharingLinkType = 1; DefaultLinkPermission = 1 }
+            currentValue = [ordered]@{ DefaultSharingLinkType = 3; DefaultLinkPermission = 2 }
+        }
+        $r = Build-CippBaselineWhatIfReportTree -Data (ConvertTo-ReportData $Sample @{ simulatedTemplates = @(); tenant = @{ rows = @($Row) } })
+        $Change = (Get-After $r 'Settings We Will Change' 'richtable').rows[0]
+        $Change.today | Should -Be "Default Sharing Link Type: Anyone - Anyone with the link`nDefault Link Permission: Edit"
+        $Change.change | Should -Be "Default Sharing Link Type: Direct - Only the people the user specifies`nDefault Link Permission: View"
+    }
+
+    It 'names each setting by its own key when one variable feeds several of them' {
+        $Sample = $script:SampleJson | ConvertFrom-Json -AsHashtable
+        $Definition = @{
+            name = 'SPAnonymousLinkExpiration'; label = 'Anyone link expiry'; impact = 'Low Impact'
+            expected = @{ FileAnonymousLinkType = '%linkPermission%'; FolderAnonymousLinkType = '%linkPermission%' }
+            variables = @{ linkPermission = @{ label = 'Anyone link permission for files and folders'; options = @(@{ label = 'View only'; value = 1 }, @{ label = 'View and edit'; value = 2 }) } }
+        }
+        $Row = @{
+            standardName = 'SPAnonymousLinkExpiration'; standardLabel = 'Anyone link expiry'; status = 'Drift'; templateId = 'tpl-core'
+            expectedValue = [ordered]@{ FileAnonymousLinkType = 1; FolderAnonymousLinkType = 1 }
+            currentValue = [ordered]@{ FileAnonymousLinkType = 2; FolderAnonymousLinkType = 1 }
+        }
+        $r = Build-CippBaselineWhatIfReportTree -Data (ConvertTo-ReportData $Sample @{ simulatedTemplates = @(); catalog = @(@($Sample.catalog) + $Definition); tenant = @{ rows = @($Row) } })
+        $Change = (Get-After $r 'Settings We Will Change' 'richtable').rows[0]
+        $Change.today | Should -Be "File Anonymous Link Type: View and edit`nFolder Anonymous Link Type: View only"
+        $Change.change | Should -Be "File Anonymous Link Type: View only`nFolder Anonymous Link Type: View only"
+    }
+
     It 'says a single deployment state once, under the table' {
         $Sample = $script:SampleJson | ConvertFrom-Json -AsHashtable
         $r = Build-CippBaselineWhatIfReportTree -Data (ConvertTo-ReportData $Sample @{ simulatedTemplates = @(); tenant = @{ rows = @($Sample.tenant.rows | Where-Object { $_.standardName -eq 'ConditionalAccessTemplate#abc123' }) } })
@@ -153,7 +184,7 @@ Describe 'Build-CippBaselineWhatIfReportTree' {
         $Rows[6].change | Should -Be 'Allow users to create app registrations: Off'
         $Rows[6].why | Should -Be 'Recommended by CIS and CIPP and SMB1001; required for CIS M365 7.0.0 (5.1.2.2); low impact change for users.'
         $Rows[7].today | Should -Be $Dash
-        $Rows[7].change | Should -Be "Default Sharing Link Type: Internal - Only people in your organization`nDefault Link Permission: 1"
+        $Rows[7].change | Should -Be "Default Sharing Link Type: Internal - Only people in your organization`nDefault Link Permission: View"
         # The tenant-token SiteUrl entry is left out; the simulated sharingCapability is already a row.
         $Rows[8].change | Should -Be 'Default Sharing Link Type: Direct'
         $Enforced = (Get-After $r 'Settings Enforced Today' 'richtable').rows
@@ -234,6 +265,52 @@ Describe 'Build-CippBaselineWhatIfReportTree' {
         Get-PageTitle $r | Should -Be @('Executive Summary', 'Policies We Will Deploy', 'Settings We Will Change', 'Rollout Plan')
         $r.Blocks.title | Should -Not -Contain 'How The Rollout Works'
         $r.Blocks.title | Should -Contain 'Agreed Exceptions We Will Not Change'
+    }
+
+    It 'adds the better-licensing section only when asked, once per standard' {
+        $Gap = @{ standardName = 'unmanagedSync'; standardLabel = 'Restrict unmanaged devices'; status = 'Skipped - No License'; expectedValue = $null; currentValue = $null }
+        $Data = @{ TenantName = 'Contoso'; catalog = @(@{ name = 'unmanagedSync'; label = 'Restrict unmanaged devices'; executiveText = 'Limits files to managed devices.' })
+            tenant = @{ rows = @($Gap, $Gap) }; sectionConfig = @{ licenseGaps = $true } }
+        $r = Build-CippBaselineWhatIfReportTree -Data $Data
+        Get-PageTitle $r | Should -Contain 'Available With Better Licensing'
+        $Rows = (Get-After $r 'Available With Better Licensing' 'richtable').rows
+        $Rows.Count | Should -Be 1
+        $Rows[0].protection | Should -Be 'Restrict unmanaged devices'
+        $Rows[0].description | Should -Be 'Limits files to managed devices.'
+        Test-Pdf $r
+        $Data.sectionConfig = @{ licenseGaps = $false }
+        Get-PageTitle (Build-CippBaselineWhatIfReportTree -Data $Data) | Should -Not -Contain 'Available With Better Licensing'
+        $Data.Remove('sectionConfig')
+        Get-PageTitle (Build-CippBaselineWhatIfReportTree -Data $Data) | Should -Not -Contain 'Available With Better Licensing'
+    }
+
+    It 'adds a planned-changes page per later wave only when asked' {
+        $Data = @{ TenantName = 'Contoso'
+            catalog           = @(
+                @{ name = 'AuditLog'; label = 'Enable the Unified Audit Log'; executiveText = 'Records admin activity.'; variables = @{ enabled = @{ label = 'Turn it on' } }; expected = @{ UnifiedAuditLogIngestionEnabled = '%enabled%' } }
+                @{ name = 'IntuneTemplate'; label = 'Intune Template'; executiveText = 'Configures devices.'; expected = @{ displayName = '%intuneTemplate%' }; variables = @{ intuneTemplate = @{ label = 'Template' } } }
+            )
+            resolvers         = @{ intuneByGuid = @{ 'g-1' = @{ displayName = 'Windows - Defender' } } }
+            tenant            = @{ rows = @(@{ standardName = 'DisableAppCreation'; standardLabel = 'x'; status = 'Compliant'; templateId = 'tpl-w' }) }
+            stageStates       = @(@{ templateId = 'tpl-w'; templateName = 'Waves'; currentStage = 1; totalStages = 3; stageName = 'One'; estimatedAdvanceAt = 1791374400; nextStage = @{ standards = @('AuditLog') } })
+            assignedTemplates = @(@{ GUID = 'tpl-w'; templateName = 'Waves'; stages = @(
+                    @{ name = 'One'; standards = @('DisableAppCreation'); standardsConfig = @() }
+                    @{ name = 'Two'; standards = @('AuditLog'); standardsConfig = @(@{ instance = 'AuditLog'; variables = @{ enabled = $true } }); conditions = @(@{ type = 'time' }) }
+                    @{ name = 'Three'; standards = @('IntuneTemplate#a'); standardsConfig = @(@{ instance = 'IntuneTemplate#a'; variables = @{ intuneTemplate = 'g-1' } }) }
+                ) })
+        }
+        Get-PageTitle (Build-CippBaselineWhatIfReportTree -Data $Data) | Should -Not -Contain "Wave 2 of 3 ('Two'): planned changes"
+        $Data.sectionConfig = @{ laterWaves = $true }
+        $r = Build-CippBaselineWhatIfReportTree -Data $Data
+        Get-PageTitle $r | Should -Contain "Wave 2 of 3 ('Two'): planned changes"
+        Get-PageTitle $r | Should -Contain "Wave 3 of 3 ('Three'): planned changes"
+        $Two = (Get-After $r "Wave 2 of 3 ('Two'): planned changes" 'richtable').rows
+        $Two[0].protection | Should -Be 'Enable the Unified Audit Log'
+        $Two[0].description | Should -Be 'Records admin activity.'
+        $Two[0].change | Should -Be 'Turn it on: On'
+        (Get-After $r "Wave 3 of 3 ('Three'): planned changes" 'richtable').rows[0].protection | Should -Be 'Windows - Defender'
+        ($r.Blocks.text -match 'Follows once wave 2 has settled in, after we approve').Count | Should -Be 1
+        Test-Pdf $r
     }
 
     It 'shows a fully aligned tenant with the clear box, its settings and a single unprefixed wave' {
@@ -338,6 +415,8 @@ Describe 'Invoke-ExecGetBaselineWhatIfReportPdf' {
         @{ case = 'a missing tenantFilter'; body = @{}; expected = 'A tenantFilter is required' }
         @{ case = 'an unknown baseline id'; body = @{ tenantFilter = 'contoso.onmicrosoft.com'; simulatedTemplateIds = @('nope') }; expected = "Unknown baseline id 'nope'." }
         @{ case = 'a section toggle that is not a boolean'; body = @{ tenantFilter = 'contoso.onmicrosoft.com'; sectionConfig = @{ alreadyAligned = 'false' } }; expected = 'sectionConfig.alreadyAligned must be true or false.' }
+        @{ case = 'a better-licensing toggle that is not a boolean'; body = @{ tenantFilter = 'contoso.onmicrosoft.com'; sectionConfig = @{ licenseGaps = 'true' } }; expected = 'sectionConfig.licenseGaps must be true or false.' }
+        @{ case = 'a later-waves toggle that is not a boolean'; body = @{ tenantFilter = 'contoso.onmicrosoft.com'; sectionConfig = @{ laterWaves = 'true' } }; expected = 'sectionConfig.laterWaves must be true or false.' }
     ) {
         $Response = Invoke-Report $body
         $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::BadRequest)

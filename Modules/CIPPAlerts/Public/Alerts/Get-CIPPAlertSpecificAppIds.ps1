@@ -19,8 +19,9 @@ function Get-CIPPAlertSpecificAppIds {
 
     # The form posts either the bare input (a list of picked/typed ids or a string) or, for a
     # multi-input layout, an object carrying it under AppIds. Accept both.
+    # A single pick saved before scheduled tasks kept one-item lists arrives as one { label; value } dictionary.
     $RawAppIds = if ($InputValue -is [System.Collections.IDictionary]) {
-        $InputValue['AppIds']
+        if ($InputValue.Contains('AppIds')) { $InputValue['AppIds'] } else { $InputValue }
     } elseif ($null -ne $InputValue -and $InputValue -isnot [string] -and $InputValue.PSObject.Properties.Name -contains 'AppIds') {
         $InputValue.AppIds
     } else {

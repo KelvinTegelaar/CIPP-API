@@ -184,42 +184,57 @@ function Test-CIPPAccessTenant {
             $ExchangeTest = 'Skipped Exchange access test: tenant does not have an Exchange license capability.'
         } else {
             try {
-                $null = New-ExoRequest -tenantid $Tenant.customerId -cmdlet 'Get-OrganizationConfig' -ErrorAction Stop
+                # Exchange fails the odd call (UnknownError, directory partition errors) that succeeds moments later.
+                for ($Attempt = 1; ; $Attempt++) {
+                    try {
+                        $null = New-ExoRequest -tenantid $Tenant.customerId -cmdlet 'Get-OrganizationConfig' -ErrorAction Stop
+                        break
+                    } catch {
+                        if ($Attempt -ge 3) { throw }
+                        Start-Sleep -Seconds 2
+                    }
+                }
+                $ExchangeStatus = $true
+                $ExchangeTest = 'Successfully connected to Exchange'
+            } catch {
+                $ErrorMessage = Get-CippException -Exception $_
+                $ExchangeTest = "Failed to connect to Exchange: $($ErrorMessage.NormalizedError)"
+                Write-LogMessage -headers $Headers -API $APINAME -tenant $tenant.defaultDomainName -message "Tenant access check for Exchange failed: $($ErrorMessage.NormalizedError) " -Sev 'Error' -LogData $ErrorMessage
+                Write-Warning "Failed to connect to Exchange: $($_.Exception.Message)"
+            }
+        }
 
+        if ($ExchangeStatus -and -not $ExchangeSkippedByLicense) {
+            try {
                 $OrgManagementRoles = New-ExoRequest -tenantid $Tenant.customerId -cmdlet 'Get-ManagementRoleAssignment' -cmdParams @{ Delegating = $false } | Where-Object { $_.RoleAssigneeName -eq 'Organization Management' } | Select-Object -Property Role, Guid
                 Write-Information "Found $($OrgManagementRoles.Count) Organization Management roles in Exchange"
                 $Results.OrgManagementRoles = $OrgManagementRoles
 
-                $RoleDefinitions = New-GraphGetRequest -tenantid $Tenant.customerId -uri 'https://graph.microsoft.com/beta/roleManagement/exchange/roleDefinitions'
-                Write-Information "Found $($RoleDefinitions.Count) Exchange role definitions"
+                $ManagementRoles = New-ExoRequest -tenantid $Tenant.customerId -cmdlet 'Get-ManagementRole' -Select 'Name,Description'
+                Write-Information "Found $($ManagementRoles.Count) Exchange management roles"
 
                 $OrgRolePath = Join-Path $env:CIPPRootPath 'Config\OrganizationManagementRoles.json'
                 $AllOrgManagementRoles = Get-Content -Path $OrgRolePath -ErrorAction Stop | ConvertFrom-Json
                 Write-Information "Loaded all Organization Management roles from $OrgRolePath"
 
-                $AvailableRoles = $RoleDefinitions | Where-Object -Property displayName -In $AllOrgManagementRoles | Select-Object -Property displayName, id, description
+                $AvailableRoles = foreach ($Role in $ManagementRoles) {
+                    if ($Role.Name -in $AllOrgManagementRoles) { [pscustomobject]@{ displayName = $Role.Name; description = $Role.Description } }
+                }
                 Write-Information "Found $($AvailableRoles.Count) available Organization Management roles in Exchange"
                 $MissingOrgMgmtRoles = $AvailableRoles | Where-Object { $OrgManagementRoles.Role -notcontains $_.displayName }
                 if (($MissingOrgMgmtRoles | Measure-Object).Count -ge 5) {
                     $Results.OrgManagementRolesMissing = $MissingOrgMgmtRoles
-                    Write-Warning "Found $($MissingRoles.Count) missing Organization Management roles in Exchange"
+                    Write-Warning "Found $($MissingOrgMgmtRoles.Count) missing Organization Management roles in Exchange"
                     $ExchangeStatus = $false
                     $ExchangeTest = 'Connected to Exchange but missing permissions in Organization Management. This may impact the ability to manage Exchange features'
                     Write-LogMessage -headers $Headers -API $APINAME -tenant $tenant.defaultDomainName -message 'Tenant access check for Exchange failed: Missing Organization Management roles' -sev 'Warning' -LogData $MissingOrgMgmtRoles
                 } else {
                     Write-Warning 'All available Organization Management roles are present in Exchange'
-                    $ExchangeStatus = $true
-                    $ExchangeTest = 'Successfully connected to Exchange'
                 }
             } catch {
                 $ErrorMessage = Get-CippException -Exception $_
-                $ReportedError = ($_.ErrorDetails | ConvertFrom-Json -ErrorAction SilentlyContinue)
-                $Message = if ($ReportedError.error.details.message) { $ReportedError.error.details.message } else { $ReportedError.error.innererror.internalException.message }
-                if ($null -eq $Message) { $Message = $($_.Exception.Message) }
-
-                $ExchangeTest = "Failed to connect to Exchange: $($ErrorMessage.NormalizedError)"
-                Write-LogMessage -headers $Headers -API $APINAME -tenant $tenant.defaultDomainName -message "Tenant access check for Exchange failed: $($ErrorMessage.NormalizedError) " -Sev 'Error' -LogData $ErrorMessage
-                Write-Warning "Failed to connect to Exchange: $($_.Exception.Message)"
+                $ExchangeTest = "Connected to Exchange, but could not verify the Organization Management roles: $($ErrorMessage.NormalizedError)"
+                Write-LogMessage -headers $Headers -API $APINAME -tenant $tenant.defaultDomainName -message "Tenant access check could not read Exchange Organization Management roles: $($ErrorMessage.NormalizedError)" -Sev 'Warning' -LogData $ErrorMessage
             }
         }
 

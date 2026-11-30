@@ -15,7 +15,13 @@ function Resolve-CIPPTransportRuleTemplate {
     if ($Template -is [System.Management.Automation.PSCustomObject]) {
         $Copy = [ordered]@{}
         foreach ($Property in $Template.PSObject.Properties) {
-            $Copy[$Property.Name] = Resolve-CIPPTransportRuleTemplate -Template $Property.Value -TenantFilter $TenantFilter
+            $Value = $Property.Value
+            # These parameters take a single value; older templates saved them as a list of strings or {value,label}.
+            if ($Property.Name -in 'SetSCL', 'SCLOver', 'ExceptIfSCLOver', 'ApplyHtmlDisclaimerLocation', 'ApplyHtmlDisclaimerFallbackAction' -and $Value -is [array]) {
+                $Value = @($Value)[0]
+                if ($null -ne $Value.value) { $Value = $Value.value }
+            }
+            $Copy[$Property.Name] = Resolve-CIPPTransportRuleTemplate -Template $Value -TenantFilter $TenantFilter
         }
         return [PSCustomObject]$Copy
     }

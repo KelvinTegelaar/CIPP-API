@@ -14,6 +14,8 @@ function New-CIPPBaseline {
         catalog can show Imported/UpdateAvailable and re-imports dedupe; when omitted,
         an existing row's markers carry forward so an editor re-save of an imported
         baseline keeps its provenance.
+        Managed (Id, Version, Kind, RequestId) marks a baseline CyberDrain maintains and
+        carries forward the same way.
     .OUTPUTS
         @{ GUID = <baseline id>; DeltaCount = <delta rows written> }
     .FUNCTIONALITY
@@ -26,7 +28,8 @@ function New-CIPPBaseline {
         $Source,
         $SHA,
         $SourcePath,
-        [bool]$LocalChanges
+        [bool]$LocalChanges,
+        $Managed
     )
 
     if (-not $Baseline.templateName) {
@@ -47,9 +50,9 @@ function New-CIPPBaseline {
             [PSCustomObject]@{
                 name            = $_.name
                 logic           = $_.logic ?? 'and'
-                conditions      = @($_.conditions | Where-Object { $_.type })
+                conditions      = @(@($_.conditions).Where({ $_.type }))
                 conditionGroups = @(foreach ($Group in @($_.conditionGroups)) {
-                        $GroupConditions = @($Group.conditions | Where-Object { $_.type })
+                        $GroupConditions = @(@($Group.conditions).Where({ $_.type }))
                         if ($GroupConditions.Count -gt 0) { [PSCustomObject]@{ logic = $Group.logic ?? 'and'; conditions = $GroupConditions } }
                     })
             }
@@ -97,6 +100,13 @@ function New-CIPPBaseline {
     # A brand-new baseline with no Source and no explicit flag gets no LocalChanges column at all.
     if ($null -ne $LocalChangesValue) {
         $RolloutEntity.LocalChanges = [bool]$LocalChangesValue
+    }
+    $ManagedId = "$($Managed.Id ?? $ExistingRollout.ManagedId)"
+    if ($ManagedId) {
+        $RolloutEntity.ManagedId = $ManagedId
+        $RolloutEntity.ManagedVersion = "$($Managed.Version ?? $ExistingRollout.ManagedVersion)"
+        $RolloutEntity.ManagedKind = "$($Managed.Kind ?? $ExistingRollout.ManagedKind)"
+        $RolloutEntity.ManagedRequestId = "$($Managed.RequestId ?? $ExistingRollout.ManagedRequestId)"
     }
     Add-CIPPAzDataTableEntity @RolloutTable -Entity $RolloutEntity
 
@@ -197,12 +207,12 @@ function New-CIPPBaseline {
                 if ($Group) { $Group.Members.defaultDomainName } else { $TenantLookup["$Value"].defaultDomainName ?? $Value }
             }
         }
-        $AllTenantsAssigned = @($Scopes | Where-Object { $_.scope -eq 'allTenants' }).Count -gt 0
+        $AllTenantsAssigned = @(@($Scopes).Where({ $_.scope -eq 'allTenants' })).Count -gt 0
         $AssignedDomains = @(& $ExpandDomains @($Scopes | Where-Object { $_.scope -ne 'allTenants' } | ForEach-Object { $_.scopeId }))
         $ExcludedDomains = @(& $ExpandDomains $ExcludedValues)
-        $Unassigned = @($ResolvedRows | Where-Object {
+        $Unassigned = @($ResolvedRows.Where({
                 $Orphans -notcontains $_ -and ($ExcludedDomains -contains $_.PartitionKey -or -not ($AllTenantsAssigned -or $AssignedDomains -contains $_.PartitionKey))
-            })
+            }))
         if ($Unassigned.Count -gt 0) {
             $StillResolved = @(Get-CIPPBaselineWorkItems -TenantFilter @($Unassigned.PartitionKey | Select-Object -Unique) | ForEach-Object { '{0}|{1}' -f $_.TenantFilter, $_.Standard })
             foreach ($Row in $Unassigned) {
