@@ -38,6 +38,7 @@ function Update-CIPPDynamicTenantGroups {
         $GroupsProcessed = 0
         $GdapAgeByCustomer = $null
         $GdapFetchAttempted = $false
+        $MailProviderByCustomer = $null
 
         # Pre-load tenant group memberships for tenantGroupMember rules
         # This creates a cache to avoid repeated table queries during rule evaluation
@@ -65,6 +66,7 @@ function Update-CIPPDynamicTenantGroups {
                 $RequiresCustomVariables = $Rules.property -contains 'customVariable'
                 $RequiresServicePlans = $Rules.property -contains 'availableServicePlan'
                 $RequiresGdapAge = $Rules.property -contains 'gdapRelationshipAge'
+                $RequiresMailProvider = $Rules.property -contains 'mailProvider'
                 Write-Information "Processing $($Rules.Count) rules for group '$($Group.Name)'"
 
                 if ($RequiresLicense -and $null -eq $SkuHashtable) {
@@ -103,6 +105,23 @@ function Update-CIPPDynamicTenantGroups {
                     if ($null -eq $GdapAgeByCustomer) {
                         throw 'Could not retrieve GDAP relationships, skipping this group so existing membership is preserved.'
                     }
+                }
+
+                if ($RequiresMailProvider -and $null -eq $MailProviderByCustomer) {
+                    # Default domain's Domain Analyser result per tenant; tenants without one are left unevaluated below
+                    $DomainTable = Get-CippTable -tablename 'Domains'
+                    $DomainRows = Get-CIPPAzDataTableEntity @DomainTable -Filter "PartitionKey eq 'TenantDomains'" -Property 'RowKey', 'TenantGUID', 'TenantDetails', 'DomainAnalyser'
+                    $ProviderMap = @{}
+                    foreach ($DomainRow in $DomainRows) {
+                        if (-not $DomainRow.TenantGUID -or -not $DomainRow.TenantDetails -or -not $DomainRow.DomainAnalyser) { continue }
+                        try {
+                            $DomainDetails = $DomainRow.TenantDetails | ConvertFrom-Json
+                            if ($DomainDetails.IsDefault -ne $true) { continue }
+                            $Provider = [string](($DomainRow.DomainAnalyser | ConvertFrom-Json).MailProvider)
+                        } catch { continue }
+                        if ($Provider) { $ProviderMap[[string]$DomainRow.TenantGUID] = $Provider }
+                    }
+                    $MailProviderByCustomer = $ProviderMap
                 }
 
                 # Tenants whose data could not be read are left out of the evaluation and keep their
@@ -159,6 +178,15 @@ function Update-CIPPDynamicTenantGroups {
                         }
                     }
 
+                    $MailProvider = $null
+                    if ($RequiresMailProvider) {
+                        if ($MailProviderByCustomer.ContainsKey([string]$Tenant.customerId)) {
+                            $MailProvider = $MailProviderByCustomer[[string]$Tenant.customerId]
+                        } else {
+                            $FetchFailed = $true
+                        }
+                    }
+
                     if ($FetchFailed) {
                         $UnevaluatedIds.Add([string]$Tenant.customerId)
                         continue
@@ -172,6 +200,7 @@ function Update-CIPPDynamicTenantGroups {
                         servicePlans             = $ServicePlans
                         delegatedPrivilegeStatus = $Tenant.delegatedPrivilegeStatus
                         customVariables          = $TenantVariables
+                        mailProvider             = $MailProvider
                         gdapRelationshipAgeDays  = if ($GdapAgeByCustomer -and $GdapAgeByCustomer.ContainsKey([string]$Tenant.customerId)) { $GdapAgeByCustomer[[string]$Tenant.customerId] } else { $null }
                     }
                 }

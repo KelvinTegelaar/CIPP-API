@@ -28,7 +28,7 @@ function Test-CIPPDynamicGroupFilter {
     )
 
     $AllowedOperators = @('eq', 'ne', 'like', 'notlike', 'in', 'notin', 'contains', 'notcontains', 'gt', 'ge', 'lt', 'le')
-    $AllowedProperties = @('delegatedAccessStatus', 'availableLicense', 'availableServicePlan', 'tenantGroupMember', 'customVariable', 'gdapRelationshipAge')
+    $AllowedProperties = @('delegatedAccessStatus', 'availableLicense', 'availableServicePlan', 'tenantGroupMember', 'customVariable', 'gdapRelationshipAge', 'mailProvider')
 
     # Regex for sanitizing string values - block characters that enable code injection
     $SafeValueRegex = [regex]'^[^;|`\$\{\}\(\)]*$'
@@ -231,6 +231,15 @@ function Test-CIPPDynamicGroupFilter {
             # age rule - without the null guard, '$null -lt 14' would be true and direct
             # tenants would permanently land in every 'younger than' group.
             return "(`$null -ne `$_.gdapRelationshipAgeDays -and `$_.gdapRelationshipAgeDays -$OperatorLower $Days)"
+        }
+        'mailProvider' {
+            if ($OperatorLower -notin @('eq', 'ne')) {
+                Write-Warning "Unsupported operator '$OperatorLower' for mailProvider"
+                return $null
+            }
+            $safeValue = Protect-StringValue -InputValue ([string]$Value.value)
+            if ([string]::IsNullOrEmpty($safeValue)) { return $null }
+            return "`$_.mailProvider -$OperatorLower '$safeValue'"
         }
         default {
             Write-Warning "Unknown property type: $Property"

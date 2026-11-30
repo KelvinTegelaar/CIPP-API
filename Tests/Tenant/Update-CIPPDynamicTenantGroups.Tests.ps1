@@ -6,7 +6,7 @@ BeforeAll {
 
     function Get-CippTable { param($tablename) @{ TableName = $tablename } }
     function Get-CIPPAzDataTableEntity {
-        param($TableName, $Filter)
+        param($TableName, $Filter, $Property)
         $script:Reads.Add($TableName)
         $script:Rows[$TableName]
     }
@@ -48,6 +48,7 @@ Describe 'Update-CIPPDynamicTenantGroups' {
                 [pscustomobject]@{ RowKey = 'gB'; Name = 'B'; DynamicRules = (& $LicenseRule 'bbbbbbbb-0000-0000-0000-000000000000') }
             )
             TenantGroupMembers = @()
+            Domains            = @()
             cachetenantskus    = @(
                 [pscustomobject]@{ RowKey = 'c1'; JSON = '[{"skuId":"aaaaaaaa-0000-0000-0000-000000000000","servicePlans":[]}]' }
                 [pscustomobject]@{ RowKey = 'c3'; JSON = '' }
@@ -137,5 +138,71 @@ Describe 'Update-CIPPDynamicTenantGroups' {
         $null = Update-CIPPDynamicTenantGroups
 
         $script:Added | Should -Be @('gN-c3')
+    }
+
+    Context 'mailProvider rule' {
+        BeforeEach {
+            $DomainRow = {
+                param($Domain, $Guid, $Default, $Provider)
+                [pscustomobject]@{
+                    RowKey         = $Domain
+                    TenantGUID     = $Guid
+                    TenantDetails  = (@{ Domain = $Domain; IsDefault = $Default } | ConvertTo-Json -Compress)
+                    DomainAnalyser = if ($Provider) { (@{ MailProvider = $Provider } | ConvertTo-Json -Compress) } else { '' }
+                }
+            }
+            $script:Rows.Domains = @(
+                (& $DomainRow 'one.com' 'c1' $true 'Barracuda Email Gateway Defense')
+                (& $DomainRow 'one.onmicrosoft.com' 'c1' $false 'Microsoft 365')
+                (& $DomainRow 'two.onmicrosoft.com' 'c2' $false 'Barracuda Email Gateway Defense')
+                (& $DomainRow 'two.com' 'c2' $true 'Microsoft 365')
+                (& $DomainRow 'three.com' 'c3' $true $null)
+            )
+            $script:MailRule = {
+                param($Operator, $Id)
+                $Rules = ConvertTo-Json -Compress -InputObject @(@{ property = 'mailProvider'; operator = $Operator; value = @{ value = 'Barracuda Email Gateway Defense' } })
+                [pscustomobject]@{ RowKey = $Id; Name = $Id; DynamicRules = $Rules }
+            }
+        }
+
+        It 'eq uses only the default domain and reads the Domains table once across groups' {
+            $script:Rows.TenantGroups = @((& $script:MailRule 'eq' 'gE'), (& $script:MailRule 'eq' 'gF'))
+
+            $Result = Update-CIPPDynamicTenantGroups
+
+            $Result.GroupsProcessed | Should -Be 2
+            @($script:Reads | Where-Object { $_ -eq 'Domains' }).Count | Should -Be 1
+            $script:Added | Sort-Object | Should -Be @('gE-c1', 'gF-c1')
+        }
+
+        It 'ne includes a tenant with another provider and leaves one without analyser data unevaluated' {
+            $script:Rows.TenantGroupMembers = @(
+                [pscustomobject]@{ RowKey = 'gN-c3'; GroupId = 'gN'; customerId = 'c3' }
+                [pscustomobject]@{ RowKey = 'gN-c1'; GroupId = 'gN'; customerId = 'c1' }
+            )
+            $script:Rows.TenantGroups = @(& $script:MailRule 'ne' 'gN')
+
+            $null = Update-CIPPDynamicTenantGroups
+
+            $script:Added | Should -Be @('gN-c2')
+            $script:Removed | Should -Be @('gN-c1')
+        }
+
+        It 'does not read the Domains table when no rule needs it' {
+            $null = Update-CIPPDynamicTenantGroups
+
+            $script:Reads | Should -Not -Contain 'Domains'
+        }
+
+        It 'rejects an injected value and leaves membership alone' {
+            $script:Rows.TenantGroupMembers = @([pscustomobject]@{ RowKey = 'gX-c2'; GroupId = 'gX'; customerId = 'c2' })
+            $script:Rows.TenantGroups = @([pscustomobject]@{ RowKey = 'gX'; Name = 'X'; DynamicRules = '[{"property":"mailProvider","operator":"eq","value":{"value":"x$(1)"}}]' })
+
+            $Result = Update-CIPPDynamicTenantGroups
+
+            $Result.GroupsProcessed | Should -Be 0
+            $script:Added | Should -BeNullOrEmpty
+            $script:Removed | Should -BeNullOrEmpty
+        }
     }
 }
