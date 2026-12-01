@@ -35,14 +35,16 @@ function Get-CIPPBaselineWorkItems {
     param(
         $TenantFilter,
         $StandardName,
-        $TemplateId
+        $TemplateId,
+        # Every baseline, when the caller has already read them.
+        $Baselines
     )
 
     $Groups = @()
     try { $Groups = @(Get-TenantGroups) } catch { Write-Information "Get-CIPPBaselineWorkItems: tenant group lookup failed: $($_.Exception.Message)" }
 
     # Every baseline resolves even when one is run by hand, so its run cannot overwrite what a more specific baseline, an override or a conflict decides.
-    $Baselines = @(Get-CIPPBaseline)
+    $Baselines = if ($null -ne $Baselines) { @($Baselines) } else { @(Get-CIPPBaseline) }
     $Definitions = @(Get-CIPPBaselineDefinition)
     $DefinitionsByName = @{}
     foreach ($Definition in $Definitions) { if ($Definition.name) { $DefinitionsByName[$Definition.name] = $Definition } }

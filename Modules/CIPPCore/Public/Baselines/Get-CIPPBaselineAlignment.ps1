@@ -274,7 +274,20 @@ function Get-CIPPBaselineAlignment {
 
     if ($TenantFilter) {
         $SafeTenant = ConvertTo-CIPPODataFilterValue -Value $TenantFilter
-        $Entities = Get-CIPPAzDataTableEntity @ResolvedTable -Filter "PartitionKey eq '$SafeTenant'"
+        $Entities = @(Get-CIPPAzDataTableEntity @ResolvedTable -Filter "PartitionKey eq '$SafeTenant'")
+        $AllBaselines = @(Get-CIPPBaseline)
+        # A row holds the stage and grade of the run that wrote it: rows for an instance that no longer resolves, or
+        # graded in another stage of the same baseline, give way to a 'No Data' row for the current stage until the next run.
+        try {
+            $EffectiveItems = @{}
+            foreach ($Item in @(Get-CIPPBaselineWorkItems -TenantFilter $TenantFilter -Baselines $AllBaselines)) { $EffectiveItems["$($Item.Standard)"] = $Item }
+            $Entities = $Entities.Where({
+                    $Item = $EffectiveItems["$($_.StandardName)"]
+                    -not $_.StandardName -or ($Item -and -not ($_.Stage -and "$($_.TemplateId)" -eq "$($Item.TemplateId)" -and [int]$_.Stage -ne [int]$Item.Stage))
+                })
+        } catch {
+            Write-Information "Get-CIPPBaselineAlignment: effective standard lookup failed: $($_.Exception.Message)"
+        }
         $Rows = @($Entities | ForEach-Object { Convert-CIPPBaselineResolvedEntity -Entity $_ -Definitions $Definitions -ResolveTemplateName $ResolveTemplateName })
 
         # Stage states for every baseline assigned to this tenant.
@@ -304,7 +317,7 @@ function Get-CIPPBaselineAlignment {
         $SynthesizedRows = [System.Collections.Generic.List[object]]::new()
         $KnownStandards = [System.Collections.Generic.List[string]]::new()
         foreach ($Known in $Rows.standardName) { $KnownStandards.Add($Known) }
-        $StageStates = foreach ($Baseline in (Get-CIPPBaseline)) {
+        $StageStates = foreach ($Baseline in $AllBaselines) {
             if ($Baseline.excludedTenants -contains $TenantFilter) { continue }
             $Assigned = $Baseline.assignedTenants | Where-Object {
                 $_ -eq 'AllTenants' -or $_ -eq $TenantFilter -or $TenantGroupNames -contains $_
