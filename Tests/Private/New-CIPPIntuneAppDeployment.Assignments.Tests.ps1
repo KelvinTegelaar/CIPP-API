@@ -119,7 +119,7 @@ Describe 'New-CIPPIntuneAppDeployment Office warnings' {
         $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant -WarningAction SilentlyContinue
 
         Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter {
-            $Sev -eq 'Warn' -and $tenant -eq $script:Tenant -and $message -like "*'en-GB' is not supported*'en-US'*"
+            $Sev -eq 'Warning' -and $tenant -eq $script:Tenant -and $message -like "*'en-GB' is not supported*'en-US'*"
         }
     }
 }
