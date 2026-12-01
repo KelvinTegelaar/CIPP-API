@@ -31,6 +31,12 @@ function Invoke-AddAlert {
             }
             # Reject now what the condition builder would refuse when the rule fires
             $HasValue = if ($condition.Input.value -is [array]) { @($condition.Input.value).Count -gt 0 } else { -not [string]::IsNullOrEmpty([string]$condition.Input.value) }
+            if (-not $HasValue -and $condition.Operator.value) {
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::BadRequest
+                        Body       = @{ error = "The condition on $($condition.Property.label) has no value. Pick at least one value or remove the condition." }
+                    })
+            }
             if ($HasValue) {
                 $Sanitized = try { Test-CIPPConditionFilter -Condition $condition -WarningAction SilentlyContinue } catch { $null }
                 if ($null -eq $Sanitized) {

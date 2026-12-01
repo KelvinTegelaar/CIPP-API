@@ -84,15 +84,34 @@ Describe 'Invoke-AddAlert' {
         Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.Conditions -like "*$Value*" -and $Entity.PartitionKey -eq 'Webhookv2' }
     }
 
-    It 'stores an array value and a condition that has no value yet' {
+    It 'stores an array value and a list picked in the form' {
+        $Countries = New-Condition -Property 'CIPPGeoLocation' -Operator 'notIn'
+        $Countries.Input = @([pscustomobject]@{ label = 'US'; value = 'US' }, [pscustomobject]@{ label = 'CA'; value = 'CA' })
         $Conditions = @(
             (New-Condition -Property 'Operation' -Operator 'in' -Value @('Set-Mailbox', 'Add-MailboxPermission'))
-            (New-Condition -Property 'CIPPGeoLocation' -Operator 'notin' -Value '')
+            $Countries
         )
 
         $Response = Invoke-AddAlert -Request (New-AddAlertRequest -Conditions $Conditions)
 
         $Response.StatusCode | Should -Be 200
         Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly
+    }
+
+    It 'refuses a condition with no value: <Name>' -ForEach @(
+        @{ Name = 'null'; Operator = 'notIn'; Value = $null }
+        @{ Name = 'empty list'; Operator = 'notIn'; Value = @() }
+        @{ Name = 'empty object'; Operator = 'notIn'; Value = [pscustomobject]@{} }
+        @{ Name = 'empty value list'; Operator = 'in'; Value = [pscustomobject]@{ value = @() } }
+        @{ Name = 'empty text'; Operator = 'eq'; Value = [pscustomobject]@{ value = '' } }
+    ) {
+        $Condition = New-Condition -Property 'CIPPGeoLocation' -Operator $Operator
+        $Condition.Input = $Value
+
+        $Response = Invoke-AddAlert -Request (New-AddAlertRequest -Conditions $Condition)
+
+        $Response.StatusCode | Should -Be 400
+        $Response.Body.error | Should -BeLike 'The condition on CIPPGeoLocation has no value*'
+        Should -Not -Invoke Add-CIPPAzDataTableEntity
     }
 }
