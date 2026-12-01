@@ -14,12 +14,11 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
             Defender Standards
         TAG
             "CIS M365 5.0 (2.1.4)"
-            "mdo_safedocuments"
-            "mdo_commonattachmentsfilter"
             "mdo_safeattachmentpolicy"
             "NIST CSF 2.0 (DE.CM-09)"
             "ORCA227"
             "ORCA124"
+            "mdo_safeattachments"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.SafeAttachmentPolicy.name","label":"Policy Name","required":true,"defaultValue":"CIPP Default Safe Attachment Policy"}
             {"type":"select","multiple":false,"label":"Safe Attachment Action","name":"standards.SafeAttachmentPolicy.SafeAttachmentAction","options":[{"label":"Allow","value":"Allow"},{"label":"Block","value":"Block"},{"label":"DynamicDelivery","value":"DynamicDelivery"}]}

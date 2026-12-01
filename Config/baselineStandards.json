@@ -14512,7 +14512,8 @@
       "CMMC (IA.L2-3.5.7)",
       "FedRAMP B-D (KSI-IAM-SUS)",
       "NIST SP 800-171 (3.1.8)",
-      "NIST SP 800-171 (3.5.7)"
+      "NIST SP 800-171 (3.5.7)",
+      "aad_password_protection"
     ],
     "helpText": "Sets the smart lockout threshold and duration, optionally on-premises password protection mode, and optionally enforces that the Microsoft global banned password check stays on.",
     "docsDescription": "Grades the four lockout values on the password-rule directory setting and, when 'Enforce the global banned password check' is on, that EnableBannedPasswordCheck is True (EIDSCA PR03). Remediation creates the setting with defaults when absent or patches only the values this standard manages, leaving the custom banned-password list to its own standard.",
@@ -14615,6 +14616,7 @@
       "mdo_bulkspamaction",
       "mdo_phisspamacation",
       "mdo_highconfidencephishaction",
+      "mdo_bulkthreshold",
       "mdo_quarantineretentionperiod",
       "mdo_zapspam",
       "mdo_zapphish",

@@ -16,6 +16,7 @@ function Invoke-CIPPStandardsharingDomainRestriction {
             "CIS M365 5.0 (7.2.6)"
             "CISA (MS.AAD.14.3v1)"
             "CISA (MS.SPO.1.3v1)"
+            "spo_external_sharing_managed"
         EXECUTIVETEXT
             Controls which external domains employees can share files with, enabling secure collaboration with trusted partners while blocking sharing with unauthorized organizations. This targeted approach maintains necessary business relationships while preventing data exposure to unknown entities.
         ADDEDCOMPONENT

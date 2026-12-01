@@ -10,6 +10,7 @@
     "mdo_bulkspamaction",
     "mdo_phisspamacation",
     "mdo_highconfidencephishaction",
+    "mdo_bulkthreshold",
     "mdo_quarantineretentionperiod",
     "mdo_zapspam",
     "mdo_zapphish",

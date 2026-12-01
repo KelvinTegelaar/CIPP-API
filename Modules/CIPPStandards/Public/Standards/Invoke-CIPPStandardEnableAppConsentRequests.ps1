@@ -22,6 +22,7 @@ function Invoke-CIPPStandardEnableAppConsentRequests {
             "EIDSCA.CR04"
             "Essential 8 (1507)"
             "NIST CSF 2.0 (PR.AA-05)"
+            "aad_admin_consent_workflow"
         APPLIESTOTEST
             "CIS_5_1_5_2"
             "EIDSCACP04"

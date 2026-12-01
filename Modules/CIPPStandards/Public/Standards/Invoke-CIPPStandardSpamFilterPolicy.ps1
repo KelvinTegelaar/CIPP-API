@@ -13,6 +13,15 @@ function Invoke-CIPPStandardSpamFilterPolicy {
         CAT
             Defender Standards
         TAG
+            "mdo_spamaction"
+            "mdo_highconfidencespamaction"
+            "mdo_bulkspamaction"
+            "mdo_phisspamacation"
+            "mdo_highconfidencephishaction"
+            "mdo_bulkthreshold"
+            "mdo_quarantineretentionperiod"
+            "mdo_zapspam"
+            "mdo_zapphish"
             "ORCA100"
             "ORCA101"
             "ORCA102"

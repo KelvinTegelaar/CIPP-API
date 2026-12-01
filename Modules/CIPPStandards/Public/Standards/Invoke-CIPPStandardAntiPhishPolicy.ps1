@@ -13,13 +13,11 @@ function Invoke-CIPPStandardAntiPhishPolicy {
         CAT
             Defender Standards
         TAG
-            "mdo_safeattachments"
-            "mdo_highconfidencespamaction"
-            "mdo_highconfidencephishaction"
-            "mdo_phisspamacation"
-            "mdo_spam_notifications_only_for_admins"
             "mdo_antiphishingpolicies"
             "mdo_phishthresholdlevel"
+            "mdo_similaruserssafetytips"
+            "mdo_similardomainssafetytips"
+            "mdo_unusualcharacterssafetytips"
             "CIS M365 5.0 (2.1.7)"
             "NIST CSF 2.0 (DE.CM-09)"
             "ORCA115"
@@ -36,6 +34,13 @@ function Invoke-CIPPStandardAntiPhishPolicy {
             "ORCA123"
             "ORCA224"
             "ORCA241"
+            "mdo_enablemailboxintelligence"
+            "mdo_mailboxintelligenceprotection"
+            "mdo_mailboxintelligenceprotectionaction"
+            "mdo_targetedusersprotection"
+            "mdo_enabledomainstoprotect"
+            "mdo_targeteduserprotectionaction"
+            "mdo_targeteddomainprotectionaction"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.AntiPhishPolicy.name","label":"Policy Name","required":true,"defaultValue":"CIPP Default Anti-Phishing Policy"}
             {"type":"number","label":"Phishing email threshold. (Default 1)","name":"standards.AntiPhishPolicy.PhishThresholdLevel","defaultValue":1,"validators":{"min":{"value":1,"message":"Minimum value is 1"},"max":{"value":4,"message":"Maximum value is 4"}}}

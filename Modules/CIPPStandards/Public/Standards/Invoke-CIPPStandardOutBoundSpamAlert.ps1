@@ -14,6 +14,7 @@ function Invoke-CIPPStandardOutBoundSpamAlert {
             Exchange Standards
         TAG
             "CIS M365 5.0 (2.1.6)"
+            "mdo_spam_notifications_only_for_admins"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.OutBoundSpamAlert.OutboundSpamContact","label":"Outbound spam contact"}
             {"type":"switch","name":"standards.OutBoundSpamAlert.BccSuspiciousOutboundMail","label":"BCC suspicious outbound mail to a mailbox"}
