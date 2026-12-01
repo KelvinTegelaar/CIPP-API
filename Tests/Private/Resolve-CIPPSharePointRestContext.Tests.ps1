@@ -4,7 +4,7 @@ BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     $FunctionPath = Join-Path $RepoRoot 'Modules/CIPPCore/Public/Resolve-CIPPSharePointRestContext.ps1'
 
-    function Get-SharePointAdminLink { param($Public, $tenantFilter) }
+    function Get-SharePointAdminLink { param($Public, $tenantFilter, $SiteUrl) }
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Assert-CIPPSharePointHost.ps1')
     . $FunctionPath
@@ -51,17 +51,14 @@ Describe 'Resolve-CIPPSharePointRestContext' {
         { Resolve-CIPPSharePointRestContext -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl $_ } | Should -Throw '*is not a SharePoint URL*'
     }
 
-    It 'reuses SharePointInfo when supplied' {
-        Resolve-CIPPSharePointRestContext -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl 'https://contoso.sharepoint.com/sites/HR' -SharePointInfo $script:SharePointInfo | Out-Null
+    It 'looks the link up for the site, so a geo site gets its own scope' {
+        Mock -CommandName Get-SharePointAdminLink -MockWith { [PSCustomObject]@{ SharePointUrl = 'https://contosoeur.sharepoint.com' } }
 
-        Should -Invoke Get-SharePointAdminLink -Times 0 -Exactly
-    }
+        $Result = Resolve-CIPPSharePointRestContext -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl 'https://contosoeur.sharepoint.com/sites/HR/'
 
-    It 'looks up SharePointInfo when it was not supplied' {
-        Resolve-CIPPSharePointRestContext -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl 'https://contoso.sharepoint.com/sites/HR' | Out-Null
-
+        $Result.Scope | Should -Be 'https://contosoeur.sharepoint.com/.default'
         Should -Invoke Get-SharePointAdminLink -Times 1 -Exactly -ParameterFilter {
-            $Public -eq $false -and $tenantFilter -eq 'contoso.onmicrosoft.com'
+            $Public -eq $false -and $tenantFilter -eq 'contoso.onmicrosoft.com' -and $SiteUrl -eq 'https://contosoeur.sharepoint.com/sites/HR'
         }
     }
 }

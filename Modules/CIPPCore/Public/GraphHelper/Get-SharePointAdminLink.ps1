@@ -4,7 +4,24 @@ function Get-SharePointAdminLink {
     Internal
     #>
     [CmdletBinding()]
-    param ($Public, $TenantFilter)
+    param ($Public, $TenantFilter, $SiteUrl)
+
+    # Multi-Geo: a site on a satellite geo host is managed from that geo's own admin centre.
+    if ($SiteUrl) {
+        $Primary = Get-SharePointAdminLink -Public $Public -TenantFilter $TenantFilter
+        $ParsedSite = $null
+        if ([uri]::TryCreate([string]$SiteUrl, [System.UriKind]::Absolute, [ref]$ParsedSite) -and
+            $ParsedSite.Host -match "^(?<Name>[^.]+?)(?:-my|-admin)?\.$([regex]::Escape($Primary.SharePointDomain))`$" -and
+            $Matches.Name -ne $Primary.TenantName) {
+            return [PSCustomObject]@{
+                AdminUrl         = "https://$($Matches.Name)-admin.$($Primary.SharePointDomain)"
+                TenantName       = $Matches.Name
+                SharePointUrl    = "https://$($Matches.Name).$($Primary.SharePointDomain)"
+                SharePointDomain = $Primary.SharePointDomain
+            }
+        }
+        return $Primary
+    }
 
     if ($Public) {
         # Do it through domain discovery, unreliable
@@ -75,10 +92,19 @@ function Get-SharePointAdminLink {
         if ($KnownLink -and $KnownLink.Expires -gt [datetime]::UtcNow) { return $KnownLink.Link }
         $KnownFailure = $script:CIPPSharePointRootSiteFailures["$TenantFilter"]
         if ($KnownFailure -and $KnownFailure.Expires -gt [datetime]::UtcNow) { throw $KnownFailure.Error }
+        $Now = [datetime]::UtcNow
+        if ($script:CIPPSharePointAdminLinkSweep -lt $Now) {
+            foreach ($Cache in $script:CIPPSharePointAdminLinks, $script:CIPPSharePointRootSiteFailures) {
+                foreach ($Key in @($Cache.PSBase.Keys)) {
+                    if ($Cache[$Key].Expires -le $Now) { $Cache.Remove($Key) }
+                }
+            }
+            $script:CIPPSharePointAdminLinkSweep = $Now.AddMinutes(1)
+        }
         try {
             $RootSite = New-GraphGetRequest -uri 'https://graph.microsoft.com/beta/sites/root' -asApp $true -tenantid $TenantFilter
         } catch {
-            $script:CIPPSharePointRootSiteFailures["$TenantFilter"] = @{ Error = $_; Expires = [datetime]::UtcNow.AddMinutes(2) }
+            $script:CIPPSharePointRootSiteFailures["$TenantFilter"] = @{ Error = $_.Exception.Message; Expires = [datetime]::UtcNow.AddMinutes(2) }
             throw
         }
         $SharePointHost = $RootSite.siteCollection.hostname

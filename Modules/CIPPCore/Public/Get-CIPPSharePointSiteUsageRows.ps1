@@ -4,8 +4,8 @@ function Get-CIPPSharePointSiteUsageRows {
         Builds SharePoint site listing and usage rows from SPO admin RLD plus Graph enrichment.
 
     .DESCRIPTION
-        Active sites and usage metrics come from SPO admin RenderAdminListData. Graph getAllSites
-        supplies webId and composite ids; an optional Get-CIPPSPOSite pass adds file-level archive
+        Active sites and usage metrics come from SPO admin RenderAdminListData, read once per geo
+        on Multi-Geo tenants. Graph getAllSites supplies webId, composite ids and the geo hosts; an optional Get-CIPPSPOSite pass adds file-level archive
         fields; a Graph lists bulk pass fills AutoMapUrl. Used by the site usage cache collector
         and the live Invoke-ListSites SharePoint path.
 
@@ -33,15 +33,12 @@ function Get-CIPPSharePointSiteUsageRows {
     $ReportRefreshDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 
     $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
-    $AdminRows = @(Get-CIPPSPOAdminListData -TenantFilter $TenantFilter -AdminUrl $SharePointInfo.AdminUrl -Type SharePoint -RowLimit 5000 -ViewFields @(
-            'Title', 'SiteUrl', 'SiteId', 'StorageUsed', 'StorageQuota', 'NumOfFiles', 'TemplateName', 'TimeCreated', 'SiteOwnerName', 'SiteOwnerEmail', 'LastActivityOn'
-        ))
 
     $GraphBulk = New-GraphBulkRequest -tenantid $TenantFilter -Requests @(
         @{
             id     = 'listAllSites'
             method = 'GET'
-            url    = "sites/getAllSites?`$filter=isPersonalSite eq false&`$select=id,createdDateTime,displayName,isPersonalSite,webUrl,sharepointIds&`$top=999"
+            url    = "sites/getAllSites?`$filter=isPersonalSite eq false&`$select=id,createdDateTime,displayName,isPersonalSite,webUrl,sharepointIds,siteCollection&`$top=999"
         }
     ) -asapp $true
     $SitesResponse = @($GraphBulk | Where-Object { $_.id -eq 'listAllSites' }) | Select-Object -First 1
@@ -54,6 +51,11 @@ function Get-CIPPSharePointSiteUsageRows {
 
     $GraphBySiteId = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $GraphByWebUrl = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    # Each geo of a Multi-Geo tenant has its own host and admin centre; getAllSites spans them all.
+    $AdminUrlByHost = @{}
+    $DataLocationByHost = @{}
+    $AdminUrls = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    [void]$AdminUrls.Add($SharePointInfo.AdminUrl)
     foreach ($GraphSite in @($SitesResponse.body.value)) {
         if ($null -eq $GraphSite) { continue }
         $Guid = [string]$GraphSite.sharepointIds.siteId
@@ -62,8 +64,20 @@ function Get-CIPPSharePointSiteUsageRows {
         }
         if (-not [string]::IsNullOrWhiteSpace($GraphSite.webUrl)) {
             $GraphByWebUrl[$GraphSite.webUrl.TrimEnd('/').ToLowerInvariant()] = $GraphSite
+            $SiteHost = ([uri]$GraphSite.webUrl).Host
+            if (-not $AdminUrlByHost.ContainsKey($SiteHost)) {
+                $AdminUrlByHost[$SiteHost] = (Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $GraphSite.webUrl).AdminUrl
+                [void]$AdminUrls.Add($AdminUrlByHost[$SiteHost])
+            }
+            if ($GraphSite.siteCollection.dataLocationCode) { $DataLocationByHost[$SiteHost] = $GraphSite.siteCollection.dataLocationCode }
         }
     }
+
+    $AdminRows = @(foreach ($GeoAdminUrl in $AdminUrls) {
+            Get-CIPPSPOAdminListData -TenantFilter $TenantFilter -AdminUrl $GeoAdminUrl -Type SharePoint -RowLimit 5000 -ViewFields @(
+                'Title', 'SiteUrl', 'SiteId', 'StorageUsed', 'StorageQuota', 'NumOfFiles', 'TemplateName', 'TimeCreated', 'SiteOwnerName', 'SiteOwnerEmail', 'LastActivityOn'
+            )
+        })
 
     $RequestId = 0
     $MissingSiteRequests = foreach ($Row in $AdminRows) {
@@ -140,6 +154,7 @@ function Get-CIPPSharePointSiteUsageRows {
             displayName     = $(if ($RowTitle) { $RowTitle } elseif ($GraphSite) { $GraphSite.displayName } else { $SiteGuid })
             webUrl          = $(if ($RowUrl) { $RowUrl } elseif ($GraphSite) { $GraphSite.webUrl } else { $null })
             isPersonalSite  = $false
+            dataLocation    = $(if ($RowUrl -and $DataLocationByHost.Count -gt 0) { $DataLocationByHost[([uri]$RowUrl).Host] } else { $null })
             AutoMapUrl      = ''
         }
 

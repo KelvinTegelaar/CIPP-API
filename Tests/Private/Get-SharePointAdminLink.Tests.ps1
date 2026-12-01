@@ -37,6 +37,32 @@ Describe 'Get-SharePointAdminLink' {
         BeforeEach {
             $script:CIPPSharePointAdminLinks = @{}
             $script:CIPPSharePointRootSiteFailures = @{}
+            $script:CIPPSharePointAdminLinkSweep = $null
+        }
+
+        It 'removes expired links and failures when it looks a tenant up' {
+            Mock -CommandName New-GraphGetRequest -MockWith {
+                [PSCustomObject]@{ siteCollection = [PSCustomObject]@{ hostname = 'contoso.sharepoint.com' } }
+            }
+            $Past = [datetime]::UtcNow.AddMinutes(-1)
+            foreach ($i in 1..300) {
+                $script:CIPPSharePointAdminLinks["tenant$i"] = @{ Link = [PSCustomObject]@{}; Expires = $Past }
+                $script:CIPPSharePointRootSiteFailures["failed$i"] = @{ Error = 'Access denied'; Expires = $Past }
+            }
+
+            $null = Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com'
+
+            @($script:CIPPSharePointAdminLinks.Keys) | Should -Be @('contoso.onmicrosoft.com')
+            $script:CIPPSharePointRootSiteFailures.Count | Should -Be 0
+        }
+
+        It 'caches only the message of a failed root site lookup' {
+            Mock -CommandName New-GraphGetRequest -MockWith { throw 'Access denied' }
+
+            { Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com' } | Should -Throw '*Access denied*'
+            { Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com' } | Should -Throw '*Access denied*'
+            Should -Invoke New-GraphGetRequest -Times 1 -Exactly
+            $script:CIPPSharePointRootSiteFailures['contoso.onmicrosoft.com'].Error | Should -BeOfType [string]
         }
 
         It 'looks the root site up once per tenant and reuses it' {
@@ -186,5 +212,38 @@ Describe 'Get-SharePointAdminLink failed root site lookup' {
         }
 
         (Get-SharePointAdminLink -Public $false -TenantFilter 'other.onmicrosoft.com').TenantName | Should -Be 'other'
+    }
+}
+
+Describe 'Get-SharePointAdminLink -SiteUrl (Multi-Geo)' {
+    BeforeEach {
+        $script:CIPPSharePointAdminLinks = @{}
+        $script:CIPPSharePointRootSiteFailures = @{}
+        $script:CIPPSharePointAdminLinkSweep = $null
+        Mock -CommandName New-GraphGetRequest -MockWith {
+            [PSCustomObject]@{ siteCollection = [PSCustomObject]@{ hostname = 'contoso.sharepoint.com' } }
+        }
+    }
+
+    It 'routes <SiteUrl> to <AdminUrl>' -TestCases @(
+        @{ SiteUrl = 'https://contosoeur.sharepoint.com/sites/HR'; AdminUrl = 'https://contosoeur-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://ContosoEUR-my.sharepoint.com/personal/a_contoso_com'; AdminUrl = 'https://ContosoEUR-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contoso.sharepoint.com/sites/HR'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://CONTOSO-my.sharepoint.com/personal/a_contoso_com'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contoso-admin.sharepoint.com'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://evil.example.com/sites/HR'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contosoeur.sharepoint.com.evil.example.com/'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contosoeur.sharepoint.com@evil.example.com/'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'not a url'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = ''; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+    ) {
+        param($SiteUrl, $AdminUrl)
+        (Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl $SiteUrl).AdminUrl | Should -Be $AdminUrl
+    }
+
+    It 'returns the geo host as the token scope host' {
+        $Link = Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl 'https://contosoeur.sharepoint.com/sites/HR'
+        $Link.SharePointUrl | Should -Be 'https://contosoeur.sharepoint.com'
+        $Link.TenantName | Should -Be 'contosoeur'
     }
 }

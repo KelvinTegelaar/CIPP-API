@@ -43,7 +43,7 @@ function Set-CIPPSPOSite {
         [switch]$UseCertificate
     )
 
-    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $SiteUrl
     $AdminUrl = $SharePointInfo.AdminUrl
 
     # Threaded onto the ProcessQuery call below; empty = unchanged delegated behaviour.

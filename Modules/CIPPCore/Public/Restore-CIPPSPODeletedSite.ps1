@@ -27,7 +27,7 @@ function Restore-CIPPSPODeletedSite {
         [string]$SiteUrl
     )
 
-    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $SiteUrl
     $AdminUrl = $SharePointInfo.AdminUrl
     $AdditionalHeaders = @{ 'Accept' = 'application/json;odata=verbose' }
 

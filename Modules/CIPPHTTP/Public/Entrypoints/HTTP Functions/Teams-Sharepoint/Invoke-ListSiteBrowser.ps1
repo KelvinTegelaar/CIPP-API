@@ -223,7 +223,9 @@ function Invoke-ListSiteBrowser {
             if ([string]::IsNullOrWhiteSpace($SiteId)) {
                 $SiteId = $SiteMeta.id
             }
-            $BaseUri = (Resolve-CIPPSharePointRestContext -TenantFilter $TenantFilter -SiteUrl $SiteUrl -SharePointInfo $SharePointInfo).BaseUri
+            $RestContext = Resolve-CIPPSharePointRestContext -TenantFilter $TenantFilter -SiteUrl $SiteUrl
+            $BaseUri = $RestContext.BaseUri
+            $SpoScope = $RestContext.Scope
             $SiteInfo = [PSCustomObject]@{
                 id          = $SiteId
                 webUrl      = $SiteUrl

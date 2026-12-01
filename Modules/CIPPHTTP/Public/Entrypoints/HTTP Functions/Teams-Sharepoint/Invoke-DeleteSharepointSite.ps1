@@ -15,6 +15,8 @@ function Invoke-DeleteSharepointSite {
     # Interact with query parameters or the body of the request.
     $TenantFilter = $Request.Body.tenantFilter
     $SiteId = $Request.Body.SiteId
+    # Optional. The site's URL; on a Multi-Geo tenant it selects the geo the site is deleted from.
+    $SiteUrl = $Request.Body.SiteUrl
 
     try {
         # Validate required parameters
@@ -30,7 +32,7 @@ function Invoke-DeleteSharepointSite {
             throw 'SiteId must be a valid GUID'
         }
 
-        $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+        $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $SiteUrl
 
         # Get site information using SharePoint admin API
         $SiteInfoUri = "$($SharePointInfo.AdminUrl)/_api/SPO.Tenant/sites('$SiteId')"

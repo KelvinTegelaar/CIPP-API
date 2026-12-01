@@ -6,17 +6,13 @@ function Resolve-CIPPSharePointRestContext {
     .DESCRIPTION
     Builds the certificate-authenticated SharePoint REST plumbing shared by site-scoped
     endpoints: the token scope, odata headers, normalized site URL and the /_api base URI.
-    Pass -SharePointInfo when resolving several sites in one operation to avoid repeated
-    admin-link lookups.
+    The scope follows the site's own geo host on Multi-Geo tenants.
 
     .PARAMETER TenantFilter
     The tenant the site belongs to
 
     .PARAMETER SiteUrl
     The full URL of the site
-
-    .PARAMETER SharePointInfo
-    Optional output from Get-SharePointAdminLink to reuse across multiple sites
     #>
     [CmdletBinding()]
     param(
@@ -24,16 +20,11 @@ function Resolve-CIPPSharePointRestContext {
         [string]$TenantFilter,
 
         [Parameter(Mandatory = $true)]
-        [string]$SiteUrl,
-
-        [object]$SharePointInfo
+        [string]$SiteUrl
     )
 
-    if (-not $SharePointInfo) {
-        $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
-    }
-
     $NormalizedSiteUrl = $SiteUrl.TrimEnd('/')
+    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $NormalizedSiteUrl
     $Scope = "$($SharePointInfo.SharePointUrl)/.default"
     # Fail here rather than at the first request, so callers never build on a foreign site URL.
     Assert-CIPPSharePointHost -Uri $NormalizedSiteUrl -Scope $Scope
