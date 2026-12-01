@@ -92,6 +92,24 @@ Describe 'Engine: a prepare hook that cannot grade' {
         Should -Invoke Set-CIPPBaselineResult -Times 1 -Exactly -ParameterFilter { $Detail -like "Error: this standard's settings*" }
     }
 
+    It 'logs a configuration problem as an error on a normal run' {
+        Mock Get-CIPPBaselineOneDriveLicensedQuotaState { @{ Current = $null; ConfigError = $true } }
+
+        Invoke-CIPPBaselineStandard -Item (New-EngineItem) -Mode 'compare' | Out-Null
+
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Error' -and $message -like "*this standard's settings*" }
+    }
+
+    It 'writes no error log for a configuration problem when only grading' {
+        Mock Get-CIPPBaselineOneDriveLicensedQuotaState { @{ Current = $null; ConfigError = $true } }
+
+        $Result = Invoke-CIPPBaselineStandard -Item (New-EngineItem) -Mode 'compare' -GradeOnly
+
+        $Result.Status | Should -Be 'Error'
+        Should -Invoke Write-LogMessage -Times 0 -Exactly -ParameterFilter { $Sev -eq 'Error' }
+        Should -Invoke Set-CIPPBaselineResult -Times 0 -Exactly
+    }
+
     It 'keeps a null Current without a reason as create-if-missing: the executor still runs' {
         Mock Get-CIPPBaselineOneDriveLicensedQuotaState { @{ Current = $null } }
 

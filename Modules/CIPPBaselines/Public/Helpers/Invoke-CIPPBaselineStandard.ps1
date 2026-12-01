@@ -602,7 +602,7 @@ function Invoke-CIPPBaselineStandard {
         # A prepare hook that names why it cannot grade leaves nothing to compare or act on. The tenant is
         # licensed by now, so that is an error, and the executor must not run against no data.
         if ($null -eq $Current -and $PrepareNoDataReason) {
-            Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "$($Item.Standard): $PrepareNoDataReason - Run $RunId" -Sev 'Error'
+            if (-not $GradeOnly -or -not $Prepared.ConfigError) { Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "$($Item.Standard): $PrepareNoDataReason - Run $RunId" -Sev 'Error' }
             $Result.Outcome = 'Error'
             $Result.Status = if ("$PriorStatus".StartsWith('Denied')) { $PriorStatus } else { 'Error' }
             if (-not $GradeOnly) { Set-CIPPBaselineResult -Result $Result -Prior $Prior -RunId $RunId -Detail "Error: $PrepareNoDataReason" }
