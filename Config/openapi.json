@@ -8962,6 +8962,10 @@
                   "SiteId": {
                     "type": "string"
                   },
+                  "SiteUrl": {
+                    "type": "string",
+                    "description": "Optional. The site's URL; on a Multi-Geo tenant it selects the geo the site is deleted from."
+                  },
                   "tenantFilter": {
                     "type": "string",
                     "description": "Interact with query parameters or the body of the request."
@@ -17120,6 +17124,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -17159,6 +17166,19 @@
                     "MaxDuration": {
                       "x-cipp-field-source": "storage"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -17187,6 +17207,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -17194,6 +17218,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -18586,6 +18623,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -18625,6 +18665,19 @@
                     "MaxDuration": {
                       "x-cipp-field-source": "storage"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -18653,6 +18706,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -18660,6 +18717,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -23639,6 +23709,9 @@
                   "Action": {
                     "type": "string"
                   },
+                  "DkimComment": {
+                    "type": "string"
+                  },
                   "Domain": {
                     "type": "string"
                   },
@@ -23646,10 +23719,48 @@
                     "type": "string",
                     "description": "Wildcard patterns (*.voice.example.com) the Domain Analyser and DKIM baseline skip, comma or newline separated"
                   },
+                  "Hostname": {
+                    "type": "string",
+                    "description": "MX host name to identify, for example contoso-com.mail.protection.outlook.com"
+                  },
+                  "MinimumSelectorPass": {
+                    "type": "integer"
+                  },
+                  "MxComment": {
+                    "type": "string"
+                  },
+                  "MxMatch": {
+                    "type": "string",
+                    "description": "Regular expression matched against each MX host name"
+                  },
+                  "Name": {
+                    "type": "string",
+                    "description": "Display name shown as the detected mail provider"
+                  },
                   "Resolver": {
                     "type": "string"
                   },
+                  "RowKey": {
+                    "type": "string",
+                    "description": "Existing provider row to update or remove; omitted on AddMailProvider to create a new one"
+                  },
                   "Selector": {
+                    "type": "string"
+                  },
+                  "Selectors": {
+                    "type": "string"
+                  },
+                  "SpfComment": {
+                    "type": "string"
+                  },
+                  "SpfInclude": {
+                    "type": "string"
+                  },
+                  "SpfMatch": {
+                    "type": "string",
+                    "description": "Regular expression matched against SPF include domains when the include varies per customer"
+                  },
+                  "SpfReplace": {
                     "type": "string"
                   }
                 }
@@ -23665,10 +23776,13 @@
             "schema": {
               "type": "string",
               "enum": [
+                "AddMailProvider",
                 "GetConfig",
                 "RemoveDomain",
+                "RemoveMailProvider",
                 "SetConfig",
-                "SetDkimConfig"
+                "SetDkimConfig",
+                "TestMailProvider"
               ]
             }
           },
@@ -23728,6 +23842,9 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
           },
           "500": {
             "description": "Internal server error"
@@ -30048,6 +30165,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30087,6 +30207,19 @@
                     "MaxDuration": {
                       "x-cipp-field-source": "storage"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30112,6 +30245,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30119,6 +30256,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -30822,6 +30972,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30861,6 +31014,19 @@
                     "MaxDuration": {
                       "x-cipp-field-source": "storage"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30889,6 +31055,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30896,6 +31066,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -35870,6 +36053,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -35912,6 +36098,19 @@
                     "Metadata": {
                       "x-cipp-field-source": "backend"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -35940,6 +36139,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -35947,6 +36150,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -38417,6 +38633,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -38456,6 +38675,19 @@
                     "MaxDuration": {
                       "x-cipp-field-source": "storage"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -38484,6 +38716,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -38491,6 +38727,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -39940,6 +40189,9 @@
                     "CredentialVersion": {
                       "x-cipp-field-source": "storage"
                     },
+                    "DkimComment": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "DomainExclusions": {
                       "x-cipp-field-source": "storage"
                     },
@@ -39979,6 +40231,19 @@
                     "MaxDuration": {
                       "x-cipp-field-source": "storage"
                     },
+                    "MinimumSelectorPass": {
+                      "type": "integer",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "MxMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Name": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "PartitionKey": {
                       "x-cipp-field-source": "storage"
                     },
@@ -40004,6 +40269,10 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "Selectors": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "showFooter": {
                       "x-cipp-field-source": "storage"
                     },
@@ -40011,6 +40280,19 @@
                       "x-cipp-field-source": "storage"
                     },
                     "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfComment": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfInclude": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfMatch": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SpfReplace": {
+                      "type": "string",
                       "x-cipp-field-source": "storage"
                     },
                     "StandardsExcludeAllTenants": {
@@ -57082,16 +57364,10 @@
                       "complianceState": {
                         "x-cipp-field-source": "frontend"
                       },
-                      "deviceCount": {
-                        "x-cipp-field-source": "frontend"
-                      },
                       "deviceName": {
                         "x-cipp-field-source": "frontend"
                       },
                       "errorCode": {
-                        "x-cipp-field-source": "frontend"
-                      },
-                      "errorCount": {
                         "x-cipp-field-source": "frontend"
                       },
                       "os": {
@@ -66450,6 +66726,228 @@
           }
         ],
         "x-cipp-role": "Exchange.Mailbox.Read"
+      }
+    },
+    "/api/ListMailProviders": {
+      "get": {
+        "summary": "ListMailProviders",
+        "operationId": "ListMailProviders",
+        "tags": [
+          "CIPP > Settings"
+        ],
+        "description": "Lists the mail providers the Domain Analyser can detect from MX records, with their matching patterns.",
+        "parameters": [
+          {
+            "name": "includeUnknown",
+            "in": "query",
+            "description": "Add Unknown, the value the Domain Analyser stores when no provider matches, for pickers that filter on it",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
+                    "properties": {
+                      "Actor": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "ApplicationId": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "colour": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "coverFooterText": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "coverImage": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "coverImageId": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "coverImageIds": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "coverStock": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "coverUploads": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "CreatedAt": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "CreatedBy": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "CredentialVersion": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "DkimComment": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "DomainExclusions": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Enabled": {
+                        "type": "boolean",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "ETag": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "FlaggedAt": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "FlaggedBy": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "footerText": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Label": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "logo": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "logoImageId": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "logoImageIds": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "logoUploads": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "MaxDuration": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "MinimumSelectorPass": {
+                        "type": "integer",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "MxComment": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "MxMatch": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Name": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "PartitionKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "reportDefaults": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Resolver": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "RetentionDays": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "roleColours": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "RowKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "secondaryColour": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "SecretKeyId": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Selectors": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "showFooter": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "showPageNumbers": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Source": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "SpfComment": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "SpfInclude": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "SpfMatch": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "SpfReplace": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "StandardsExcludeAllTenants": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Timestamp": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Timezone": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "TimezoneSource": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Value": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "watermarkEnabled": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "watermarkText": {
+                        "x-cipp-field-source": "storage"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.Core.Read"
       }
     },
     "/api/ListMailQuarantine": {
