@@ -16255,6 +16255,86 @@
     ]
   },
   {
+    "name": "standards.TeamsMeetingCopilotDefaults",
+    "cat": "Teams Standards",
+    "tag": [],
+    "helpText": "Sets how Microsoft 365 Copilot behaves in Teams meetings and whether organisers are offered automatic recording, on the Global meeting policy. Each setting can be left blank to keep the tenant's current value. Copilot with a saved transcript also needs transcription to be allowed in the meeting policy.",
+    "docsDescription": "Sets the Copilot and automatic recording settings on the Global Teams meeting policy. **Copilot** controls Copilot's default in meeting options: Off, Only during the meeting, or During and after the meeting (which needs a saved transcript), and whether organisers can change it. **Automatic recording** controls whether organisers see the **Record and transcribe automatically** meeting option. Turning it on only offers the option: it stays Off by default for each meeting, except webinars and town halls. Copilot in Teams meetings needs a Microsoft 365 Copilot licence for each user. For more information, see [Microsoft's Copilot documentation](https://learn.microsoft.com/microsoftteams/copilot-teams-transcription) and [automatic recording documentation](https://learn.microsoft.com/microsoftteams/manage-teams-auto-recording).",
+    "executiveText": "Decides the default Copilot experience in Teams meetings for licensed users, including whether a transcript is saved by default so Copilot can be used after the meeting, and whether organisers are offered the option to record meetings automatically. This keeps meeting AI and recording behaviour consistent across the organisation instead of depending on each organiser's choices.",
+    "label": "Set Teams meeting Copilot and recording defaults",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-01",
+    "powershellEquivalent": "Set-CsTeamsMeetingPolicy -Identity Global -Copilot $Copilot -AutoRecording $AutoRecording",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "MCOSTANDARD",
+      "MCOEV",
+      "MCOIMP",
+      "TEAMS1",
+      "Teams_Room_Standard"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "Copilot": "%Copilot%",
+      "AutoRecording": "%AutoRecording%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.TeamsMeetingCopilotDefaults.Copilot",
+        "type": "autoComplete",
+        "label": "Copilot in meetings and events",
+        "helperText": "Controls Copilot's default in meeting options and whether organisers can change it. Options that save a transcript also need transcription to be allowed in the meeting policy. Leave blank to keep the tenant's current value.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Keep the tenant's current value",
+            "value": ""
+          },
+          {
+            "label": "On: only during the meeting by default",
+            "value": "Enabled"
+          },
+          {
+            "label": "On with saved transcript required: during and after the meeting, organisers cannot change it",
+            "value": "EnabledWithTranscript"
+          },
+          {
+            "label": "On with transcript saved by default: during and after the meeting, organisers can change it",
+            "value": "EnabledWithTranscriptDefaultOn"
+          },
+          {
+            "label": "Off by default",
+            "value": "Disabled"
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.TeamsMeetingCopilotDefaults.AutoRecording",
+        "type": "autoComplete",
+        "label": "Automatic recording option",
+        "helperText": "On only shows organisers the 'Record and transcribe automatically' meeting option, which stays Off by default for each meeting (On by default for webinars and town halls). Off hides the option. Leave blank to keep the tenant's current value.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Keep the tenant's current value",
+            "value": ""
+          },
+          {
+            "label": "On: offer the option to organisers",
+            "value": "Enabled"
+          },
+          {
+            "label": "Off: hide the option from organisers",
+            "value": "Disabled"
+          }
+        ],
+        "default": ""
+      }
+    ]
+  },
+  {
     "name": "standards.TeamsMeetingRecordingExpiration",
     "cat": "Teams Standards",
     "tag": [],
