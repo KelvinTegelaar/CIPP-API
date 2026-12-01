@@ -28,7 +28,7 @@ function Invoke-AddOfficeApp {
             if (!$ExistingO365) {
                 $ObjBody = Get-CIPPOfficeAppBody -Config $Request.Body -WarningVariable OfficeWarnings
                 foreach ($Warning in $OfficeWarnings) {
-                    Write-LogMessage -headers $Headers -API $APIName -tenant $Tenant -message "$Warning" -Sev 'Warn'
+                    Write-LogMessage -headers $Headers -API $APIName -tenant $Tenant -message "$Warning" -Sev 'Warning'
                 }
                 if (-not $ObjBody) {
                     throw 'No Office configuration could be built from the supplied settings.'

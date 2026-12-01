@@ -212,7 +212,7 @@ function New-CIPPIntuneAppDeployment {
             # pre-built IntuneBody, so build the body the same way Invoke-AddOfficeApp does.
             $ObjBody = Get-CIPPOfficeAppBody -Config $AppConfig -WarningVariable OfficeWarnings
             foreach ($Warning in $OfficeWarnings) {
-                Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname): $Warning" -Sev 'Warn'
+                Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname): $Warning" -Sev 'Warning'
             }
             if (-not $ObjBody) {
                 throw "No Office configuration could be built from the supplied settings for '$($AppConfig.Applicationname)'."
