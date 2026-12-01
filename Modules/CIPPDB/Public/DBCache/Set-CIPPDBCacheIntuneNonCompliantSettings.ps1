@@ -15,17 +15,39 @@ function Set-CIPPDBCacheIntuneNonCompliantSettings {
 
     .PARAMETER QueueId
         Optional queue ID for progress tracking.
+
+    .PARAMETER WaitForExport
+        Keep polling until Intune has finished the export instead of leaving it for the next run.
+        Set for an on-demand sync, where nothing else comes back to read the export for hours.
+        Also refreshes the ManagedDevices cache while the export is prepared, and throws when the
+        export is not cached, so the sync's queue does not report a success that changed nothing.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
         [string]$TenantFilter,
-        [string]$QueueId
+        [string]$QueueId,
+        [switch]$WaitForExport,
+        # Intune takes 2-4 minutes even for an empty export
+        [int]$WaitSeconds = 480,
+        [int]$PollSeconds = 20
     )
 
     $Export = $null
     try {
+        # The first call submits the export when none is pending; the later ones poll it
         $Export = Get-CIPPIntuneReportExportJob -TenantFilter $TenantFilter -ReportName 'NoncompliantDevicesAndSettingsV3'
+        if ($WaitForExport) {
+            # The report shows each device's compliance state from this cache. Refreshing it here,
+            # not as a second sync, means the one queue the page follows ends with both up to date
+            Set-CIPPDBCacheManagedDevices -TenantFilter $TenantFilter
+            $Deadline = [datetime]::UtcNow.AddSeconds($WaitSeconds)
+            while (-not $Export -and [datetime]::UtcNow -lt $Deadline) {
+                Start-Sleep -Seconds $PollSeconds
+                $Export = Get-CIPPIntuneReportExportJob -TenantFilter $TenantFilter -ReportName 'NoncompliantDevicesAndSettingsV3'
+            }
+            if (-not $Export) { throw "Intune had not finished the export after $WaitSeconds seconds. Sync again in a few minutes to read it." }
+        }
         if (-not $Export) { return }
 
         $Settings = Get-CIPPIntuneReportExportRows -Url $Export.Url | ForEach-Object {
@@ -52,6 +74,7 @@ function Set-CIPPDBCacheIntuneNonCompliantSettings {
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
         Write-LogMessage -API 'CIPPDBCache' -tenant $TenantFilter -message "Failed to cache non-compliant settings: $($ErrorMessage.NormalizedError)" -sev Error -LogData $ErrorMessage
+        if ($WaitForExport) { throw }
     } finally {
         if ($Export) {
             $JobsTable = Get-CIPPTable -tablename 'IntuneReportJobs'

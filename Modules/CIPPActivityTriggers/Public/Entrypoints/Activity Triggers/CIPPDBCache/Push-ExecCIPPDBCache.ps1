@@ -74,6 +74,11 @@ function Push-ExecCIPPDBCache {
             $CacheFunctionParams.Types = $Types
         }
 
+        # An on-demand sync has a queue the user is watching; the export sweep has none and reads old jobs
+        if ($QueueId -and $Function.Parameters.ContainsKey('WaitForExport')) {
+            $CacheFunctionParams.WaitForExport = $true
+        }
+
         Write-Information "Executing $FullFunctionName with parameters: $(($CacheFunctionParams.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '))"
 
         # Execute the cache function

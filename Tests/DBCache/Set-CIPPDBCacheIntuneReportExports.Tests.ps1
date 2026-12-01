@@ -147,6 +147,9 @@ Describe 'Intune report-export collectors' {
     }
 
     Context 'Set-CIPPDBCacheIntuneNonCompliantSettings' {
+        # Scoped to this block: the collection group test below installs its own global stub
+        BeforeAll { function Set-CIPPDBCacheManagedDevices { param($TenantFilter) } }
+
         It 'maps each device x setting row, preferring the readable setting name' {
             Mock Get-CIPPIntuneReportExportRows {
                 $Row = [System.Collections.Generic.Dictionary[string, object]]::new()
@@ -163,6 +166,44 @@ Describe 'Intune report-export collectors' {
             $Rows[0].settingName | Should -Be 'Require BitLocker'
             $Rows[0].userPrincipalName | Should -Be 'u1@contoso.com'
             Should -Invoke Remove-CIPPAzDataTableEntity -Times 1 -Exactly
+        }
+
+        It 'waits for the export it just submitted when asked to, and caches it in the same run' {
+            Mock Get-CIPPIntuneReportExportRows { [pscustomobject]@{ DeviceId = 'd1'; PolicyName = 'P'; SettingName = 'S' } }
+            $script:Polls = 0
+            # no job row -> submitted; then running; then completed
+            Mock Get-CIPPAzDataTableEntity {
+                $script:Polls++
+                if ($script:Polls -gt 1) { [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'x'; JobId = 'job-1' } }
+            }
+            Mock New-GraphGetRequest {
+                if ($script:Polls -lt 3) { [pscustomobject]@{ status = 'inProgress' } }
+                else { [pscustomobject]@{ status = 'completed'; url = 'https://blob/export.zip' } }
+            }
+            Mock New-CIPPIntuneReportExportJob {}
+            Mock Set-CIPPDBCacheManagedDevices {}
+
+            Set-CIPPDBCacheIntuneNonCompliantSettings -TenantFilter 'contoso.com' -WaitForExport -PollSeconds 0
+
+            Should -Invoke New-CIPPIntuneReportExportJob -Times 1 -Exactly
+            Should -Invoke Set-CIPPDBCacheManagedDevices -Times 1 -Exactly
+            @($script:Written | Where-Object Type -EQ 'IntuneNonCompliantSettings').Count | Should -Be 1
+        }
+
+        It 'fails the sync at the deadline, leaving the job for a later run' {
+            Mock New-GraphGetRequest { [pscustomobject]@{ status = 'inProgress' } }
+            { Set-CIPPDBCacheIntuneNonCompliantSettings -TenantFilter 'contoso.com' -WaitForExport -WaitSeconds 0 -PollSeconds 0 } |
+                Should -Throw '*had not finished the export*'
+            $script:Written.Count | Should -Be 0
+            Should -Invoke Remove-CIPPAzDataTableEntity -Times 0 -Exactly
+        }
+
+        It 'neither waits nor refreshes managed devices in a scheduled run' {
+            Mock New-GraphGetRequest { [pscustomobject]@{ status = 'inProgress' } }
+            Mock Set-CIPPDBCacheManagedDevices {}
+            Set-CIPPDBCacheIntuneNonCompliantSettings -TenantFilter 'contoso.com'
+            Should -Invoke New-GraphGetRequest -Times 1 -Exactly
+            Should -Invoke Set-CIPPDBCacheManagedDevices -Times 0 -Exactly
         }
 
         It 'clears the cache on an empty export, since no failing settings is the healthy state' {
