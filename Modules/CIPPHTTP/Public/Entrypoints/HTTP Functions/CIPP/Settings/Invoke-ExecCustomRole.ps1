@@ -31,9 +31,47 @@ function Invoke-ExecCustomRole {
     # Set when an action changes which Entra group maps to a role - that invalidates every
     # user's cached role resolution, not just the scope rules.
     $AccessGroupChanged = $false
+    $StatusCode = [HttpStatusCode]::OK
 
     switch ($Action) {
         'AddUpdate' {
+            # Tenant entries are stored as customerIds and groups as {type, value, label}; a role naming
+            # an unknown tenant or group is refused before anything is written.
+            $RoleTenantEntries = @{}
+            if ($Request.Body.RoleName -notin $DefaultRoles.PSObject.Properties.Name) {
+                $TenantList = Get-Tenants -IncludeErrors
+                $TenantGroups = @(Get-TenantGroups)
+                $Unresolved = [System.Collections.Generic.List[string]]::new()
+                foreach ($Field in @('AllowedTenants', 'BlockedTenants')) {
+                    $Entries = [System.Collections.Generic.List[object]]::new()
+                    foreach ($Entry in @($Request.Body.$Field)) {
+                        if ($null -eq $Entry) { continue }
+                        if ($Entry -isnot [string] -and $Entry.type -eq 'Group') {
+                            $Group = $TenantGroups.Where({ $_.Id -eq $Entry.value }, 'First')[0]
+                            if ($Group) {
+                                $Entries.Add([PSCustomObject]@{ type = 'Group'; value = $Group.Id; label = $Entry.label ?? $Group.Name })
+                            } else {
+                                $Unresolved.Add("$($Field): tenant group '$($Entry.label ?? $Entry.value)'")
+                            }
+                        } elseif ($Entry -is [string] -and $Entry -eq 'AllTenants') {
+                            if ($Field -eq 'AllowedTenants') { $Entries.Add('AllTenants') } else { $Unresolved.Add("$($Field): 'AllTenants'") }
+                        } else {
+                            $TenantId = @(Expand-CippScopeTenantItem -Items @($Entry) -Kind 'allowed' -Tenants $TenantList)[0]
+                            if ($TenantId) {
+                                if ($Entries -notcontains $TenantId) { $Entries.Add($TenantId) }
+                            } else {
+                                $Unresolved.Add("$($Field): '$(if ($Entry -is [string]) { $Entry } else { $Entry.label ?? $Entry.value ?? ($Entry | ConvertTo-Json -Compress -Depth 3) })'")
+                            }
+                        }
+                    }
+                    $RoleTenantEntries[$Field] = $Entries
+                }
+                if ($Unresolved.Count -gt 0) {
+                    $StatusCode = [HttpStatusCode]::BadRequest
+                    $Body = @{ Results = "Custom role $($Request.Body.RoleName) was not saved. These entries match no known tenant or tenant group: $($Unresolved -join '; ')" }
+                    break
+                }
+            }
             try {
                 $Results = [System.Collections.Generic.List[string]]::new()
                 Write-LogMessage -headers $Request.Headers -API 'ExecCustomRole' -message "Saved custom role $($Request.Body.RoleName)" -Sev 'Info'
@@ -89,8 +127,8 @@ function Invoke-ExecCustomRole {
                         'RowKey'               = "$($Request.Body.RoleName.ToLower())"
                         'Permissions'          = "$($Request.Body.Permissions | ConvertTo-Json -Compress)"
                         'PermissionRules'      = "$($PermissionRules | ConvertTo-Json -Compress -Depth 5)"
-                        'AllowedTenants'       = "$($Request.Body.AllowedTenants | ConvertTo-Json -Compress)"
-                        'BlockedTenants'       = "$($Request.Body.BlockedTenants | ConvertTo-Json -Compress)"
+                        'AllowedTenants'       = ConvertTo-Json -InputObject @($RoleTenantEntries.AllowedTenants) -Compress -Depth 5
+                        'BlockedTenants'       = ConvertTo-Json -InputObject @($RoleTenantEntries.BlockedTenants) -Compress -Depth 5
                         'BlockedEndpoints'     = "$($Request.Body.BlockedEndpoints | ConvertTo-Json -Compress)"
                         'BlockAllTenants'      = [bool]$Request.Body.BlockAllTenants
                         'BlockTenantGroups'    = [bool]$Request.Body.BlockTenantGroups
@@ -303,6 +341,7 @@ function Invoke-ExecCustomRole {
                     }
                 }
             }
+            $TenantList = Get-Tenants -IncludeErrors
             $CustomRoles = foreach ($Role in $Body) {
                 try {
                     $Role.Permissions = $Role.Permissions | ConvertFrom-Json
@@ -320,7 +359,11 @@ function Invoke-ExecCustomRole {
                 }
                 if ($Role.AllowedTenants) {
                     try {
-                        $Role.AllowedTenants = @($Role.AllowedTenants | ConvertFrom-Json)
+                        # Legacy domain and object entries are handed to the editor as customerIds, which it can display
+                        $Role.AllowedTenants = @(foreach ($Entry in @($Role.AllowedTenants | ConvertFrom-Json)) {
+                                if ($Entry -isnot [string] -and $Entry.type -eq 'Group') { $Entry; continue }
+                                @(Expand-CippScopeTenantItem -Items @($Entry) -Kind 'allowed' -Tenants $TenantList)[0] ?? $Entry
+                            })
                     } catch {
                         $Role.AllowedTenants = @()
                     }
@@ -329,7 +372,11 @@ function Invoke-ExecCustomRole {
                 }
                 if ($Role.BlockedTenants) {
                     try {
-                        $Role.BlockedTenants = @($Role.BlockedTenants | ConvertFrom-Json)
+                        # Legacy domain and object entries are handed to the editor as customerIds, which it can display
+                        $Role.BlockedTenants = @(foreach ($Entry in @($Role.BlockedTenants | ConvertFrom-Json)) {
+                                if ($Entry -isnot [string] -and $Entry.type -eq 'Group') { $Entry; continue }
+                                @(Expand-CippScopeTenantItem -Items @($Entry) -Kind 'allowed' -Tenants $TenantList)[0] ?? $Entry
+                            })
                     } catch {
                         $Role.BlockedTenants = @()
                     }
@@ -422,7 +469,7 @@ function Invoke-ExecCustomRole {
     }
 
     return ([HttpResponseContext]@{
-            StatusCode = [HttpStatusCode]::OK
+            StatusCode = $StatusCode
             Body       = $Body
         })
 }

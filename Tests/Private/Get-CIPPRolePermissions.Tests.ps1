@@ -207,6 +207,23 @@ Describe 'Get-CIPPRolePermissions' {
         (Get-CIPPRolePermissions -RoleName 'helpdesk').BlockAllTenants | Should -BeExactly $true
     }
 
+    It 'reads tenant lists stored as a bare single entry or as an array alike' {
+        Mock Get-CIPPAzDataTableEntity {
+            [PSCustomObject]@{ RowKey = 'single'; Permissions = '{}'; PermissionRules = '{"Include":["Identity.*.Read"],"Exclude":[]}'; AllowedTenants = '"AllTenants"'; BlockedTenants = '{"type":"Tenant","value":"t2.example.com"}' }
+        }
+        $Single = Get-CIPPRolePermissions -RoleName 'single'
+        @($Single.AllowedTenants) | Should -Be @('AllTenants')
+        @($Single.BlockedTenants).Count | Should -Be 1
+        $Single.BlockedTenants[0].value | Should -Be 't2.example.com'
+
+        Mock Get-CIPPAzDataTableEntity {
+            [PSCustomObject]@{ RowKey = 'array'; Permissions = '{}'; PermissionRules = '{"Include":["Identity.*.Read"],"Exclude":[]}'; AllowedTenants = '["AllTenants"]'; BlockedTenants = '[]' }
+        }
+        $Array = Get-CIPPRolePermissions -RoleName 'array'
+        @($Array.AllowedTenants) | Should -Be @('AllTenants')
+        @($Array.BlockedTenants).Count | Should -Be 0
+    }
+
     It 'throws for an unknown role' {
         Mock Get-CIPPAzDataTableEntity { $null }
         { Get-CIPPRolePermissions -RoleName 'missing' } | Should -Throw '*not found*'

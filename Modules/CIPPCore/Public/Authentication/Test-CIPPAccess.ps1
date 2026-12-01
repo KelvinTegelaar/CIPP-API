@@ -3,6 +3,8 @@ function Test-CIPPAccess {
         $Request,
         [switch]$TenantList,
         [switch]$GroupList,
+        # Whether the caller may also see (never target) groups holding a tenant it reaches
+        [switch]$GroupsByTenant,
         # Tenants or tenant-group selectors to check instead of the ones the request names; checked even on AnyTenant endpoints
         $TenantFilter,
         # Internal: the role's tenant list before a requested tenant group narrows it
@@ -77,7 +79,7 @@ function Test-CIPPAccess {
     # A tenant group runs the endpoint's All Tenants path narrowed to the group, so only an endpoint whose All Tenants
     # path honours the request scope may accept one, by declaring '.FUNCTIONALITY Entrypoint,TenantGroup'.
     $TenantGroup = $Request.Query.tenantGroup
-    if ($TenantGroup -and -not $TenantList.IsPresent -and -not $GroupList.IsPresent -and -not $PSBoundParameters.ContainsKey('TenantFilter')) {
+    if ($TenantGroup -and -not $TenantList.IsPresent -and -not $GroupList.IsPresent -and -not $GroupsByTenant.IsPresent -and -not $PSBoundParameters.ContainsKey('TenantFilter')) {
         if ($Functionality -notmatch '\bTenantGroup\b') {
             $Message = if ($APIRole -like '*.Read') { "This view doesn't support tenant groups. Pick a tenant or All Tenants." } else { 'A tenant group can only be used to view data. Pick a single tenant to make changes.' }
             throw [System.ArgumentException]::new($Message)
@@ -249,6 +251,9 @@ function Test-CIPPAccess {
             if ($GroupList.IsPresent) {
                 return @('AllGroups')
             }
+            if ($GroupsByTenant.IsPresent) {
+                return $false
+            }
         }
 
         $CustomRoles = $User.userRoles | ForEach-Object {
@@ -293,7 +298,7 @@ function Test-CIPPAccess {
             # storage read at all, and it only needs the tenant table when a rule actually says
             # 'all tenants except', because that is the one case where the answer depends on
             # which tenants currently exist.
-            if ($TenantList.IsPresent -or $GroupList.IsPresent) {
+            if ($TenantList.IsPresent -or $GroupList.IsPresent -or $GroupsByTenant.IsPresent) {
                 $swScopeRules = [System.Diagnostics.Stopwatch]::StartNew()
                 $ScopeRules = foreach ($CustomRole in $CustomRoles) {
                     try {
@@ -315,7 +320,13 @@ function Test-CIPPAccess {
 
                 if ($AllowingRules.Count -eq 0 -or $BlockingRules.Where({ $_.Unrestricted }, 'First').Count -gt 0) {
                     # No role grants this endpoint anywhere it is not blocked: entitled to nothing
+                    if ($GroupsByTenant.IsPresent) { return $false }
                     return @()
+                }
+
+                # 'All tenants except' reaches tenants, not groups: it may see a group holding a tenant it reaches, but never target one
+                if ($GroupsByTenant.IsPresent) {
+                    return ($AllowingRules.Where({ -not $_.Unrestricted -and $_.AllowAllTenants -and -not $_.BlockTenantGroups }, 'First').Count -gt 0)
                 }
 
                 if ($TenantList.IsPresent) {
@@ -330,7 +341,8 @@ function Test-CIPPAccess {
                     $Reach = {
                         param($Rule)
                         if ($Rule.Unrestricted) { return $Tenants.customerId }
-                        $AllowedForRule = if ($Rule.AllowAllTenants) { $Tenants.customerId } else { $Rule.AllowedTenants }
+                        # Blocked entries that named no tenant when the rule was built stay raw, so match the domain too
+                        $AllowedForRule = if ($Rule.AllowAllTenants) { $Tenants.Where({ $Rule.BlockedTenants -notcontains $_.defaultDomainName }).customerId } else { $Rule.AllowedTenants }
                         @($AllowedForRule).Where({ $Rule.BlockedTenants -notcontains $_ })
                     }
                     $Blocked = @(foreach ($Rule in $BlockingRules) { & $Reach $Rule })
@@ -502,6 +514,9 @@ function Test-CIPPAccess {
     # A built-in role with no custom role limiting it sees every group, as it sees every tenant.
     if ($GroupList.IsPresent) {
         return @('AllGroups')
+    }
+    if ($GroupsByTenant.IsPresent) {
+        return $false
     }
     $AccessTotalSw.Stop()
     $AccessTimings['Total'] = $AccessTotalSw.Elapsed.TotalMilliseconds

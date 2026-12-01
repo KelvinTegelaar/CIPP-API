@@ -35,6 +35,9 @@ function Initialize-CippRequestContext {
     if (-not $script:CippAllowedGroupsStorage) {
         $script:CippAllowedGroupsStorage = [System.Threading.AsyncLocal[object]]::new()
     }
+    if (-not $script:CippGroupsVisibleByTenantStorage) {
+        $script:CippGroupsVisibleByTenantStorage = [System.Threading.AsyncLocal[object]]::new()
+    }
     if (-not $script:CippUserRolesStorage) {
         $script:CippUserRolesStorage = [System.Threading.AsyncLocal[hashtable]]::new()
     }
@@ -49,6 +52,7 @@ function Initialize-CippRequestContext {
     $script:CippInvocationIdStorage.Value = $null
     $script:CippAllowedTenantsStorage.Value = $null
     $script:CippAllowedGroupsStorage.Value = $null
+    $script:CippGroupsVisibleByTenantStorage.Value = $null
     $script:CippUserRolesStorage.Value = @{}
     $script:CippAllowedPermissionsStorage.Value = $null
     $script:CippRealtimeUser = $null

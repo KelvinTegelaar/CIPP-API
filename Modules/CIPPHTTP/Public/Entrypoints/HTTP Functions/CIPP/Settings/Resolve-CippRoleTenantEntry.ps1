@@ -4,8 +4,8 @@ function Resolve-CippRoleTenantEntry {
         Render one stored tenant entry from a role definition for display.
 
     .DESCRIPTION
-        A stored entry is either a tenant group object, the literal 'AllTenants' sentinel, or a
-        customer id.
+        A stored entry is a tenant group object, the literal 'AllTenants' sentinel, or a tenant
+        named by customer id, domain or tenant object.
 
         An id that no longer resolves against the current tenant list used to be dropped silently,
         and a list that dropped to empty was then reported as unrestricted. The effect was that a
@@ -36,7 +36,7 @@ function Resolve-CippRoleTenantEntry {
         $TenantList
     )
 
-    if ($Entry -is [PSCustomObject] -and $Entry.type -eq 'Group') {
+    if ($Entry -isnot [string] -and $Entry.type -eq 'Group') {
         return [PSCustomObject]@{
             type  = 'Group'
             value = $Entry.value
@@ -49,8 +49,10 @@ function Resolve-CippRoleTenantEntry {
         return 'AllTenants'
     }
 
-    $TenantId = $Entry
-    $TenantInfo = $TenantList | Where-Object { $_.customerId -eq $TenantId } | Select-Object -First 1
+    # Same resolution as the access checks, so legacy domain and object entries display as their tenant
+    $ResolvedId = @(Expand-CippScopeTenantItem -Items @($Entry) -Kind 'allowed' -Tenants $TenantList)[0]
+    $TenantInfo = if ($ResolvedId) { @($TenantList).Where({ $_.customerId -eq $ResolvedId }, 'First')[0] }
+    $TenantId = if ($Entry -is [string]) { $Entry } else { $Entry.addedFields.customerId ?? $Entry.value }
 
     if ($TenantInfo) {
         return [PSCustomObject]@{

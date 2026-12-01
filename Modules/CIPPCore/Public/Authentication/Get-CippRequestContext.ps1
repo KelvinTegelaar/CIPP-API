@@ -31,6 +31,7 @@ function Get-CippRequestContext {
     if ($script:CippAllowedTenantsStorage) { $AllowedTenants = $script:CippAllowedTenantsStorage.Value }
     $AllowedGroups = $null
     if ($script:CippAllowedGroupsStorage) { $AllowedGroups = $script:CippAllowedGroupsStorage.Value }
+    $GroupsVisibleByTenant = $script:CippGroupsVisibleByTenantStorage -and $script:CippGroupsVisibleByTenantStorage.Value -eq $true
 
     # Count only. The keys are user principal names and the diagnostic endpoint that surfaces
     # this is gated on CIPP.Core.Read, which is not a high enough bar to hand out a list of who
@@ -42,9 +43,10 @@ function Get-CippRequestContext {
     }
 
     return [PSCustomObject]@{
-        InvocationId        = $InvocationId
-        AllowedTenants      = $AllowedTenants
-        AllowedGroups       = $AllowedGroups
-        CachedUserRoleCount = $CachedUserRoleCount
+        InvocationId          = $InvocationId
+        AllowedTenants        = $AllowedTenants
+        AllowedGroups         = $AllowedGroups
+        GroupsVisibleByTenant = $GroupsVisibleByTenant
+        CachedUserRoleCount   = $CachedUserRoleCount
     }
 }

@@ -37,10 +37,37 @@ function Get-TenantGroups {
 
     $CacheKey = "$GroupId|$TenantFilter|$($Dynamic.IsPresent)"
 
-    # An empty allowed list means no groups, not every group; checked before the cache so a result cached under a wider scope never answers
-    $GroupScoped = $script:CippAllowedGroupsStorage -and $null -ne $script:CippAllowedGroupsStorage.Value
-    if ($GroupId -and $GroupScoped -and $script:CippAllowedGroupsStorage.Value -notcontains $GroupId) {
+    # The result cache holds the unscoped answer only; the caller's scope is applied to a copy on every return.
+    # An empty allowed list means no groups, not every group.
+    $AllowedGroups = $null
+    if ($script:CippAllowedGroupsStorage) { $AllowedGroups = $script:CippAllowedGroupsStorage.Value }
+    $AllowedTenants = $null
+    if ($script:CippAllowedTenantsStorage) { $AllowedTenants = $script:CippAllowedTenantsStorage.Value }
+    $VisibleByTenant = $null -ne $AllowedTenants -and $script:CippGroupsVisibleByTenantStorage -and $script:CippGroupsVisibleByTenantStorage.Value -eq $true
+    if ($GroupId -and $null -ne $AllowedGroups -and $AllowedGroups -notcontains $GroupId -and -not $VisibleByTenant) {
         return @()
+    }
+
+    # Allowed groups as they are; with VisibleByTenant, also groups holding a reachable tenant.
+    # Under a tenant scope only reachable members are listed, so a blocked tenant never shows through a group.
+    $ApplyScope = {
+        param($Results)
+        if ($null -eq $AllowedGroups) { return $Results }
+        foreach ($Group in @($Results)) {
+            if (-not $Group) { continue }
+            if ($AllowedGroups -notcontains $Group.Id) {
+                $Reachable = $false
+                foreach ($Member in @($script:TenantGroupsCache.MembersByGroup[$Group.Id])) {
+                    if ($Member.customerId -and $AllowedTenants -contains $Member.customerId) { $Reachable = $true; break }
+                }
+                if (-not ($VisibleByTenant -and $Reachable)) { continue }
+            }
+            $Copy = $Group.PSObject.Copy()
+            if ($null -ne $AllowedTenants -and $Copy.PSObject.Properties.Name -contains 'Members') {
+                $Copy.Members = @(@($Group.Members).Where({ $_ -and $AllowedTenants -contains $_.customerId }))
+            }
+            $Copy
+        }
     }
 
     # Evaluate table cache expiry before consulting the result cache, otherwise a
@@ -51,7 +78,7 @@ function Get-TenantGroups {
         Write-Verbose "Skipping cache for: $CacheKey"
     } elseif (-not $CacheExpired -and $script:TenantGroupsResultCache.ContainsKey($CacheKey)) {
         Write-Verbose "Returning cached result for: $CacheKey"
-        return $script:TenantGroupsResultCache[$CacheKey]
+        return @(& $ApplyScope $script:TenantGroupsResultCache[$CacheKey])
     }
 
 
@@ -114,10 +141,6 @@ function Get-TenantGroups {
         $Groups = $Groups | Where-Object { $_.RowKey -eq $GroupId }
     }
 
-    if ($GroupScoped) {
-        $Groups = $Groups | Where-Object { $script:CippAllowedGroupsStorage.Value -contains $_.RowKey }
-    }
-
     if (!$Groups -or $Groups.Count -eq 0) {
         $script:TenantGroupsResultCache[$CacheKey] = @()
         return @()
@@ -155,7 +178,7 @@ function Get-TenantGroups {
 
         $FinalResults = $Results | Sort-Object Name
         $script:TenantGroupsResultCache[$CacheKey] = $FinalResults
-        return $FinalResults
+        return @(& $ApplyScope $FinalResults)
     } else {
         # Return full group details with members
         $Results = [System.Collections.Generic.List[PSCustomObject]]::new()
@@ -196,6 +219,6 @@ function Get-TenantGroups {
 
         $FinalResults = $Results | Sort-Object Name
         $script:TenantGroupsResultCache[$CacheKey] = $FinalResults
-        return $FinalResults
+        return @(& $ApplyScope $FinalResults)
     }
 }

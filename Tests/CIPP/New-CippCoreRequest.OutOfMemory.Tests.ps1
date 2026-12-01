@@ -23,6 +23,7 @@ BeforeAll {
         }
         $script:CippAllowedTenantsStorage = [pscustomobject]@{ Value = $null }
         $script:CippAllowedGroupsStorage = [pscustomobject]@{ Value = $null }
+        $script:CippGroupsVisibleByTenantStorage = [pscustomobject]@{ Value = $null }
         . $Path
         . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Path))) 'Get-CippErrorStatusCode.ps1')
         Export-ModuleMember -Function New-CippCoreRequest
