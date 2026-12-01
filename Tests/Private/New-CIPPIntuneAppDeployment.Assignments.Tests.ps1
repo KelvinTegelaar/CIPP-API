@@ -103,3 +103,23 @@ Describe 'New-CIPPIntuneAppDeployment group id forwarding' {
         }
     }
 }
+
+Describe 'New-CIPPIntuneAppDeployment Office warnings' {
+    It 'writes each Office body warning to the logbook for the tenant' {
+        Mock -CommandName Write-LogMessage -MockWith { }
+        Mock -CommandName New-GraphGetRequest -MockWith { @() }
+        Mock -CommandName New-GraphPostRequest -MockWith { [pscustomobject]@{ id = 'app-0002' } }
+        Mock -CommandName Set-CIPPAssignedApplication -MockWith { }
+        Mock -CommandName Get-CIPPOfficeAppBody -MockWith {
+            Write-Warning "Office locale 'en-GB' is not supported by Intune, using 'en-US' instead."
+            [pscustomobject]@{ '@odata.type' = '#microsoft.graph.officeSuiteApp' }
+        }
+        $AppConfig = [pscustomobject]@{ Applicationname = 'Microsoft 365 Apps'; type = 'OfficeApp'; languages = @('en-GB') }
+
+        $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant -WarningAction SilentlyContinue
+
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter {
+            $Sev -eq 'Warn' -and $tenant -eq $script:Tenant -and $message -like "*'en-GB' is not supported*'en-US'*"
+        }
+    }
+}

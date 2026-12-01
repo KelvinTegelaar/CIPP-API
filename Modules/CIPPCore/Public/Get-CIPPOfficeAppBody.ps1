@@ -75,6 +75,35 @@ function Get-CIPPOfficeAppBody {
     $Languages = @($Config.languages | ForEach-Object {
             if ($_ -is [string]) { $_ } else { $_.value }
         } | Where-Object { $_ })
+
+    # Intune rejects locales outside the Office deployment list, so older templates holding regional
+    # variants (en-GB, de-CH) snap to the closest supported locale of the same language.
+    if ($Languages.Count -gt 0) {
+        if (-not $script:CIPPOfficeLocales) {
+            $ListPath = Join-Path $env:CIPPRootPath 'Config/OfficeLanguageList.json'
+            $script:CIPPOfficeLocales = @(([System.IO.File]::ReadAllText($ListPath) | ConvertFrom-Json).tag)
+        }
+        $Snapped = [System.Collections.Generic.List[string]]::new()
+        foreach ($Tag in $Languages) {
+            $Parts = $Tag.Split('-')
+            $Match = $script:CIPPOfficeLocales | Where-Object { $_ -eq $Tag } | Select-Object -First 1
+            if (-not $Match -and $Parts[0] -eq 'zh' -and $Tag -match '-(Hant|HK|MO)\b') { $Match = 'zh-TW' }
+            if (-not $Match) {
+                # Same language, preferring the candidate that shares the most subtags (script, region)
+                $Match = $script:CIPPOfficeLocales | Where-Object { $_.Split('-')[0] -eq $Parts[0] } |
+                    Sort-Object -Stable -Descending { @($_.Split('-') | Where-Object { $_ -in $Parts }).Count } |
+                    Select-Object -First 1
+                if ($Match) {
+                    Write-Warning "Office locale '$Tag' is not supported by Intune, using '$Match' instead."
+                } else {
+                    Write-Warning "Office locale '$Tag' is not supported by Intune and has no close match, skipping it."
+                    continue
+                }
+            }
+            if (-not $Snapped.Contains($Match)) { $Snapped.Add($Match) }
+        }
+        $Languages = @($Snapped)
+    }
     $UpdateChannel = if ($Config.updateChannel.value) { $Config.updateChannel.value } else { $Config.updateChannel }
 
     $ExcludedApps = [PSCustomObject]@{
