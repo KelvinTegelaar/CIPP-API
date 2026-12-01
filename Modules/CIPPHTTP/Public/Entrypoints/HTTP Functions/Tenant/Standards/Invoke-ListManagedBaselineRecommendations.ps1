@@ -85,7 +85,31 @@ function Invoke-ListManagedBaselineRecommendations {
             # Only what the tenant differs on is a recommendation for it.
             $Results = foreach ($Row in $Findings.Where({ "$($_.Status)" -in @('Recommended', 'Covered by a baseline') })) {
                 $Definition = $Definitions["$($Row.Standard)"]
-                $Differences = & $ListFromJson $Row.Differences
+                # The definition names a setting and its choices the way the editor shows them.
+                $Differences = @(foreach ($Difference in (& $ListFromJson $Row.Differences)) {
+                        $Property = "$($Difference.Property)"
+                        $Variable = Get-CIPPBaselineSettingVariable -Definition $Definition -Property $Property
+                        $Texts = foreach ($Value in @($Difference.ExpectedValue, $Difference.ReceivedValue)) {
+                            $Text = ''
+                            if ($null -ne $Value -and ($Value -is [string] -or $Value -is [ValueType])) {
+                                $Text = "$($Definition.valueLabels.$Property."$Value")"
+                                if (-not $Text) {
+                                    foreach ($Option in @($Variable.options)) {
+                                        if ("$($Option.value)" -eq "$Value" -and $Option.label) { $Text = "$($Option.label)"; break }
+                                    }
+                                }
+                            }
+                            $Text
+                        }
+                        [PSCustomObject]@{
+                            Property      = $Difference.Property
+                            Label         = ($Variable.label -and "$($Variable.label)" -notmatch '\?\s*$') ? "$($Variable.label)" : ''
+                            ExpectedValue = $Difference.ExpectedValue
+                            ReceivedValue = $Difference.ReceivedValue
+                            ExpectedText  = @($Texts)[0]
+                            ReceivedText  = @($Texts)[1]
+                        }
+                    })
                 [PSCustomObject]@{
                     rowKey            = $Row.RowKey
                     recommendation    = "$($Row.Title)" ? "$($Row.Title)" : "$($Definition.label ?? $Row.Standard)"

@@ -22,7 +22,7 @@ Describe 'Invoke-ListManagedBaselineTemplates' {
     BeforeEach {
         Mock Write-LogMessage {}
         Mock Invoke-ManagedBaselinesRequest { $script:Catalog }
-        Mock Get-CIPPBaselineDefinition { [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout' } }
+        Mock Get-CIPPBaselineDefinition { [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout'; cat = 'Entra (AAD) Standards'; impact = 'Medium Impact'; impactColour = 'warning' } }
         Mock Get-CIPPAzDataTableEntity {
             @(
                 # Added at the version CyberDrain still publishes.
@@ -59,12 +59,16 @@ Describe 'Invoke-ListManagedBaselineTemplates' {
         @($Response.Body.Results)[0].id | Should -BeOfType [string]
     }
 
-    It 'shows each stage with the friendly name of its standards' {
+    It 'shows each stage with the name, category and impact of its standards' {
         $Row = (Invoke-ListManagedBaselineTemplates -Request $script:Request).Body.Results | Where-Object { $_.id -eq 'sample-identity-essentials' }
 
         $Row.stages[0].name | Should -Be 'Baseline'
-        $Row.stages[0].standards | Should -Contain 'Configure Smart Lockout'
-        $Row.stages[0].standards | Should -Contain 'PasswordExpireDisabled'
+        $Known = $Row.stages[0].standards | Where-Object { $_.name -eq 'SmartLockout' }
+        $Known.label | Should -Be 'Configure Smart Lockout'
+        $Known.category | Should -Be 'Entra (AAD) Standards'
+        $Known.impact | Should -Be 'Medium Impact'
+        $Known.impactColour | Should -Be 'warning'
+        ($Row.stages[0].standards | Where-Object { $_.name -eq 'PasswordExpireDisabled' }).label | Should -Be 'PasswordExpireDisabled'
         $Row.tags | Should -Be @('Identity', 'All sizes')
     }
 

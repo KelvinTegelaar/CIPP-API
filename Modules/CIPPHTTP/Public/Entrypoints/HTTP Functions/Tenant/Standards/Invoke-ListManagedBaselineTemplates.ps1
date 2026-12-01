@@ -21,9 +21,9 @@ function Invoke-ListManagedBaselineTemplates {
         foreach ($Row in (Get-CIPPAzDataTableEntity @RolloutTable -Filter "PartitionKey eq 'rollout'")) {
             if ($Row.ManagedId -and "$($Row.ManagedKind)" -ne 'custom') { $Added["$($Row.ManagedId)"] = $Row }
         }
-        $Labels = @{}
+        $Definitions = @{}
         foreach ($Definition in @(Get-CIPPBaselineDefinition)) {
-            if ($Definition.name) { $Labels["$($Definition.name)"] = "$($Definition.label ?? $Definition.name)" }
+            if ($Definition.name) { $Definitions["$($Definition.name)"] = $Definition }
         }
 
         $Rows = foreach ($Entry in $Catalog) {
@@ -48,7 +48,16 @@ function Invoke-ListManagedBaselineTemplates {
                 stages          = @(foreach ($Stage in @($Entry.stages)) {
                         [PSCustomObject]@{
                             name      = $Stage.name
-                            standards = @(foreach ($Standard in @($Stage.standards)) { $Labels["$Standard"] ?? "$Standard" })
+                            standards = @(foreach ($Standard in @($Stage.standards)) {
+                                    $Definition = $Definitions["$Standard"]
+                                    [PSCustomObject]@{
+                                        name         = "$Standard"
+                                        label        = "$($Definition.label ?? $Standard)"
+                                        category     = "$($Definition.cat)"
+                                        impact       = "$($Definition.impact)"
+                                        impactColour = "$($Definition.impactColour)"
+                                    }
+                                })
                         }
                     })
             }

@@ -13,6 +13,7 @@ BeforeAll {
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev) }
     function Get-Tenants { param($TenantFilter) }
     function Get-CIPPBaselineDefinition { param($Name) }
+    . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Baselines/Get-CIPPBaselineSettingVariable.ps1')
     function Start-CIPPManagedBaselineRecommendationScan { param($Tenant, $StartedBy) }
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Baselines/Test-CIPPManagedBaselinesEnabled.ps1')
@@ -104,6 +105,36 @@ Describe 'Managed baseline recommendations endpoints' {
         ($Body.Results[1] | ConvertTo-Json -Depth 5 -Compress) | Should -Match '"differsOn":\[\]'
         ($Body.Results[1] | ConvertTo-Json -Depth 5 -Compress) | Should -Match '"differences":\[\]'
         $Body.Metadata.scan.compared | Should -Be 4
+    }
+
+    It 'names a setting and its choices the way the definition does' {
+        $script:Rows = @(
+            [pscustomobject]@{ RowKey = 'scan'; ScanId = 'scan-2'; Status = 'Finished'; FinishedAt = 200 }
+            [pscustomobject]@{ RowKey = 'rec-Sharing'; ScanId = 'scan-2'; Standard = 'Sharing'; Status = 'Recommended'; Differences = '[{"Property":"allowedToCreateApps","ExpectedValue":false,"ReceivedValue":true},{"Property":"lockoutThreshold","ExpectedValue":5,"ReceivedValue":10},{"Property":"DefaultSharingLinkType","ExpectedValue":1,"ReceivedValue":3},{"Property":"mode","ExpectedValue":"Enforce","ReceivedValue":"Audit"},{"Property":"other.thing","ExpectedValue":1,"ReceivedValue":2}]' }
+        )
+        Mock Get-CIPPBaselineDefinition {
+            [pscustomobject]@{
+                name        = 'Sharing'
+                expected    = [pscustomobject]@{ allowedToCreateApps = '%allowAppCreation%'; mode = '%Mode%' }
+                valueLabels = [pscustomobject]@{ DefaultSharingLinkType = [pscustomobject]@{ '1' = 'Direct'; '3' = 'Anyone' } }
+                variables   = [pscustomobject]@{
+                    allowAppCreation = [pscustomobject]@{ label = 'Allow users to create app registrations' }
+                    LockoutThreshold = [pscustomobject]@{ label = 'Lockout Threshold (failed attempts)' }
+                    Mode             = [pscustomobject]@{ label = 'Exclude guests?'; options = @([pscustomobject]@{ label = 'Enforced'; value = 'Enforce' }, [pscustomobject]@{ label = 'Audit only'; value = 'Audit' }) }
+                }
+            }
+        }
+
+        $Differences = (Invoke-ListManagedBaselineRecommendations -Request (& $script:Get @{ tenantFilter = 'contoso.com' })).Body.Results[0].differences
+
+        $Differences.Property | Should -Be @('allowedToCreateApps', 'lockoutThreshold', 'DefaultSharingLinkType', 'mode', 'other.thing')
+        $Differences.Label | Should -Be @('Allow users to create app registrations', 'Lockout Threshold (failed attempts)', '', '', '')
+        $Differences[0].ExpectedValue | Should -BeFalse
+        $Differences[2].ExpectedText | Should -Be 'Direct'
+        $Differences[2].ReceivedText | Should -Be 'Anyone'
+        $Differences[3].ExpectedText | Should -Be 'Enforced'
+        $Differences[3].ReceivedText | Should -Be 'Audit only'
+        $Differences[4].ExpectedText | Should -Be ''
     }
 
     It 'builds the prepared baseline as one stage with remediation off' {
