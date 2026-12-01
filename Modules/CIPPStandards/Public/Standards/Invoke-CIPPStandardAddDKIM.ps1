@@ -94,6 +94,7 @@ function Invoke-CIPPStandardAddDKIM {
         '*.msteams.8x8.com'
         '*.ucconnect.co.uk'
         '*.teams-sbc.dk'
+        '*.client.inkyphishfence.com'
     )
 
     $AllDomains = foreach ($DomainName in ($BatchResults | Where-Object { $_.DomainName }).DomainName) {
