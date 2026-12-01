@@ -39,6 +39,23 @@ Describe 'New-CIPPDeviceAction - removePrimaryUser' {
     }
 }
 
+Describe 'New-CIPPDeviceAction - delete' {
+    BeforeEach {
+        Mock -CommandName Write-LogMessage -MockWith { }
+        Mock -CommandName New-GraphPOSTRequest -MockWith { }
+    }
+
+    It 'returns and logs a success message' {
+        $Result = New-CIPPDeviceAction -Action 'delete' -DeviceFilter 'device-guid' -TenantFilter 'contoso.com'
+
+        $Result | Should -Be 'Deleted device device-guid'
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $uri -eq 'https://graph.microsoft.com/beta/deviceManagement/managedDevices/device-guid' -and $type -eq 'DELETE'
+        }
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $message -eq 'Deleted device device-guid' }
+    }
+}
+
 Describe 'New-CIPPDeviceAction - action names' {
     BeforeEach {
         Mock -CommandName Write-LogMessage -MockWith { }

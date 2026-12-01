@@ -17,6 +17,7 @@ function New-CIPPDeviceAction {
     try {
         if ($Action -eq 'delete') {
             $null = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices/$DeviceFilter" -type DELETE -tenantid $TenantFilter
+            $Result = "Deleted device $DeviceFilter"
         } elseif ($Action -eq 'offboardMDEDevice') {
             # DeviceFilter carries the Entra device id here, not the Intune managedDevice id
             $Result = Invoke-CIPPMDEOffboard -AzureADDeviceId $DeviceFilter -TenantFilter $TenantFilter
