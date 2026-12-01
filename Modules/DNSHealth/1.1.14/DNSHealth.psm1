@@ -760,6 +760,9 @@ function Add-MailProvider {
     .PARAMETER SpfInclude
     The SPF include domain for this provider. Use {0}, {1}, etc. for string formatting with SpfReplace values.
 
+    .PARAMETER SpfMatch
+    Optional regular expression matched against the SPF record's include domains, for providers whose include varies per customer. When it matches, the expected include counts as present.
+
     .PARAMETER SpfReplace
     Array of variable names to replace in SpfInclude. Can reference named capture groups from MxMatch or reserved variables like 'DomainNameDashNotation'.
 
@@ -778,8 +781,12 @@ function Add-MailProvider {
     .PARAMETER DkimComment
     URL to documentation for DKIM configuration
 
+    .PARAMETER Provider
+    One or more providers to add, as hashtables or objects using the same property names as the other parameters.
+    Name and MxMatch are required per entry. An invalid entry is reported as an error and skipped; the rest are still added.
+
     .PARAMETER Force
-    Overwrites an existing custom provider with the same name
+    Overwrites an existing custom provider with the same name (applies to every entry with -Provider)
 
     .EXAMPLE
     PS> Add-MailProvider -Name "Custom Provider" -MxMatch "mail\.customprovider\.com" -SpfInclude "spf.customprovider.com" -Selectors @("selector1", "selector2")
@@ -796,38 +803,53 @@ function Add-MailProvider {
 
     Adds a provider using pipeline input from a hashtable.
 
+    .EXAMPLE
+    PS> $Rows = @(
+    >>     @{ Name = "Provider1"; MxMatch = "mx\.provider1\.com"; SpfInclude = "spf.provider1.com"; Selectors = @("default") }
+    >>     @{ Name = "Provider2"; MxMatch = "mx\.provider2\.com"; SpfInclude = "spf.provider2.com" }
+    >> )
+    PS> Add-MailProvider -Provider $Rows -Force
+
+    Adds several providers in one call; -Force overwrites existing custom providers with the same names.
+
     .NOTES
     Custom providers are stored in module scope for the current session.
     They take precedence over built-in providers and work in serverless environments.
     #>
-    [CmdletBinding(SupportsShouldProcess)]
+    [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'Provider')]
     param(
-        [Parameter(Mandatory = $true, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $true, ValueFromPipelineByPropertyName = $true)]
         [string]$Name,
 
-        [Parameter(Mandatory = $true, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $true, ValueFromPipelineByPropertyName = $true)]
         [string]$MxMatch,
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [string]$SpfInclude = '',
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [string]$SpfMatch = '',
+
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [string[]]$SpfReplace = @(),
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [string[]]$Selectors = @(),
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [int]$MinimumSelectorPass = 1,
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [string]$MxComment = '',
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [string]$SpfComment = '',
 
-        [Parameter(Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
+        [Parameter(ParameterSetName = 'Named', Mandatory = $false, ValueFromPipelineByPropertyName = $true)]
         [string]$DkimComment = '',
+
+        [Parameter(ParameterSetName = 'Provider', Mandatory = $true, ValueFromPipeline = $true)]
+        [object[]]$Provider,
 
         [Parameter(Mandatory = $false)]
         [switch]$Force
@@ -839,32 +861,72 @@ function Add-MailProvider {
     }
 
     process {
-        # Check if provider already exists
-        if ($script:CustomMailProviders.ContainsKey($Name) -and -not $Force) {
-            Write-Error "A custom provider named '$Name' already exists. Use -Force to overwrite."
-            return
+        # Normalize both parameter sets to a list of hashtables
+        $Entries = [System.Collections.Generic.List[hashtable]]::new()
+        if ($PSCmdlet.ParameterSetName -eq 'Provider') {
+            foreach ($Item in $Provider) {
+                $Entry = @{}
+                if ($Item -is [System.Collections.IDictionary]) {
+                    foreach ($Key in $Item.Keys) { $Entry[[string]$Key] = $Item[$Key] }
+                } else {
+                    foreach ($Prop in $Item.PSObject.Properties) { $Entry[$Prop.Name] = $Prop.Value }
+                }
+                $Entries.Add($Entry)
+            }
+        } else {
+            $Entries.Add(@{
+                    Name = $Name; MxMatch = $MxMatch; SpfInclude = $SpfInclude; SpfMatch = $SpfMatch; SpfReplace = $SpfReplace
+                    Selectors = $Selectors; MinimumSelectorPass = $MinimumSelectorPass
+                    MxComment = $MxComment; SpfComment = $SpfComment; DkimComment = $DkimComment
+                })
         }
 
-        $Provider = [PSCustomObject]@{
-            Name                = $Name
-            MxMatch             = $MxMatch
-            SpfInclude          = $SpfInclude
-            SpfReplace          = $SpfReplace
-            Selectors           = $Selectors
-            MinimumSelectorPass = $MinimumSelectorPass
-            _MxComment          = $MxComment
-            _SpfComment         = $SpfComment
-            _DkimComment        = $DkimComment
-        }
+        foreach ($Entry in $Entries) {
+            $EntryName = [string]$Entry.Name
+            if (-not $EntryName -or -not $Entry.MxMatch) {
+                Write-Error "Provider entry '$EntryName' is missing Name or MxMatch."
+                continue
+            }
+            try { [void][regex]::new([string]$Entry.MxMatch) } catch {
+                Write-Error "Provider '$EntryName' has an invalid MxMatch regex: $($_.Exception.InnerException.Message)"
+                continue
+            }
+            if ($Entry.SpfMatch) {
+                try { [void][regex]::new([string]$Entry.SpfMatch) } catch {
+                    Write-Error "Provider '$EntryName' has an invalid SpfMatch regex: $($_.Exception.InnerException.Message)"
+                    continue
+                }
+            }
 
-        if ($PSCmdlet.ShouldProcess($Name, 'Add custom mail provider')) {
-            $script:CustomMailProviders[$Name] = $Provider
-            Write-Verbose "Custom mail provider '$Name' added to module scope"
-            return $Provider
+            # Check if provider already exists
+            if ($script:CustomMailProviders.ContainsKey($EntryName) -and -not $Force) {
+                Write-Error "A custom provider named '$EntryName' already exists. Use -Force to overwrite."
+                continue
+            }
+
+            $NewProvider = [PSCustomObject]@{
+                Name                = $EntryName
+                MxMatch             = [string]$Entry.MxMatch
+                SpfInclude          = [string]$Entry.SpfInclude
+                SpfMatch            = [string]$Entry.SpfMatch
+                SpfReplace          = [string[]]@($Entry.SpfReplace | Where-Object { $_ })
+                Selectors           = [string[]]@($Entry.Selectors | Where-Object { $_ })
+                MinimumSelectorPass = if ($null -ne $Entry.MinimumSelectorPass) { [int]$Entry.MinimumSelectorPass } else { 1 }
+                # Provider objects from Get-MailProvider or the JSON files name the comments with a leading underscore
+                _MxComment          = [string]($Entry.MxComment ?? $Entry._MxComment)
+                _SpfComment         = [string]($Entry.SpfComment ?? $Entry._SpfComment)
+                _DkimComment        = [string]($Entry.DkimComment ?? $Entry._DkimComment)
+            }
+
+            if ($PSCmdlet.ShouldProcess($EntryName, 'Add custom mail provider')) {
+                $script:CustomMailProviders[$EntryName] = $NewProvider
+                Write-Verbose "Custom mail provider '$EntryName' added to module scope"
+                $NewProvider
+            }
         }
     }
 }
-#EndRegion './Public/Records/Add-MailProvider.ps1' 123
+#EndRegion './Public/Records/Add-MailProvider.ps1' 185
 #Region './Public/Records/Get-MailProvider.ps1' -1
 
 function Get-MailProvider {
@@ -1555,13 +1617,13 @@ function Read-MXRecord {
     elseif ($Result.Status -ne 0 -or -not ($Result.Answer)) {
         if ($Result.Status -eq 3) {
             $ValidationFails.Add($NoMxValidation) | Out-Null
-            $MXResults.MailProvider = Get-Content "$($MyInvocation.MyCommand.Module.ModuleBase)\MailProviders\Null.json" | ConvertFrom-Json
+            $MXResults.MailProvider = Get-MailProvider -Name 'Null' | Select-Object -First 1
             $MXResults.Selectors = $MXResults.MailProvider.Selectors
         }
 
         else {
             $ValidationFails.Add($NoMxValidation) | Out-Null
-            $MXResults.MailProvider = Get-Content "$($MyInvocation.MyCommand.Module.ModuleBase)\MailProviders\Null.json" | ConvertFrom-Json
+            $MXResults.MailProvider = Get-MailProvider -Name 'Null' | Select-Object -First 1
             $MXResults.Selectors = $MXResults.MailProvider.Selectors
         }
         $MXRecords = $null
@@ -1583,49 +1645,45 @@ function Read-MXRecord {
         $MXRecords = $MXRecords | Sort-Object -Property Priority
 
         # Attempt to identify mail provider based on MX record
-        if (Test-Path "$($MyInvocation.MyCommand.Module.ModuleBase)\MailProviders") {
-            $ReservedVariables = @{
-                'DomainNameDashNotation' = $Domain -replace '\.', '-'
-            }
-            if ($MXRecords.Hostname -eq '') {
-                $ValidationFails.Add($NoMxValidation) | Out-Null
-                $MXResults.MailProvider = Get-Content "$($MyInvocation.MyCommand.Module.ModuleBase)\MailProviders\Null.json" | ConvertFrom-Json
-            }
+        $ReservedVariables = @{
+            'DomainNameDashNotation' = $Domain -replace '\.', '-'
+        }
+        if ($MXRecords.Hostname -eq '') {
+            $ValidationFails.Add($NoMxValidation) | Out-Null
+            $MXResults.MailProvider = Get-MailProvider -Name 'Null' | Select-Object -First 1
+        }
 
-            else {
-                $ProviderList = Get-ChildItem "$($MyInvocation.MyCommand.Module.ModuleBase)\MailProviders" -Exclude '_template.json' | ForEach-Object {
-                    try { Get-Content $_ | ConvertFrom-Json -ErrorAction Stop }
-                    catch { Write-Verbose $_.Exception.Message }
-                }
-                $ProviderMatched = $false
-                foreach ($Record in $MXRecords) {
-                    foreach ($Provider in $ProviderList) {
-                        try {
-                            if ($Record.Hostname -match $Provider.MxMatch) {
-                                $MXResults.MailProvider = $Provider
-                                if (($Provider.SpfReplace | Measure-Object | Select-Object -ExpandProperty Count) -gt 0) {
-                                    $ReplaceList = [System.Collections.Generic.List[string]]::new()
-                                    foreach ($Var in $Provider.SpfReplace) {
-                                        if ($ReservedVariables.Keys -contains $Var) {
-                                            $ReplaceList.Add($ReservedVariables.$Var) | Out-Null
-                                        } else {
-                                            $ReplaceList.Add($Matches.$Var) | Out-Null
-                                        }
+        else {
+            # Custom providers come first, then built-ins; first match wins
+            $ProviderList = @(Get-MailProvider)
+            $ProviderMatched = $false
+            foreach ($Record in $MXRecords) {
+                foreach ($Provider in $ProviderList) {
+                    try {
+                        if ($Record.Hostname -match $Provider.MxMatch) {
+                            $MXResults.MailProvider = $Provider
+                            if (($Provider.SpfReplace | Measure-Object | Select-Object -ExpandProperty Count) -gt 0) {
+                                $ReplaceList = [System.Collections.Generic.List[string]]::new()
+                                foreach ($Var in $Provider.SpfReplace) {
+                                    if ($ReservedVariables.Keys -contains $Var) {
+                                        $ReplaceList.Add($ReservedVariables.$Var) | Out-Null
+                                    } else {
+                                        $ReplaceList.Add($Matches.$Var) | Out-Null
                                     }
                                 }
-
-                                $ExpectedInclude = $Provider.SpfInclude -f ($ReplaceList -join ', ')
-                                # Set ExpectedInclude and Selector fields based on provider details
-                                $MXResults.ExpectedInclude = $ExpectedInclude
-                                $MXResults.Selectors = $Provider.Selectors
-                                $ProviderMatched = $true
-                                break
                             }
-                        } catch { Write-Verbose $_.Exception.Message }
-                    }
-                    if ($ProviderMatched) {
-                        break
-                    }
+
+                            $ExpectedInclude = $Provider.SpfInclude -f ($ReplaceList -join ', ')
+                            # Set ExpectedInclude and Selector fields based on provider details
+                            $MXResults.ExpectedInclude = $ExpectedInclude
+                            $MXResults.Selectors = $Provider.Selectors
+                            $ProviderMatched = $true
+                            break
+                        }
+                    } catch { Write-Verbose $_.Exception.Message }
+                }
+                if ($ProviderMatched) {
+                    break
                 }
             }
         }
@@ -1636,7 +1694,7 @@ function Read-MXRecord {
     $MXResults.Records = @($MXResults.Records)
     $MXResults
 }
-#EndRegion './Public/Records/Read-MXRecord.ps1' 157
+#EndRegion './Public/Records/Read-MXRecord.ps1' 153
 #Region './Public/Records/Read-NSRecord.ps1' -1
 
 function Read-NSRecord {

@@ -29,6 +29,7 @@ function Push-DomainAnalyserDomain {
         $Resolver = 'Google'
     }
     Set-DnsResolver -Resolver $Resolver
+    Register-CIPPMailProviders
 
     $Domain = $DomainObject.RowKey
     # Microsoft hosts the DNS for onmicrosoft.com domains, so DNSSEC and MTA-STS cannot be configured and are not scored

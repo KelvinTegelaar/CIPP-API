@@ -26,6 +26,7 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($Context, $Filter, $Property) }
     function Add-CIPPAzDataTableEntity { param($Context, $Entity, [switch]$Force) }
     function Set-DnsResolver { param($Resolver) }
+    function Register-CIPPMailProviders { param([switch]$Force) }
     function Test-CIPPAccess { param($Request, [switch]$TenantList, [switch]$GroupList) }
     function Select-CippAllowedTenantData { param([Parameter(ValueFromPipeline)]$InputObject, $TenantProperty) process { $InputObject } }
     function Get-CippRequestAllowedPermissions { }
@@ -58,9 +59,16 @@ Describe 'Invoke-ListDomainHealth - saving custom DKIM selectors' {
         }
         Mock -CommandName Add-CIPPAzDataTableEntity -MockWith { $script:Saved = $Entity }
         Mock -CommandName Set-DnsResolver -MockWith { }
+        Mock -CommandName Register-CIPPMailProviders -MockWith { }
         Mock -CommandName Test-CIPPAccess -MockWith { , @('AllTenants') }
         Mock -CommandName Read-DkimRecord -MockWith { [pscustomobject]@{ Domain = $Domain; Selectors = @($Selectors) } }
         Mock -CommandName Write-LogMessage -MockWith { }
+    }
+
+    It 'loads custom mail providers before the lookup' {
+        Mock -CommandName Get-CippRequestAllowedPermissions -MockWith { , @('Tenant.DomainAnalyser.Read') }
+        Invoke-ListDomainHealth -Request (New-DkimRequest) -TriggerMetadata $null | Out-Null
+        Should -Invoke -CommandName Register-CIPPMailProviders -Times 1 -Exactly
     }
 
     It 'saves the selectors when the caller holds Tenant.DomainAnalyser.ReadWrite' {
