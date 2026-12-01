@@ -184,8 +184,11 @@ function Get-CIPPSPOAdminListData {
                 }
                 foreach ($Field in @('StorageUsed', 'NumOfFiles', 'StorageQuota')) {
                     if ($null -ne $Props[$Field]) {
+                        # The plain value is display text grouped per tenant locale ("3.332.263.219.860"); its dotted twin is invariant.
+                        $Dotted = $Props["$Field."]
+                        $Coerced = if ($null -ne $Dotted) { ConvertTo-SPOAdminListInt64 -Raw $Dotted.Value }
                         $Value = $Row.$Field
-                        $Coerced = ConvertTo-SPOAdminListInt64 -Raw $Value
+                        if ($null -eq $Coerced) { $Coerced = ConvertTo-SPOAdminListInt64 -Raw $Value }
                         if ($null -ne $Coerced -or ($Value -is [string] -and -not [string]::IsNullOrWhiteSpace($Value))) {
                             $Props.Remove($Field)
                             $Props.Add([psnoteproperty]::new($Field, $Coerced))
