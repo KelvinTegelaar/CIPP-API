@@ -4063,6 +4063,7 @@
         "tags": [
           "Email-Exchange > Transport"
         ],
+        "description": "Saves an Exchange connector template, either from a connector row or from a PowerShellCommand parameter set. GUID with PowerShellCommand overwrites that template.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4071,11 +4072,18 @@
                 "type": "object",
                 "properties": {
                   "cippconnectortype": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Inbound or Outbound"
+                  },
+                  "GUID": {
+                    "type": "string",
+                    "description": "GUID overwrites that template, honoured only alongside PowerShellCommand: a posted connector row carries the connector's own Guid."
                   },
                   "name": {
-                    "type": "string",
-                    "description": "Posted from the row action; without a name the template lists blank."
+                    "type": "string"
+                  },
+                  "PowerShellCommand": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -4099,14 +4107,14 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -10102,6 +10110,7 @@
         "tags": [
           "Email-Exchange > Transport"
         ],
+        "description": "Enables or disables an Exchange Online connector (State), or updates its settings with the connector fields supplied in the body.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10119,7 +10128,8 @@
                     "type": "string"
                   },
                   "Type": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Inbound or Outbound"
                   }
                 },
                 "required": [
@@ -10133,7 +10143,7 @@
           {
             "name": "GUID",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -10152,6 +10162,7 @@
           {
             "name": "Type",
             "in": "query",
+            "description": "Inbound or Outbound",
             "required": false,
             "schema": {
               "type": "string"
@@ -10169,14 +10180,14 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
