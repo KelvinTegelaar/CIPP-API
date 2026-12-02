@@ -263,6 +263,131 @@ Describe 'Get-CIPPBaselineExchangeConnectorTemplateState' {
         Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $false; connectorBody = ([PSCustomObject]@{ name = 'To Partner' }); direction = 'outbound'; existingIdentity = '' })
         Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'New-outboundconnector' }
     }
+
+    Context 'settings' {
+        # The template's settings are graded once the connector is found. These pin the
+        # normalisation: a compare that trips on Exchange's own formatting reports drift forever.
+        BeforeAll {
+            $script:InItem = [PSCustomObject]@{ Variables = [PSCustomObject]@{ exConnectorTemplate = 'tpl-in' } }
+            function Set-InboundTemplate { param($Json) $script:InboundJson = $Json }
+            function Get-InboundState {
+                param([hashtable]$Connector)
+                $script:InboundConnector = $Connector
+                Get-CIPPBaselineExchangeConnectorTemplateState -Item $script:InItem -TenantFilter $script:Tenant
+            }
+        }
+        BeforeEach {
+            Mock Get-CIPPDbItem { [PSCustomObject]@{ RowKey = 'ExoInboundConnector-Count'; DataCount = 1 } }
+            Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ RowKey = 'tpl-in'; direction = 'Inbound'; JSON = $script:InboundJson } }
+            Mock New-CIPPDbRequest { if ($Type -eq 'ExoInboundConnector') { @($script:InboundConnector | ConvertTo-Cached) } else { @() } }
+        }
+
+        It 'is compliant when the connector matches after normalisation' {
+            Set-InboundTemplate '{"name":"Gateway","Enabled":true,"ConnectorType":"Partner","SenderDomains":["Contoso.com","*.fabrikam.com"],"SenderIPAddresses":["185.58.84.10"],"RequireTls":false,"EFSkipLastIP":true}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; Enabled = $true; ConnectorType = 'Partner'; SenderDomains = @('smtp:*.fabrikam.com;1', 'smtp:contoso.com;1'); SenderIPAddresses = @('185.58.84.10'); RequireTls = $false; EFSkipLastIP = $true; EFSkipIPs = @(); EFUsers = $null }
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+            $Prepared.Expected.SenderDomains | Should -Be '*.fabrikam.com, contoso.com'
+        }
+
+        It 'reports drift when Enhanced Filtering was turned off by hand' {
+            Set-InboundTemplate '{"name":"Gateway","EFSkipLastIP":true}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; EFSkipLastIP = $false; EFSkipIPs = @(); EFUsers = @() }
+            $Prepared.Current.EFSkipLastIP | Should -BeFalse
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        }
+
+        It 'reads omitted Enhanced Filtering fields as off when the template sets one' {
+            Set-InboundTemplate '{"name":"Gateway","EFSkipLastIP":false}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; EFSkipLastIP = $false; EFSkipIPs = @('185.58.85.0/24'); EFUsers = @() }
+            $Prepared.Expected.EFSkipIPs | Should -Be ''
+            $Prepared.Current.EFSkipIPs | Should -Be '185.58.85.0/24'
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        }
+
+        It 'does not grade settings the template is silent on' {
+            Set-InboundTemplate '{"name":"Gateway","Enabled":true,"Comment":""}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; Enabled = $true; Comment = 'tuned by hand'; RequireTls = $true; EFSkipLastIP = $true; EFSkipIPs = @(); EFUsers = @() }
+            $Prepared.Expected.PSObject.Properties.Name | Should -Be @('deployed', 'Enabled')
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+        }
+
+        It 'grades only presence while the connector is missing' {
+            Set-InboundTemplate '{"name":"Gateway","EFSkipLastIP":true}'
+            $Prepared = Get-InboundState @{ Identity = 'Different'; EFSkipLastIP = $true }
+            $Prepared.Expected.PSObject.Properties.Name | Should -Be @('deployed')
+        }
+
+        It 'matches IP ranges the way Exchange stores them' {
+            Set-InboundTemplate '{"name":"Gateway","SenderIPAddresses":["185.58.84.77/24","185.58.90.5/32"],"EFSkipLastIP":false,"EFSkipIPs":["185.58.85.9/24","185.58.86.7"]}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; SenderIPAddresses = @('185.58.90.5', '185.58.84.0/24'); EFSkipLastIP = $false; EFSkipIPs = @('185.58.85.0/24', '185.58.86.7/32'); EFUsers = @() }
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+            $Prepared.Expected.SenderIPAddresses | Should -Be '185.58.84.0/24, 185.58.90.5'
+        }
+
+        It 'matches IPv6 skip addresses the way Exchange stores them' {
+            Set-InboundTemplate '{"name":"Gateway","EFSkipLastIP":false,"EFSkipIPs":["2A01:111:F400:7C00::5/48","2a01:0111:f400:0000:0000:0000:0000:0001","10.1.2.3/0"]}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; EFSkipLastIP = $false; EFSkipIPs = @('2a01:111:f400::/48', '2a01:111:f400::1', '0.0.0.0/0'); EFUsers = @() }
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+            $Prepared.Expected.EFSkipIPs | Should -Be '0.0.0.0/0, 2a01:111:f400::/48, 2a01:111:f400::1'
+        }
+
+        It 'still reports a different IP range' {
+            Set-InboundTemplate '{"name":"Gateway","SenderIPAddresses":["185.58.84.0/24"]}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; SenderIPAddresses = @('185.58.84.0/25') }
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        }
+
+        It 'compares certificate domains case-insensitively and reads text flags' {
+            Set-InboundTemplate '{"name":"Gateway","TlsSenderCertificateName":"*.Contoso.COM","RequireTls":"false","Enabled":"true"}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; TlsSenderCertificateName = '*.contoso.com'; RequireTls = $false; Enabled = $true }
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+        }
+
+        It 'does not grade sender IPs or Require TLS when the template names trusted organisations' {
+            Set-InboundTemplate '{"name":"Gateway","SenderIPAddresses":["185.58.84.10"],"RequireTls":false,"TrustedOrganizations":["contoso.onmicrosoft.com"]}'
+            $Prepared = Get-InboundState @{ Identity = 'Gateway'; SenderIPAddresses = @(); RequireTls = $true; TrustedOrganizations = @('smtp:contoso.onmicrosoft.com;1') }
+            $Prepared.Expected.PSObject.Properties.Name | Should -Be @('deployed', 'TrustedOrganizations')
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+        }
+
+        It 'grades sender rewriting only on an on-premises outbound connector' {
+            Mock Get-CIPPDbItem { [PSCustomObject]@{ RowKey = 'ExoOutboundConnector-Count'; DataCount = 1 } }
+            Mock New-CIPPDbRequest { if ($Type -eq 'ExoOutboundConnector') { @(@{ Identity = 'Out'; ConnectorType = 'Partner'; SenderRewritingEnabled = $true; MtaStsMode = 'Opportunistic' } | ConvertTo-Cached) } else { @() } }
+            Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ RowKey = 'tpl-in'; direction = 'Outbound'; JSON = '{"name":"Out","ConnectorType":"Partner","SenderRewritingEnabled":false,"MtaStsMode":"None"}' } }
+            $Prepared = Get-CIPPBaselineExchangeConnectorTemplateState -Item $script:InItem -TenantFilter $script:Tenant
+            $Prepared.Expected.PSObject.Properties.Name | Should -Be @('deployed', 'ConnectorType', 'MtaStsMode')
+            (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        }
+    }
+
+    Context 'rewrite' {
+        BeforeEach { Mock New-ExoRequest { } }
+
+        It 'leaves the comment alone when the template has none' {
+            Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $true; connectorBody = ([PSCustomObject]@{ name = 'Gateway'; comment = '' }); direction = 'inbound'; existingIdentity = 'Gateway' })
+            Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdParams.PSObject.Properties.Name -notcontains 'comment' }
+        }
+
+        It 'clears omitted Enhanced Filtering lists on a rewrite' {
+            Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $true; connectorBody = ([PSCustomObject]@{ name = 'Gateway'; EFSkipLastIP = $true }); direction = 'inbound'; existingIdentity = 'Gateway' })
+            Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter {
+                $cmdParams.EFSkipLastIP -eq $true -and $cmdParams.EFSkipIPs -is [string[]] -and $cmdParams.EFSkipIPs.Count -eq 0 -and $cmdParams.EFUsers.Count -eq 0
+            }
+        }
+
+        It 'clears the sender certificate name when the template turns Require TLS off without naming one' {
+            Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $true; connectorBody = ([PSCustomObject]@{ name = 'Gateway'; RequireTls = $false }); direction = 'inbound'; existingIdentity = 'Gateway' })
+            Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdParams.PSObject.Properties.Name -contains 'TlsSenderCertificateName' -and $null -eq $cmdParams.TlsSenderCertificateName }
+            Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $true; connectorBody = ([PSCustomObject]@{ name = 'Gateway'; RequireTls = $true }); direction = 'inbound'; existingIdentity = 'Gateway' })
+            Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdParams.PSObject.Properties.Name -notcontains 'TlsSenderCertificateName' }
+        }
+
+        It 'adds no Enhanced Filtering fields to a template that sets none, or to a new connector' {
+            Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $true; connectorBody = ([PSCustomObject]@{ name = 'Gateway'; RequireTls = $true }); direction = 'inbound'; existingIdentity = 'Gateway' })
+            Invoke-CIPPBaselineExchangeConnectorTemplate -Remediate $null -TenantFilter $script:Tenant -Current ([PSCustomObject]@{ deployed = $false; connectorBody = ([PSCustomObject]@{ name = 'Gateway'; EFSkipLastIP = $true }); direction = 'inbound'; existingIdentity = '' })
+            Should -Invoke New-ExoRequest -Times 2 -Exactly -ParameterFilter { $cmdParams.PSObject.Properties.Name -notcontains 'EFSkipIPs' }
+        }
+    }
 }
 
 Describe 'Get-CIPPBaselineDeployContactTemplatesState' {

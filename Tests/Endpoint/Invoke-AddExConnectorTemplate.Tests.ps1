@@ -48,6 +48,15 @@ Describe 'Invoke-AddExConnectorTemplate' {
         $Saved.PSObject.Properties.Name | Should -Not -Contain 'Identity'
     }
 
+    It 'stores the request name when the parameters do not carry one' {
+        $null = Invoke-AddExConnectorTemplate -Request (New-TemplateRequest @{
+                name              = 'Top level name'
+                cippconnectortype = 'Outbound'
+                PowerShellCommand = '{"UseMXRecord":true}'
+            }) -TriggerMetadata $null
+        ($script:LastEntity.JSON | ConvertFrom-Json).name | Should -Be 'Top level name'
+    }
+
     It 'creates a new template from the form under a new GUID' {
         $Response = Invoke-AddExConnectorTemplate -Request (New-TemplateRequest @{
                 name              = 'Smart host'
