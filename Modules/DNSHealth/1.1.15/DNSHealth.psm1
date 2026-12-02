@@ -26,6 +26,62 @@ function Get-DomainMacros {
     $MacroExpand
 }
 #EndRegion './Private/Get-DomainMacros.ps1' 26
+#Region './Private/Get-OrganizationalDomain.ps1' -1
+
+function Get-OrganizationalDomain {
+    <#
+    .SYNOPSIS
+    Returns the organizational (registrable) domain for a name
+
+    .DESCRIPTION
+    Uses the bundled Public Suffix List to find the public suffix, then returns the suffix plus one label.
+    Returns nothing when the name is itself a public suffix.
+
+    .PARAMETER Domain
+    Domain name to evaluate
+
+    .EXAMPLE
+    PS> Get-OrganizationalDomain -Domain 'mail.example.co.za'
+    example.co.za
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Domain
+    )
+
+    if (-not $script:PublicSuffixRules) {
+        $ModuleBase = $MyInvocation.MyCommand.Module.ModuleBase
+        $Idn = [System.Globalization.IdnMapping]::new()
+        $Rules = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($Line in [System.IO.File]::ReadLines((Join-Path $ModuleBase 'public_suffix_list.dat'))) {
+            $Rule = $Line.Trim()
+            if (-not $Rule -or $Rule.StartsWith('//')) { continue }
+            # Rules are stored in punycode so they match queried names.
+            $Prefix = ''
+            if ($Rule.StartsWith('!')) { $Prefix = '!'; $Rule = $Rule.Substring(1) }
+            elseif ($Rule.StartsWith('*.')) { $Prefix = '*.'; $Rule = $Rule.Substring(2) }
+            $null = $Rules.Add($Prefix + $Idn.GetAscii($Rule))
+        }
+        $script:PublicSuffixRules = $Rules
+    }
+
+    $Labels = $Domain.Trim('.').Split('.')
+    # An unlisted TLD is a public suffix on its own.
+    $SuffixLabels = 1
+    for ($i = 0; $i -lt $Labels.Count; $i++) {
+        $Candidate = $Labels[$i..($Labels.Count - 1)] -join '.'
+        $Remaining = $Labels.Count - $i
+        if ($script:PublicSuffixRules.Contains("!$Candidate")) { $SuffixLabels = $Remaining - 1; break }
+        if ($script:PublicSuffixRules.Contains($Candidate)) { $SuffixLabels = $Remaining; break }
+        if ($Remaining -gt 1 -and $script:PublicSuffixRules.Contains('*.' + ($Labels[($i + 1)..($Labels.Count - 1)] -join '.'))) { $SuffixLabels = $Remaining; break }
+    }
+
+    if ($Labels.Count -gt $SuffixLabels) {
+        $Labels[($Labels.Count - $SuffixLabels - 1)..($Labels.Count - 1)] -join '.'
+    }
+}
+#EndRegion './Private/Get-OrganizationalDomain.ps1' 54
 #Region './Private/Get-RsaPublicKeyInfo.ps1' -1
 
 function Get-RsaPublicKeyInfo {
@@ -390,10 +446,14 @@ function Read-DmarcPolicy {
     }
 
     # A subdomain without its own record is covered by the nearest parent's subdomain policy (RFC 7489 6.6.3).
+    # The walk stops at the organizational domain; a record published on a public suffix does not apply.
     $PolicyDomain = $Domain
     if ($RecordCount -eq 0 -and $Query.Status -in 0, 3) {
         $Labels = $Domain.Split('.')
-        for ($i = 1; $i -le $Labels.Count - 2; $i++) {
+        $OrgDomain = Get-OrganizationalDomain -Domain $Domain
+        $ParentCount = 0
+        if ($OrgDomain) { $ParentCount = $Labels.Count - $OrgDomain.Split('.').Count }
+        for ($i = 1; $i -le $ParentCount; $i++) {
             $Parent = $Labels[$i..($Labels.Count - 1)] -join '.'
             $ParentQuery = Resolve-DnsHttpsQuery -RecordType 'TXT' -Domain "_dmarc.$Parent" -ErrorAction Stop
             $ParentRecords = @($ParentQuery.Answer | Where-Object { $_.data -match '^v=DMARC1' })
@@ -411,6 +471,10 @@ function Read-DmarcPolicy {
             }
         }
     }
+
+    # Report addresses inside the same organizational domain need no external authorization record (RFC 7489 7.1).
+    $PolicyOrgDomain = Get-OrganizationalDomain -Domain $PolicyDomain
+    if (-not $PolicyOrgDomain) { $PolicyOrgDomain = $PolicyDomain }
 
     if ($Query.Status -eq 2 -and $Query.AD -eq $false) {
         $ValidationFails.Add('DNSSEC validation failed.') | Out-Null
@@ -465,7 +529,7 @@ function Read-DmarcPolicy {
                     else {
                         $ReportEmailsSet = $true
                         if ($MailTo -match '^mailto:(?<Email>.+@(?<Domain>[^!]+?))(?:!(?<SizeLimit>[0-9]+[kmgt]?))?$') {
-                            if ($ReportDomains -notcontains $Matches.Domain -and $Matches.Domain -ne $PolicyDomain) {
+                            if ($ReportDomains -notcontains $Matches.Domain -and (Get-OrganizationalDomain -Domain $Matches.Domain) -ne $PolicyOrgDomain) {
                                 $ReportDomains.Add($Matches.Domain) | Out-Null
                             }
                             $DmarcAnalysis.ReportingEmails.Add($Matches.Email) | Out-Null
@@ -487,7 +551,7 @@ function Read-DmarcPolicy {
                     if ($MailTo -notmatch '^mailto:') { $ValidationFails.Add("Forensic report email must begin with 'mailto:', multiple addresses must be separated by commas - found $($Tag.Value)") | Out-Null }
                     else {
                         if ($MailTo -match '^mailto:(?<Email>.+@(?<Domain>[^!]+?))(?:!(?<SizeLimit>[0-9]+[kmgt]?))?$') {
-                            if ($ReportDomains -notcontains $Matches.Domain -and $Matches.Domain -ne $PolicyDomain) {
+                            if ($ReportDomains -notcontains $Matches.Domain -and (Get-OrganizationalDomain -Domain $Matches.Domain) -ne $PolicyOrgDomain) {
                                 $ReportDomains.Add($Matches.Domain) | Out-Null
                             }
                             $DmarcAnalysis.ForensicEmails.Add($Matches.Email) | Out-Null
@@ -598,7 +662,7 @@ function Read-DmarcPolicy {
     # Return DMARC analysis
     $DmarcAnalysis
 }
-#EndRegion './Public/Policies/Read-DmarcPolicy.ps1' 300
+#EndRegion './Public/Policies/Read-DmarcPolicy.ps1' 308
 #Region './Public/Policies/Read-MtaStsPolicy.ps1' -1
 
 function Read-MtaStsPolicy {
@@ -3194,4 +3258,3 @@ function Test-MtaSts {
     $MtaSts
 }
 #EndRegion './Public/Tests/Test-MtaSts.ps1' 68
-

@@ -57,6 +57,14 @@ Describe 'Read-DmarcPolicy parent fallback' {
         Should -Invoke Resolve-DnsHttpsQuery -ModuleName DNSHealth -Times 0 -ParameterFilter { $Domain -eq '_dmarc.com' }
     }
 
+    It 'does not inherit a record published on a public suffix' {
+        $script:Txt['_dmarc.co.za'] = 'v=DMARC1; p=none'
+        $Result = Read-DmarcPolicy -Domain 'example.co.za'
+        $Result.InheritedFrom | Should -BeNullOrEmpty
+        $Result.Record | Should -BeNullOrEmpty
+        $Result.ValidationFails | Should -Contain 'This domain does not have a DMARC record.'
+    }
+
     It 'accepts ~all on a subdomain whose inherited policy is reject at 100%' {
         $script:Txt['mail.contoso.com'] = 'v=spf1 ip4:192.0.2.1 ~all'
         $script:Txt['_dmarc.contoso.com'] = 'v=DMARC1; p=reject'
