@@ -1,5 +1,5 @@
-# The one function that talks to the Managed Baselines service. It sends the key and turns a
-# refusal into a typed error.
+# The one function that talks to the Managed Baselines service. It sends the key and this
+# instance's tenant id, and turns a refusal into a typed error.
 
 BeforeAll {
     $script:RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -18,16 +18,19 @@ BeforeAll {
 
     $script:SavedRoot = $env:CIPPRootPath
     $env:CIPPRootPath = $script:RepoRoot
+    $script:SavedTenant = $env:TenantID
 }
 
 AfterAll {
     $env:CIPPRootPath = $script:SavedRoot
     $env:CIPP_MANAGED_BASELINES_URL = $null
+    $env:TenantID = $script:SavedTenant
 }
 
 Describe 'Invoke-ManagedBaselinesRequest against the service' {
     BeforeEach {
         $env:CIPP_MANAGED_BASELINES_URL = $null
+        $env:TenantID = '0B6F6D1E-6C1F-4B6E-9A53-0F3C1D0E7A11'
         Mock Get-ExtensionAPIKey { 'pester-key' }
         Mock Invoke-RestMethod { [PSCustomObject]@{ ok = $true } }
         Mock Get-CIPPAzDataTableEntity { $script:EnabledConfig }
@@ -89,6 +92,31 @@ Describe 'Invoke-ManagedBaselinesRequest against the service' {
 
         { Invoke-ManagedBaselinesRequest -Path 'PartnerAccount' } | Should -Throw -ExceptionType ([System.ArgumentException])
         Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'sends this instance''s tenant id with every call, so the key cannot be used by another instance' {
+        Invoke-ManagedBaselinesRequest -Path 'PartnerAccount' | Out-Null
+
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+            $Headers['x-api-key'] -eq 'pester-key' -and $Headers['x-cipp-tenant-id'] -ceq '0b6f6d1e-6c1f-4b6e-9a53-0f3c1d0e7a11'
+        }
+    }
+
+    It 'refuses to call out when the instance has no usable tenant id (<Value>)' -ForEach @(
+        @{ Value = '' }
+        @{ Value = 'contoso.onmicrosoft.com' }
+        @{ Value = '00000000-0000-0000-0000-000000000000' }
+    ) {
+        $env:TenantID = $Value
+
+        { Invoke-ManagedBaselinesRequest -Path 'PartnerAccount' } | Should -Throw -ExceptionType ([System.ArgumentException]) -ExpectedMessage '*no tenant id configured*'
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'says the key belongs to another instance when the service answers 403' {
+        Mock Invoke-RestMethod { throw (New-HttpError 403) }
+
+        { Invoke-ManagedBaselinesRequest -Path 'PartnerAccount' } | Should -Throw -ExpectedMessage '*registered to another CIPP instance*'
     }
 
     It 'turns status <Status> into <Type>' -ForEach @(
