@@ -64960,7 +64960,7 @@
             "description": "Return one row per licence with how many times it was added and removed and the users involved, instead of one row per change",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -64969,7 +64969,7 @@
             "description": "Serve from the reporting database cache instead of the live audit log. AllTenants always uses the cache.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           }
         ],
@@ -64986,11 +64986,17 @@
                     "properties": {
                       "activityDateTime": {
                         "type": "string",
-                        "x-cipp-field-source": "graph-entity,frontend"
+                        "x-cipp-field-source": "graph-entity"
                       },
                       "activityDisplayName": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
+                      },
+                      "added": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "addedUsers": {
+                        "x-cipp-field-source": "frontend"
                       },
                       "additionalDetails": {
                         "type": "array",
@@ -64999,9 +65005,6 @@
                       "category": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
-                      },
-                      "change": {
-                        "x-cipp-field-source": "frontend"
                       },
                       "correlationId": {
                         "type": "string",
@@ -65013,10 +65016,7 @@
                       },
                       "initiatedBy": {
                         "type": "object",
-                        "x-cipp-field-source": "graph-entity,frontend"
-                      },
-                      "initiatedByType": {
-                        "x-cipp-field-source": "frontend"
+                        "x-cipp-field-source": "graph-entity"
                       },
                       "license": {
                         "x-cipp-field-source": "frontend"
@@ -65025,9 +65025,18 @@
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
                       },
+                      "netChange": {
+                        "x-cipp-field-source": "frontend"
+                      },
                       "operationType": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
+                      },
+                      "removed": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "removedUsers": {
+                        "x-cipp-field-source": "frontend"
                       },
                       "result": {
                         "type": "object",
@@ -65042,9 +65051,6 @@
                         "x-cipp-field-source": "graph-entity"
                       },
                       "Tenant": {
-                        "x-cipp-field-source": "frontend"
-                      },
-                      "userPrincipalName": {
                         "x-cipp-field-source": "frontend"
                       }
                     }
