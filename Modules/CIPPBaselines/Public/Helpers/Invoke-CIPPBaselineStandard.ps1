@@ -853,7 +853,8 @@ function Invoke-CIPPBaselineStandard {
                 $Result.Outcome = 'Compliant'
                 $Result.Status = 'Compliant'
             } else {
-                Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Successfully changed `"$Label`" to $ExpectedJson - Run $RunId" -Sev 'Info'
+                $ChangedFrom = if (-not $Compliant -and $null -ne $Result.CurrentValue) { " from $(ConvertTo-Json -Compress -Depth 100 -InputObject $Result.CurrentValue)" }
+                Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Successfully changed `"$Label`"$ChangedFrom to $ExpectedJson - Run $RunId" -Sev 'Info'
                 # Optimistic post-write: the next run's cache read verifies it.
                 $Result.CurrentValue = $Expected
                 $Result.Compliant = $true

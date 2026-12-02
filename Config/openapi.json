@@ -70493,6 +70493,142 @@
         "x-cipp-role": "Endpoint.Application.Read"
       }
     },
+    "/api/ListPrivilegedAccess": {
+      "get": {
+        "summary": "List everyone who holds a privileged Entra directory role, directly or through a group.",
+        "operationId": "ListPrivilegedAccess",
+        "tags": [
+          "Identity > Reports"
+        ],
+        "description": "Returns one row per user, service principal or other holder of a privileged Entra directory role, with the roles held, how each is held (directly, as a member of a group that holds the role, or as someone eligible to join or own that group through PIM for Groups), whether any of it is permanent, and one detail row per role in Assignments. Groups that hold a role are replaced by their members; a group that cannot be expanded (no members cached, or a partner GDAP group in another tenant) is listed itself. Privileged means CIPP's privileged role list plus every role Entra flags as privileged in the tenant. Always served from the reporting database cache: sync RolesAndAssignments, Groups and PIMGroupEligibilitySchedules to refresh it.",
+        "parameters": [
+          {
+            "name": "manualPagination",
+            "in": "query",
+            "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "nextLink",
+            "in": "query",
+            "description": "Continuation token from the previous page's Metadata.nextLink; opaque to callers.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "description": "Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tenantFilter",
+            "in": "query",
+            "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantGroup"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "properties": {
+                      "Access": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "AssignmentType": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "AssignmentTypes": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "DisplayName": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "EndDateTime": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Group": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Groups": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "HasPermanentAccess": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "HeldThrough": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "PrincipalType": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Role": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "RoleCount": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Roles": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Scope": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Tenant": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "UserPrincipalName": {
+                        "x-cipp-field-source": "frontend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Identity.Role.Read",
+        "x-cipp-tenant-group": true
+      }
+    },
     "/api/ListPushSubscriptions": {
       "get": {
         "summary": "ListPushSubscriptions",

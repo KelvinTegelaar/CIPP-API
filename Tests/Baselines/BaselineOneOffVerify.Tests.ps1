@@ -577,6 +577,23 @@ Describe 'Invoke-CIPPBaselineStandard remediation alerting and write failures' {
         Should -Invoke Write-LogMessage -Times 0 -Exactly -ParameterFilter { $message -like 'Successfully changed*' }
     }
 
+    It 'logs the previous value alongside the new one when it changes a drifted setting' {
+        Mock Get-CIPPAzDataTableEntity { @(& $script:PriorRow 'Drift') }
+        Mock New-CIPPDbRequest { [PSCustomObject]@{ enabled = $false } }
+        $null = Invoke-CIPPBaselineStandard -Item $script:WriteAlwaysItem -Mode 'run'
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter {
+            $message -like 'Successfully changed "Write Always Standard" from {"enabled":false} to {"enabled":true} - Run *'
+        }
+    }
+
+    It 'a rewrite of an already compliant setting logs no previous value' {
+        Mock Get-CIPPAzDataTableEntity { @(& $script:PriorRow 'Compliant') }
+        $null = Invoke-CIPPBaselineStandard -Item $script:WriteAlwaysItem -Mode 'run'
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter {
+            $message -like 'Successfully changed "Write Always Standard" to {"enabled":true} - Run *'
+        }
+    }
+
     It 'alerts on the transition INTO remediation - a drifted prior still fires once' {
         Mock Get-CIPPAzDataTableEntity { @(& $script:PriorRow 'Drift') }
         $Result = Invoke-CIPPBaselineStandard -Item $script:WriteAlwaysItem -Mode 'run'
