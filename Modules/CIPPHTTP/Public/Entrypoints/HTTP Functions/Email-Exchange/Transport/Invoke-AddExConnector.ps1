@@ -13,9 +13,15 @@ function Invoke-AddExConnector {
 
 
 
-    $ConnectorType = ($Request.Body.PowerShellCommand | ConvertFrom-Json).cippConnectorType
-    $RequestParams = $Request.Body.PowerShellCommand | ConvertFrom-Json | Select-Object -Property * -ExcludeProperty GUID, cippConnectorType, SenderRewritingEnabled
-    if (-not $RequestParams.comment) { $RequestParams | Add-Member -NotePropertyValue 'no comment' -NotePropertyName comment -Force }
+    $Template = $Request.Body.PowerShellCommand | ConvertFrom-Json
+    $ConnectorType = $Template.cippConnectorType
+    $ExcludeProperties = [System.Collections.Generic.List[string]]::new()
+    $ExcludeProperties.Add('GUID')
+    $ExcludeProperties.Add('cippConnectorType')
+    # Sender rewriting only applies to on-premises connectors.
+    if ($Template.ConnectorType -ne 'OnPremises') { $ExcludeProperties.Add('SenderRewritingEnabled') }
+    if ([string]::IsNullOrWhiteSpace($Template.Comment)) { $ExcludeProperties.Add('Comment') }
+    $RequestParams = $Template | Select-Object -Property * -ExcludeProperty $ExcludeProperties
     $Tenants = ($Request.Body.selectedTenants).value
 
     $AllowedTenants = Test-CippAccess -Request $Request -TenantList
