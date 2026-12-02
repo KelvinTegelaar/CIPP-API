@@ -60,6 +60,11 @@ function Invoke-ExecNested {
     $Target = $Request.Body.onedriveAccessUser.value ?? $Request.Body.user.value
     $Flag = [bool]$Request.Body.notify
     $Count = $Request.Body.retries -as [int]
+    $Force = [System.Convert]::ToBoolean($Request.Body.force)
+    $Purge = [System.Convert]::ToBoolean($Request.Body.purge ?? $false)
+    $Deep = [Convert]::ToBoolean(($Request.Query.deep ?? $Request.Body.deep ?? $false))
+    $Exists = [Convert]::ToBoolean(($Request.Body.path | Test-Path))
+    $Parsed = [Convert]::ToBoolean('true', $Request.Body.provider)
     if (-not $Request.Body.URL) { throw 'URL is required' }
     switch ($Request.Body.action) { 'grant' { } 'revoke' { } }
     switch ($Request.Body.mode) { 'a' { } { $_ -in @('b', 'c') } { } }
@@ -366,6 +371,22 @@ Describe 'nested member chains' {
 Describe 'type inference from usage' {
     It 'infers boolean from a [bool] cast' {
         (Get-BodyProperty -Endpoint 'ExecNested' -Property 'notify').type | Should -Be 'boolean'
+    }
+
+    It 'infers boolean from [System.Convert]::ToBoolean, with or without a ?? default' {
+        (Get-BodyProperty -Endpoint 'ExecNested' -Property 'force').type | Should -Be 'boolean'
+        (Get-BodyProperty -Endpoint 'ExecNested' -Property 'purge').type | Should -Be 'boolean'
+    }
+
+    It 'infers boolean for both sections of a Query ?? Body read handed to [Convert]::ToBoolean' {
+        (Get-BodyProperty -Endpoint 'ExecNested' -Property 'deep').type | Should -Be 'boolean'
+        $Deep = $script:Spec.paths['/api/ExecNested'].post.parameters | Where-Object { $_.name -eq 'deep' }
+        $Deep.schema.type | Should -Be 'boolean'
+    }
+
+    It 'only types the value ToBoolean converts, not a piped source or a later argument' {
+        (Get-BodyProperty -Endpoint 'ExecNested' -Property 'path').type | Should -Be 'string'
+        (Get-BodyProperty -Endpoint 'ExecNested' -Property 'provider').type | Should -Be 'string'
     }
 
     It 'infers integer from -as [int]' {

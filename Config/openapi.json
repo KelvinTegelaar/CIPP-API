@@ -4794,7 +4794,7 @@
                     "type": "string"
                   },
                   "sendInvite": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "tenantFilter": {
                     "type": "string"
@@ -8627,7 +8627,7 @@
                     "description": "Contact fields"
                   },
                   "MustChangePass": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "otherMails": {
                     "type": "string"
@@ -8636,7 +8636,7 @@
                     "type": "string"
                   },
                   "perUserMfa": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "postalCode": {
                     "type": "string"
@@ -28857,7 +28857,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -40657,7 +40657,7 @@
                     ]
                   },
                   "KeepCopy": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "postExecution": {
                     "type": "string"
@@ -42125,7 +42125,7 @@
                     "type": "string"
                   },
                   "isCloudManaged": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "tenantFilter": {
                     "type": "string",
@@ -43207,7 +43207,7 @@
                     "description": "User to assign the alert to"
                   },
                   "AssignToSelf": {
-                    "type": "string",
+                    "type": "boolean",
                     "description": "Assign the alert to the caller. Without it (or Assigned) the current assignee is left alone."
                   },
                   "Classification": {
@@ -43250,7 +43250,7 @@
             "description": "Assign the alert to the caller. Without it (or Assigned) the current assignee is left alone.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -43811,7 +43811,7 @@
                 "type": "object",
                 "properties": {
                   "AssignToSelf": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "Classification": {
                     "type": "string"
@@ -45085,7 +45085,7 @@
                     "type": "string"
                   },
                   "KeepVisible": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "Reason": {
                     "type": "string"
@@ -45094,7 +45094,7 @@
                     "type": "string"
                   },
                   "UntilResolved": {
-                    "type": "string"
+                    "type": "boolean"
                   }
                 }
               }
@@ -46551,7 +46551,7 @@
                 "type": "object",
                 "properties": {
                   "Disabled": {
-                    "type": "string"
+                    "type": "boolean"
                   },
                   "EventType": {
                     "type": "string",
@@ -46571,7 +46571,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -48835,7 +48835,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -54034,7 +54034,7 @@
             "description": "Return one page per request with a continuation token in Metadata.nextLink; AllTenants reads only.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61005,7 +61005,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61070,7 +61070,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61079,7 +61079,7 @@
             "description": "Return just the number of matching records instead of the records themselves. The cheapest way to size a collection before deciding whether to fetch it.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61105,7 +61105,7 @@
             "description": "AllTenants only: queue just the tenants missing from a partial cache, serving the cached rows meanwhile.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61139,7 +61139,7 @@
             "description": "Return one page plus its @odata.nextLink in the response metadata, so the caller can fetch the next page itself by passing that link back as nextLink. Use this to walk a large collection in bounded steps rather than pulling it all at once.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61166,7 +61166,7 @@
             "description": "Return only the first page and stop. The default follows every @odata.nextLink until the collection is exhausted, which on a large tenant is both slow and very large - use this with $top when a sample is enough.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61191,7 +61191,7 @@
             "description": "AllTenants only: query every tenant again although a cache exists, serving the cached rows until each is replaced.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61199,7 +61199,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61215,7 +61215,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -61410,7 +61410,7 @@
             "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink; cached reads only.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -62487,7 +62487,7 @@
             "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink; cached reads only.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -63501,7 +63501,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -65926,7 +65926,7 @@
             "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink; cached reads only. Always on for AllTenants.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -67018,7 +67018,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -68532,7 +68532,7 @@
             "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink; cached reads only.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -70117,7 +70117,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
@@ -80454,7 +80454,7 @@
             "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink; cached reads only.",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "boolean"
             }
           },
           {
