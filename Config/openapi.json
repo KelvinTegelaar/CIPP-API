@@ -8966,10 +8966,6 @@
                     "type": "string",
                     "description": "Optional. The site's URL; on a Multi-Geo tenant it selects the geo the site is deleted from."
                   },
-                  "SiteUrl": {
-                    "type": "string",
-                    "description": "Optional. The site's URL; on a Multi-Geo tenant it selects the geo the site is deleted from."
-                  },
                   "tenantFilter": {
                     "type": "string",
                     "description": "Interact with query parameters or the body of the request."
@@ -22092,9 +22088,6 @@
                   "AllowedRolesTemplate": {
                     "type": "string"
                   },
-                  "AllowedTenants": {
-                    "type": "string"
-                  },
                   "AppRoleTenants": {
                     "type": "string"
                   },
@@ -22102,9 +22095,6 @@
                     "type": "boolean"
                   },
                   "BlockedEndpoints": {
-                    "type": "string"
-                  },
-                  "BlockedTenants": {
                     "type": "string"
                   },
                   "BlockTenantGroups": {
@@ -22170,6 +22160,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
           },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
@@ -66739,47 +66732,6 @@
           }
         ],
         "x-cipp-role": "Exchange.Mailbox.Read"
-      }
-    },
-    "/api/ListMailProviders": {
-      "get": {
-        "summary": "ListMailProviders",
-        "operationId": "ListMailProviders",
-        "tags": [
-          "CIPP > Settings"
-        ],
-        "description": "Lists the mail providers the Domain Analyser can detect from MX records, plus Unknown for domains that match none.",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - invalid or missing bearer token"
-          },
-          "403": {
-            "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "x-cipp-role": "CIPP.Core.Read"
       }
     },
     "/api/ListMailProviders": {
