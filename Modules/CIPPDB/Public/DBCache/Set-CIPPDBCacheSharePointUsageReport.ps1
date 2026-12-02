@@ -62,6 +62,8 @@ function Set-CIPPDBCacheSharePointUsageReport {
         }
 
         $SharePointQuotaDetails = @{
+            # Fixed id so every run overwrites the same row instead of adding one
+            id               = 'TenantQuota'
             GeoUsedStorageMB = $GeoUsedStorageMB
             TenantStorageMB  = $TenantStorageMB
             Percentage       = $UsedStoragePercentage
