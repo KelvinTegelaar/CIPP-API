@@ -17,7 +17,7 @@ BeforeAll {
 Describe 'Get-CIPPSPOAdminListData row normalisation' {
     It 'copies dotted fields, coerces numbers and derives the quota bytes, moving rewritten fields to the end like Add-Member -Force' {
         Get-CIPPSPOAdminListData -TenantFilter 'contoso.com' -ViewXml '<View/>' | ConvertTo-Json -Depth 4 -Compress |
-            Should -BeExactly '[{"Title":"a","StorageUsed.":"1,024","NumOfFiles.":"12","StorageUsed":1024,"NumOfFiles":12,"StorageQuota":2048,"StorageQuotaBytes":2147483648},{"Title":"b","NumOfFiles":" ","StorageQuota":0,"StorageQuotaBytes":5,"StorageUsed":null},{"Title":"c","StorageUsed.":"9","StorageUsed":9,"StorageQuota":1099511627776,"StorageQuotaBytes":1099511627776},{"Title":"d"}]'
+            Should -BeExactly '[{"Title":"a","StorageUsed.":"1,024","NumOfFiles.":"12","StorageUsed":1024,"NumOfFiles":12,"StorageQuota":2048,"StorageQuotaBytes":2147483648},{"Title":"b","NumOfFiles":" ","StorageQuotaBytes":5,"StorageUsed":null,"StorageQuota":0},{"Title":"c","StorageUsed.":"9","StorageUsed":9,"StorageQuota":1099511627776,"StorageQuotaBytes":1099511627776},{"Title":"d"}]'
     }
 }
 
@@ -40,6 +40,20 @@ Describe 'ConvertTo-SPOAdminListInt64 localization' {
         ConvertTo-SPOAdminListInt64 -Raw '630 717 Mo' | Should -BeNullOrEmpty
         ConvertTo-SPOAdminListInt64 -Raw '1024.5' | Should -BeNullOrEmpty
         ConvertTo-SPOAdminListInt64 -Raw '9223372036854775808' | Should -BeNullOrEmpty
+    }
+
+    It 'keeps a numeric zero of type <_.GetType().Name> instead of treating it as empty' -ForEach @(
+        0, [int64]0, [double]0, [decimal]0
+    ) {
+        $Result = ConvertTo-SPOAdminListInt64 -Raw $_
+        $Result | Should -BeOfType [int64]
+        $Result | Should -Be 0
+    }
+
+    It 'still returns null for null, empty and whitespace strings' {
+        ConvertTo-SPOAdminListInt64 -Raw $null | Should -Be $null
+        ConvertTo-SPOAdminListInt64 -Raw '' | Should -Be $null
+        ConvertTo-SPOAdminListInt64 -Raw ' ' | Should -Be $null
     }
 }
 
