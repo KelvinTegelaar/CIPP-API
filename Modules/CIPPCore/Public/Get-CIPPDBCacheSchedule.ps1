@@ -90,6 +90,7 @@ function Get-CIPPDBCacheSchedule {
                 'ExoQuarantinePolicy'
                 'ExoRemoteDomain'
                 'ExoSharingPolicy'
+                'ExoOrganizationRelationship'
                 'ExoAdminAuditLogConfig'
                 'ExoPresetSecurityPolicy'
                 'ExoTenantAllowBlockList'
