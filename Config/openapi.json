@@ -64962,12 +64962,21 @@
             "$ref": "#/components/parameters/tenantGroup"
           },
           {
+            "name": "Totals",
+            "in": "query",
+            "description": "Return one row per licence with how many times it was added and removed and the users involved, instead of one row per change",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "UseReportDB",
             "in": "query",
             "description": "Serve from the reporting database cache instead of the live audit log. AllTenants always uses the cache.",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "type": "string"
             }
           }
         ],

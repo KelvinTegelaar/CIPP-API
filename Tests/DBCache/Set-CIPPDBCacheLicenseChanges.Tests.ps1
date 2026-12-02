@@ -242,8 +242,8 @@ Describe 'Set-CIPPDBCacheLicenseChanges' {
 Describe 'Invoke-ListLicenseChanges' {
     BeforeAll {
         function script:Get-Changes {
-            param($Tenant = 'contoso.onmicrosoft.com', $UseReportDB)
-            Invoke-ListLicenseChanges -Request ([pscustomobject]@{ Params = @{}; Headers = @{}; Query = [pscustomobject]@{ tenantFilter = $Tenant; UseReportDB = $UseReportDB } })
+            param($Tenant = 'contoso.onmicrosoft.com', $UseReportDB, $Totals)
+            Invoke-ListLicenseChanges -Request ([pscustomobject]@{ Params = @{}; Headers = @{}; Query = [pscustomobject]@{ tenantFilter = $Tenant; UseReportDB = $UseReportDB; Totals = $Totals } })
         }
         $script:CountRow = [pscustomobject]@{ RowKey = 'LicenseChanges-Count'; Timestamp = [datetime]'2026-11-20T02:00:00Z'; DataCount = 0 }
         $script:DataRow = [pscustomobject]@{ RowKey = 'LicenseChanges-x'; Timestamp = [datetime]'2026-11-20T02:00:00Z'; Data = '{"change":"Added","skuId":"sku-1"}' }
@@ -277,6 +277,62 @@ Describe 'Invoke-ListLicenseChanges' {
 
         $Body.id | Should -Be @('new', 'other', 'old')
         $Body.latestChange | Should -Be @($true, $true, $false)
+    }
+
+    It 'totals the changes per licence, counting every change and naming each user once' {
+        Mock Get-CIPPDbItem {
+            $script:CountRow
+            foreach ($Change in @(
+                    '"change":"Added","userId":"u1","userPrincipalName":"megan@contoso.com","skuId":"sku-1","license":"Business Premium"'
+                    '"change":"Removed","userId":"u1","userPrincipalName":"megan@contoso.com","skuId":"sku-1","license":"Business Premium"'
+                    '"change":"Added","userId":"u1","userPrincipalName":"megan@contoso.com","skuId":"sku-1","license":"Business Premium"'
+                    '"change":"Added","userId":"u2","userPrincipalName":"","skuId":"sku-1","license":"Business Premium"'
+                    '"change":"Removed","userId":"u3","userPrincipalName":"adele@contoso.com","skuId":"sku-0","license":"Audio Conferencing"'
+                )) {
+                [pscustomobject]@{ RowKey = 'LicenseChanges-x'; Timestamp = [datetime]'2026-11-20T02:00:00Z'; Data = "{$Change}" }
+            }
+        }
+
+        $Response = script:Get-Changes -UseReportDB $true -Totals $true
+
+        $Response.StatusCode | Should -Be 200
+        $Response.Body.license | Should -Be @('Audio Conferencing', 'Business Premium')
+        $Premium = $Response.Body[1]
+        $Premium.added | Should -Be 3
+        $Premium.removed | Should -Be 1
+        $Premium.netChange | Should -Be 2
+        $Premium.addedUsers | Should -Be @('megan@contoso.com', 'u2')
+        $Premium.removedUsers | Should -Be @('megan@contoso.com')
+        $Premium.CacheTimestamp | Should -Be ([datetime]'2026-11-20T02:00:00Z')
+        $Response.Body[0].netChange | Should -Be -1
+        @($Response.Body[0].addedUsers).Count | Should -Be 0
+        $Response.Body[0].PSObject.Properties['latestChange'] | Should -BeNullOrEmpty
+    }
+
+    It 'names a renamed or nameless user once in the totals' {
+        Mock Get-CIPPDbItem {
+            $script:CountRow
+            foreach ($Upn in 'old@contoso.com', '', 'new@contoso.com') {
+                [pscustomobject]@{ RowKey = 'LicenseChanges-x'; Timestamp = [datetime]'2026-11-20T02:00:00Z'; Data = "{`"change`":`"Added`",`"userId`":`"u1`",`"userPrincipalName`":`"$Upn`",`"skuId`":`"sku-1`"}" }
+            }
+            [pscustomobject]@{ RowKey = 'LicenseChanges-x'; Timestamp = [datetime]'2026-11-20T02:00:00Z'; Data = '{"change":"Removed","userId":"","userPrincipalName":"","skuId":"sku-1"}' }
+        }
+
+        $Row = (script:Get-Changes -UseReportDB $true -Totals $true).Body[0]
+
+        $Row.added | Should -Be 3
+        $Row.addedUsers | Should -Be @('old@contoso.com')
+        $Row.removed | Should -Be 1
+        @($Row.removedUsers).Count | Should -Be 0
+    }
+
+    It 'totals per tenant in All Tenants' {
+        Mock Get-CIPPDbItem { [ordered]@{ 'fabrikam.onmicrosoft.com' = @($script:DataRow); 'contoso.onmicrosoft.com' = @($script:DataRow, $script:DataRow) } } -ParameterFilter { $ByTenant }
+
+        $Body = (script:Get-Changes -Tenant 'AllTenants' -Totals $true).Body
+
+        $Body.Tenant | Should -Be @('contoso.onmicrosoft.com', 'fabrikam.onmicrosoft.com')
+        $Body.added | Should -Be @(2, 1)
     }
 
     It 'serves the cache with its timestamp when asked to' {
