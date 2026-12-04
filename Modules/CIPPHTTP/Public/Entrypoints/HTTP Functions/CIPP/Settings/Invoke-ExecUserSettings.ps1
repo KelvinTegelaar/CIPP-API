@@ -4,6 +4,8 @@ function Invoke-ExecUserSettings {
         Entrypoint
     .ROLE
         CIPP.Core.ReadWrite
+    .DESCRIPTION
+        Saves the signed-in user's own preferences. Settings enforced by an administrator are ignored.
     #>
     param($Request, $TriggerMetadata)
 
@@ -11,9 +13,8 @@ function Invoke-ExecUserSettings {
     $Headers = $Request.Headers
 
     try {
+        $User = ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails
         $object = $Request.Body.currentSettings | Select-Object * -ExcludeProperty CurrentTenant, pageSizes, sidebarShow, sidebarUnfoldable, _persist | ConvertTo-Json -Compress -Depth 10
-        # Saves either the shared allUsers row or the caller's own, never another user's
-        $User = $Request.Body.user -eq 'allUsers' ? 'allUsers' : ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails
         $Table = Get-CippTable -tablename 'UserSettings'
         $Table.Force = $true
         Add-CIPPAzDataTableEntity @Table -Entity @{
@@ -21,8 +22,10 @@ function Invoke-ExecUserSettings {
             RowKey       = "$User"
             PartitionKey = 'UserSettings'
         }
+        # Trims the row to the values that differ from the organisation defaults
+        $null = Get-CIPPUserSettings -Username $User
         $StatusCode = [HttpStatusCode]::OK
-        $Result = 'Successfully added user settings'
+        $Result = 'Successfully saved your preferences'
         Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message $Result -Sev 'Info'
         $Results = [pscustomobject]@{'Results' = $Result }
     } catch {

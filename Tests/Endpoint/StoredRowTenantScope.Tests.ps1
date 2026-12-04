@@ -26,6 +26,7 @@ BeforeAll {
     function Update-AzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Add-CIPPScheduledTask { param($Task, $Headers, $Hidden, $DisallowDuplicateName, $DesiredStartTime, $RowKey, [switch]$RunNow) 'queued' }
     function Write-LogMessage { param($headers, $API, $message, $Sev, $LogData, $tenant) }
+    function Get-CIPPUserSettings { param($Username) }
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
     function Get-NormalizedError { param($message) $message }
     function Test-CIPPAccess { param($Request, [switch]$TenantList) $script:CippAllowedTenantsStorage.Value ?? @('AllTenants') }
@@ -225,7 +226,7 @@ Describe 'stored row tenant scope' {
         }
         It 'saves settings as <Saved> when the body names <User>' -ForEach @(
             @{ User = 'someone@else.com'; Saved = 'me@contoso.com' }
-            @{ User = 'allUsers'; Saved = 'allUsers' }
+            @{ User = 'allUsers'; Saved = 'me@contoso.com' }
         ) {
             $null = Send Invoke-ExecUserSettings @{ user = $User; currentSettings = @{ theme = 'dark' } }
             Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -ParameterFilter { $Entity.RowKey -eq $Saved }

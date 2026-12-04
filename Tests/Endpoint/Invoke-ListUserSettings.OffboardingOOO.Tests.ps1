@@ -24,6 +24,7 @@ BeforeAll {
     function Write-Warning { param($Message) }
 
     . $HtmlPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPUserSettings.ps1')
     . $FunctionPath
 
     function New-ClientPrincipalHeader {
