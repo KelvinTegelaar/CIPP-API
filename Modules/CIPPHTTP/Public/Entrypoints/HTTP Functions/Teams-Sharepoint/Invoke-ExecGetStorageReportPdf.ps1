@@ -26,12 +26,21 @@ function Invoke-ExecGetStorageReportPdf {
         $Sites = try { @(Get-CIPPSharePointSiteUsageReport -TenantFilter $TenantFilter -ErrorAction Stop) } catch { @() }
         $OneDrive = try { @(Get-CIPPOneDriveUsageReport -TenantFilter $TenantFilter -ErrorAction Stop) } catch { @() }
         $Scan = @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'StorageCleanupScan' -TableName 'CippStorageCleanupScan')
+        # Tenant quota from the same cache the page's storage bar reads; the report leaves it out when absent.
+        $Quota = $null
+        try {
+            $QuotaRow = (Get-CIPPDbItem -TenantFilter $TenantFilter -Type SharePointUsageReport | Where-Object { $_.RowKey -notlike '*-Count' } | Select-Object -First 1).Data | ConvertFrom-Json -ErrorAction Stop
+            if ([double]($QuotaRow.TenantStorageMB ?? 0) -gt 0) {
+                $Quota = @{ usedMB = [double]($QuotaRow.GeoUsedStorageMB ?? 0); totalMB = [double]$QuotaRow.TenantStorageMB }
+            }
+        } catch { $Quota = $null }
 
         $Report = Build-CippStorageReportTree -Data @{
             TenantName = $TenantName
             sites      = $Sites
             oneDrive   = $OneDrive
             scan       = $Scan
+            quota      = $Quota
         }
 
         $Bytes = ConvertTo-CippReportPdf -Blocks $Report.Blocks -Variables $Report.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'Storage Report' -BrandingPresetId $BrandingPresetId
