@@ -35910,6 +35910,90 @@
         "x-cipp-role": "Identity.User.ReadWrite"
       }
     },
+    "/api/ExecOrgBookmarks": {
+      "post": {
+        "summary": "ExecOrgBookmarks",
+        "operationId": "ExecOrgBookmarks",
+        "tags": [
+          "CIPP > Settings"
+        ],
+        "description": "Lists or saves the organisation's bookmark groups and the CIPP roles each group is shown to.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "bookmarks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "category": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite",
+        "x-cipp-any-tenant": true
+      }
+    },
     "/api/ExecPartnerMode": {
       "post": {
         "summary": "ExecPartnerMode",
@@ -47722,13 +47806,14 @@
         "x-cipp-any-tenant": true
       }
     },
-    "/api/ExecUserSettings": {
+    "/api/ExecUserDefaults": {
       "post": {
-        "summary": "ExecUserSettings",
-        "operationId": "ExecUserSettings",
+        "summary": "ExecUserDefaults",
+        "operationId": "ExecUserDefaults",
         "tags": [
           "CIPP > Settings"
         ],
+        "description": "Saves the organisation's default user preferences and which of them users cannot change.",
         "requestBody": {
           "required": false,
           "content": {
@@ -47739,9 +47824,65 @@
                   "currentSettings": {
                     "type": "string"
                   },
-                  "user": {
-                    "type": "string",
-                    "description": "Saves either the shared allUsers row or the caller's own, never another user's"
+                  "enforcedSettings": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Setting names users are not allowed to change for themselves"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite",
+        "x-cipp-any-tenant": true
+      }
+    },
+    "/api/ExecUserSettings": {
+      "post": {
+        "summary": "ExecUserSettings",
+        "operationId": "ExecUserSettings",
+        "tags": [
+          "CIPP > Settings"
+        ],
+        "description": "Saves the signed-in user's own preferences. Settings enforced by an administrator are ignored.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentSettings": {
+                    "type": "string"
                   }
                 }
               }
@@ -81056,7 +81197,7 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "description": "Derived from the Microsoft Graph entity it queries, and the fields the endpoint selects onto each record. This endpoint returns the Graph response as-is without selecting fields, so these are the properties the entity CAN carry (x-cipp-field-source: graph-entity) rather than a proven projection - Graph returns a default subset unless asked otherwise.",
+                    "description": "Derived from the Microsoft Graph entity it queries, and the fields written into the storage table it reads, and the fields the endpoint selects onto each record. This endpoint returns the Graph response as-is without selecting fields, so these are the properties the entity CAN carry (x-cipp-field-source: graph-entity) rather than a proven projection - Graph returns a default subset unless asked otherwise.",
                     "properties": {
                       "aboutMe": {
                         "type": "string",
@@ -81166,6 +81307,10 @@
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
                       },
+                      "ETag": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
                       "externalUserState": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
@@ -81229,6 +81374,10 @@
                       "jobTitle": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
+                      },
+                      "JSON": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
                       },
                       "lastPasswordChangeDateTime": {
                         "type": "string",
@@ -81329,6 +81478,9 @@
                         "type": "array",
                         "x-cipp-field-source": "graph-entity"
                       },
+                      "PartitionKey": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "passwordPolicies": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
@@ -81377,6 +81529,10 @@
                         "type": "array",
                         "x-cipp-field-source": "graph-entity"
                       },
+                      "RowKey": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
                       "schools": {
                         "type": "array",
                         "x-cipp-field-source": "graph-entity"
@@ -81416,6 +81572,10 @@
                       "surname": {
                         "type": "string",
                         "x-cipp-field-source": "graph-entity"
+                      },
+                      "Timestamp": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
                       },
                       "usageLocation": {
                         "type": "string",

@@ -34,6 +34,7 @@ function Invoke-ListUserSettings {
         } -Force
 
         # Get user bookmarks
+        $Table = Get-CippTable -tablename 'UserSettings'
         try {
             $UserBookmarks = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'UserBookmarks' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Username)'"
             $UserBookmarks = $UserBookmarks.JSON | ConvertFrom-Json -Depth 10 -ErrorAction SilentlyContinue
@@ -50,6 +51,24 @@ function Invoke-ListUserSettings {
         if ($UserBookmarks) {
             $UserSettings | Add-Member -MemberType NoteProperty -Name 'UserBookmarks' -Value $UserBookmarks -Force | Out-Null
         }
+
+        # Organisation bookmark groups assigned to everyone or to one of the caller's roles
+        $OrgBookmarks = [System.Collections.Generic.List[object]]::new()
+        try {
+            $OrgRow = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'OrgBookmarks' and RowKey eq 'groups'"
+            if ($OrgRow.JSON) {
+                $CallerRoles = @(Get-CIPPAccessRole -Request $Request)
+                foreach ($Group in @($OrgRow.JSON | ConvertFrom-Json -Depth 10)) {
+                    $GroupRoles = @($Group.roles)
+                    if ($GroupRoles.Count -eq 0 -or $GroupRoles.Where({ $_ -in $CallerRoles }).Count -gt 0) {
+                        $OrgBookmarks.Add([pscustomobject]@{ name = $Group.name; bookmarks = @($Group.bookmarks) })
+                    }
+                }
+            }
+        } catch {
+            Write-Warning "Failed to read organisation bookmarks: $($_.Exception.Message)"
+        }
+        $UserSettings | Add-Member -MemberType NoteProperty -Name 'OrgBookmarks' -Value $OrgBookmarks.ToArray() -Force
 
         $StatusCode = [HttpStatusCode]::OK
         $Results = $UserSettings
