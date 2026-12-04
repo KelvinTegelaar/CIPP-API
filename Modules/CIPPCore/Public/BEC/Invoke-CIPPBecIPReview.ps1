@@ -62,9 +62,9 @@ function Invoke-CIPPBecIPReview {
         $Results = $Run.Results
         $UserName = [string]($Run.UserPrincipalName ?? $Results.UserPrincipalName)
         $UserId = [string]$Run.UserId
-        $WindowDays = [int]($Results.AnalysisWindowDays ?? $Heuristics.window.days ?? 7)
-        $EndDate = ([datetime]$Results.ExtractedAt).ToUniversalTime()
-        $StartDate = $EndDate.AddDays(-$WindowDays)
+        $Window = Get-CIPPBecAnalysisWindow -Results $Results -DefaultDays ([int]($Heuristics.window.days ?? 7))
+        $EndDate = $Window.End
+        $StartDate = $Window.Start
         $BaselineStart = $StartDate.AddDays(-[int]($Heuristics.baseline.days ?? 30))
         $UsageLocation = [string]$Results.LocationAnalysis.UsageLocation
         # the technicians who ran or reviewed the case: the reviewer's own address (first x-forwarded-for
@@ -121,7 +121,7 @@ function Invoke-CIPPBecIPReview {
 
         $Current = 3
         & $Step 3 'running' 'In progress'
-        $Analysis = Invoke-CIPPBecIPAnalysis -TenantFilter $TenantFilter -UserId $UserId -UserPrincipalName $UserName -Results $Results -Heuristics $Heuristics -WindowStart $StartDate -UsageLocation $UsageLocation -Anchor $UserName -Baseline $Results.IPBaseline -KnownPeers @($Results.IPPeers) -Overrides $CaseOverrides -ExtraPeers $ExtraPeers -TechnicianIPs $TechnicianIPs -TravelWindows @($Results.TravelWindows | Where-Object { $_ })
+        $Analysis = Invoke-CIPPBecIPAnalysis -TenantFilter $TenantFilter -UserId $UserId -UserPrincipalName $UserName -Results $Results -Heuristics $Heuristics -WindowStart $StartDate -WindowEnd $EndDate -UsageLocation $UsageLocation -Anchor $UserName -Baseline $Results.IPBaseline -KnownPeers @($Results.IPPeers) -Overrides $CaseOverrides -ExtraPeers $ExtraPeers -TechnicianIPs $TechnicianIPs -TravelWindows @($Results.TravelWindows | Where-Object { $_ })
         & $Mark 'SignInBaseline' $Analysis.Baseline
         & $Mark 'IPGuidance' $Analysis.Guidance
         & $Mark 'IPPeers' $Analysis.PeersResult

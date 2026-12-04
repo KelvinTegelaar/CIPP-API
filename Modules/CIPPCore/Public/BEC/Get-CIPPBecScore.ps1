@@ -32,14 +32,14 @@ function Get-CIPPBecScore {
     $HighThreshold = [int]($Heuristics.score.thresholds.high ?? 7)
     $MediumThreshold = [int]($Heuristics.score.thresholds.medium ?? 4)
     $NewUsersThreshold = [int]($Heuristics.score.newUsersThreshold ?? 5)
-    $WindowDays = [int]($Results.AnalysisWindowDays ?? $Heuristics.window.days ?? 7)
     $SuspiciousFolder = [string]($Heuristics.inboxRules.suspiciousFolderPattern ?? 'RSS')
     # Exchange's own system mailboxes, which the service re-grants itself (Discovery Management on the search mailbox)
     $SystemMailbox = '(?i)DiscoverySearchMailbox|SystemMailbox\{|FederatedEmail\.4c1f4d8b|Migration\.8f3e7716'
 
-    $ExtractedAt = try { ([datetime]$Results.ExtractedAt).ToUniversalTime() } catch { (Get-Date).ToUniversalTime() }
-    $WindowStart = $ExtractedAt.AddDays(-$WindowDays)
-    $InWindow = { param($Value) if (-not $Value) { return $false }; try { ([datetime]$Value).ToUniversalTime() -ge $WindowStart } catch { $false } }
+    $Window = Get-CIPPBecAnalysisWindow -Results $Results -DefaultDays ([int]($Heuristics.window.days ?? 7))
+    $WindowStart = $Window.Start
+    $WindowEnd = $Window.End
+    $InWindow = { param($Value) if (-not $Value) { return $false }; try { $At = ([datetime]$Value).ToUniversalTime(); $At -ge $WindowStart -and $At -le $WindowEnd } catch { $false } }
     $Count = { param($Value) if ($null -eq $Value) { 0 } else { @($Value).Count } }
 
     # --- the original fifteen signals (stats derivation mirrors the report) ---

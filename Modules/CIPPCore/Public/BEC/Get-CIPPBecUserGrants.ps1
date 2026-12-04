@@ -19,6 +19,8 @@ function Get-CIPPBecUserGrants {
         Output of Get-CIPPBecRogueAppFeed. Fetched when not supplied.
     .PARAMETER StartDate
         Start of the analysis window. Without it every high-risk grant is flagged.
+    .PARAMETER EndDate
+        End of the analysis window, now when omitted.
     .FUNCTIONALITY
         Internal
     #>
@@ -28,7 +30,8 @@ function Get-CIPPBecUserGrants {
         [Parameter(Mandatory = $true)][string]$UserId,
         [Parameter(Mandatory = $true)]$Heuristics,
         $RogueAppFeed,
-        [datetime]$StartDate
+        [datetime]$StartDate,
+        [datetime]$EndDate = [datetime]::UtcNow
     )
 
     if (-not $RogueAppFeed) { $RogueAppFeed = Get-CIPPBecRogueAppFeed }
@@ -99,7 +102,7 @@ function Get-CIPPBecUserGrants {
         $Resource = $ServicePrincipals[[string]$Grant.resourceId]
         $Scopes = @(([string]$Grant.scope) -split '\s+' | Where-Object { $_ })
         $HighRisk = @($Scopes | Where-Object { ($ScopeRegex -and $_ -match $ScopeRegex) -or ($_ -in $CatalogScopes) })
-        $NewApp = -not $StartDate -or ($Client.CreatedDateTime -and ([datetime]$Client.CreatedDateTime).ToUniversalTime() -ge $StartDate.ToUniversalTime())
+        $NewApp = -not $StartDate -or ($Client.CreatedDateTime -and ([datetime]$Client.CreatedDateTime).ToUniversalTime() -ge $StartDate.ToUniversalTime() -and ([datetime]$Client.CreatedDateTime).ToUniversalTime() -le $EndDate.ToUniversalTime())
         $Risk = if ($Client.CatalogMatch) { 'CatalogMatch' } elseif ($HighRisk.Count -gt 0 -and -not $Client.PublisherVerified -and -not $Client.IsMicrosoft -and $NewApp) { 'High' } elseif ($HighRisk.Count -gt 0) { 'Review' } else { 'Low' }
         $Rows.Add([pscustomobject]@{
                 Type                     = 'DelegatedGrant'

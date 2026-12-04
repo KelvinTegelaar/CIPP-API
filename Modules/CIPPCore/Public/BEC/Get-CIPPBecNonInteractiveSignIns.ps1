@@ -16,6 +16,8 @@ function Get-CIPPBecNonInteractiveSignIns {
         The user's Entra usage location (ISO country code) for the foreign-location comparison.
     .PARAMETER StartDate
         Window start (UTC).
+    .PARAMETER EndDate
+        Window end (UTC), now when omitted.
     .FUNCTIONALITY
         Internal
     #>
@@ -24,7 +26,8 @@ function Get-CIPPBecNonInteractiveSignIns {
         [Parameter(Mandatory = $true)][string]$TenantFilter,
         [Parameter(Mandatory = $true)][string]$UserId,
         [string]$UsageLocation,
-        [Parameter(Mandatory = $true)][datetime]$StartDate
+        [Parameter(Mandatory = $true)][datetime]$StartDate,
+        [datetime]$EndDate = [datetime]::UtcNow
     )
 
     $SafeId = ConvertTo-CIPPODataFilterValue -Value $UserId -Type Guid
@@ -34,7 +37,7 @@ function Get-CIPPBecNonInteractiveSignIns {
     $Rows = [System.Collections.Generic.List[object]]::new()
     $StreamError = $null
     try {
-        Search-CIPPBecSignIn -TenantFilter $TenantFilter -Filter "userId eq '$SafeId' and signInEventTypes/any(t: t eq 'nonInteractiveUser')" -StartDate $StartDate -Select $Select -Stream | & { process {
+        Search-CIPPBecSignIn -TenantFilter $TenantFilter -Filter "userId eq '$SafeId' and signInEventTypes/any(t: t eq 'nonInteractiveUser')" -StartDate $StartDate -EndDate $EndDate -Select $Select -Stream | & { process {
                 $SignIn = $_
                 if (-not $SignIn.id) { return }
                 $Country = $SignIn.location.countryOrRegion

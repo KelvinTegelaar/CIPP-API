@@ -3,7 +3,7 @@ BeforeAll {
     function Get-CIPPBecIPGuidance { param($TenantFilter, $Anchor) }
     function Get-CIPPBecSignInBaseline { param($TenantFilter, $UserId, $UserPrincipalName, $StartDate, $EndDate, [switch]$FromAuditLog) }
     function Get-CIPPBecIPPeers { param($TenantFilter, $UserId, $UserPrincipalName, $IPs, $StartDate, $WindowStart) }
-    function Get-CIPPBecColleagueSample { param($TenantFilter, $ExcludeUserId, $StartDate, $Count) }
+    function Get-CIPPBecColleagueSample { param($TenantFilter, $ExcludeUserId, $StartDate, $EndDate, $Count) }
     function Get-CIPPBecCorrelatedUserPeers { param($TenantFilter, $UserIds, $IPs, $StartDate, $WindowStart) }
     function Get-CIPPGeoIPLocationBatch { param([string[]]$IPs) }
     function Get-CIPPMicrosoft365IPRanges { }
@@ -76,10 +76,17 @@ Describe 'Invoke-CIPPBecIPAnalysis' {
         @($Analysis.Verdicts.Reasons.Code) | Should -Not -Contain 'KnownNetwork'
     }
 
-    It 'samples colleagues from the last 7 days at most, however long the window' {
+    It 'samples colleagues from the last 7 days of the window, however long it is' {
         Mock Get-CIPPBecColleagueSample { @() }
-        $null = Invoke-CIPPBecIPAnalysis -TenantFilter 'contoso.com' -UserId 'u1' -UserPrincipalName 'victim@contoso.com' -Results $script:Results -Heuristics $script:Heuristics -WindowStart ([datetime]::UtcNow.AddDays(-30)) -UsageLocation 'AU' -SampleColleagues
+        $Common = @{ TenantFilter = 'contoso.com'; UserId = 'u1'; UserPrincipalName = 'victim@contoso.com'; Results = $script:Results; Heuristics = $script:Heuristics; UsageLocation = 'AU'; SampleColleagues = $true }
+        $null = Invoke-CIPPBecIPAnalysis @Common -WindowStart ([datetime]::UtcNow.AddDays(-30))
         Should -Invoke Get-CIPPBecColleagueSample -Times 1 -ParameterFilter { $StartDate -gt [datetime]::UtcNow.AddDays(-7).AddMinutes(-5) }
+
+        $End = [datetime]::UtcNow.AddDays(-10)
+        $null = Invoke-CIPPBecIPAnalysis @Common -WindowStart $End.AddDays(-15) -WindowEnd $End
+        Should -Invoke Get-CIPPBecColleagueSample -Times 1 -ParameterFilter { $EndDate -eq $End -and $StartDate -eq $End.AddDays(-7) }
+        $null = Invoke-CIPPBecIPAnalysis @Common -WindowStart $End.AddDays(-2) -WindowEnd $End
+        Should -Invoke Get-CIPPBecColleagueSample -Times 1 -ParameterFilter { $EndDate -eq $End -and $StartDate -eq $End.AddDays(-2) }
     }
     It 're-uses the stored baseline and peers of the case instead of fetching them again' {
         $Known = @([pscustomobject]@{ IP = '198.51.100.7'; OtherUsersBefore = 0; OtherUsersInWindowOnly = 0; Users = @() })

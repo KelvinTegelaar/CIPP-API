@@ -21,7 +21,7 @@ BeforeAll {
     function Get-NormalizedError { param($message) $message }
     function Get-CippException { param($Exception) [pscustomobject]@{ NormalizedError = [string]$Exception.Exception.Message } }
     $env:CIPPRootPath = $RepoRoot
-    foreach ($File in @('ConvertTo-CIPPODataFilterValue.ps1', 'Authentication/ConvertTo-CIPPIPRange.ps1', 'BEC/ConvertTo-CIPPBecHostAddress.ps1', 'BEC/New-CIPPBecCollectorResult.ps1', 'BEC/Get-CIPPBecHeuristics.ps1', 'BEC/Get-CIPPBecErrorInfo.ps1', 'BEC/Get-CIPPBecScore.ps1', 'BEC/Set-CIPPBecIPVerdictStamp.ps1', 'BEC/Get-CIPPBecCorrelatedUserPeers.ps1', 'BEC/Invoke-CIPPBecIPReview.ps1')) {
+    foreach ($File in @('ConvertTo-CIPPODataFilterValue.ps1', 'Authentication/ConvertTo-CIPPIPRange.ps1', 'BEC/ConvertTo-CIPPBecHostAddress.ps1', 'BEC/New-CIPPBecCollectorResult.ps1', 'BEC/Get-CIPPBecHeuristics.ps1', 'BEC/Get-CIPPBecErrorInfo.ps1', 'BEC/Get-CIPPBecScore.ps1', 'BEC/Get-CIPPBecAnalysisWindow.ps1', 'BEC/Set-CIPPBecIPVerdictStamp.ps1', 'BEC/Get-CIPPBecCorrelatedUserPeers.ps1', 'BEC/Invoke-CIPPBecIPReview.ps1')) {
         . (Join-Path $RepoRoot "Modules/CIPPCore/Public/$File")
     }
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecBECIPReview.ps1' | Select-Object -First 1).FullName
@@ -125,6 +125,13 @@ Describe 'Invoke-CIPPBecIPReview' {
         $script:Saved.Properties.LastIPReviewAt | Should -Not -BeNullOrEmpty
         @($script:Steps | Where-Object Status -EQ 'succeeded').Index | Should -Be @(0..5)
         $script:FinalStatus | Should -Be 'succeeded'
+    }
+
+    It 'reviews a case over its exact stored window, not ExtractedAt minus whole days' {
+        Mock Get-CIPPBecReport { $Case = New-Case; $Case.Results | Add-Member -NotePropertyMembers @{ AnalysisWindowDays = 1; AnalysisWindowKind = 'Hours'; AnalysisWindowStart = '2026-09-22T20:00:00Z'; AnalysisWindowEnd = '2026-09-22T23:59:00Z' } -Force; $Case }
+        $null = Invoke-CIPPBecIPReview -TenantFilter 'contoso.com' -CaseId 'BEC-1'
+        ([datetime]$script:AnalysisArgs.WindowStart).ToUniversalTime().ToString('o') | Should -Be '2026-09-22T20:00:00.0000000Z'
+        Should -Invoke Get-CIPPBecMailActivity -ParameterFilter { $StartDate.ToUniversalTime().ToString('o') -eq '2026-09-22T20:00:00.0000000Z' -and $EndDate.ToUniversalTime().ToString('o') -eq '2026-09-22T23:59:00.0000000Z' }
     }
 
     It 'correlates chosen accounts across the addresses of the case' {

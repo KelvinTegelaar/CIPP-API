@@ -13,7 +13,7 @@ function Build-CippBecReportTree {
         already run), then educational context, the per-check detail (Checks 1-21), and recommendations
         and compliance. Every derived value mirrors the client renderer and the case workspace helpers
         (bec-objectives / bec-timeline) so the PDF and the on-screen case agree. The threat level is read
-        from the server-computed Score on the run; the analysis window is AnalysisWindowDays.
+        from the server-computed Score on the run; the analysis window comes from Get-CIPPBecAnalysisWindow.
     .PARAMETER UserData
         The investigated user: displayName, userPrincipalName.
     .PARAMETER BecData
@@ -31,7 +31,6 @@ function Build-CippBecReportTree {
     $bec = $BecData
     $loc = $bec.LocationAnalysis
     $ana = $bec.SentMessageAnalysis
-    $windowDays = if ($bec.AnalysisWindowDays) { [int]$bec.AnalysisWindowDays } else { 7 }
 
     # -- formatting/utility helpers --
     # Display times in the instance timezone (CIPP_TIMEZONE), matching the cover date and other
@@ -86,10 +85,9 @@ function Build-CippBecReportTree {
     # plain-English counts for the statements a non-technical reader sees
     function Plural([int]$N, [string]$One, [string]$Many) { if (-not $Many) { $Many = "${One}s" }; "$N $(if ($N -eq 1) { $One } else { $Many })" }
 
-    # analysis window: windowDays before extraction (mirrors becWindowStart)
-    $extractedAt = ToDate $bec.ExtractedAt
-    if (-not $extractedAt) { $extractedAt = Get-Date }
-    $windowStart = $extractedAt.AddDays(-$windowDays)
+    # the run's exact window, or AnalysisWindowDays before extraction for an older run (mirrors becWindowStart)
+    $window = Get-CIPPBecAnalysisWindow -Results $bec -TimeZone $reportZone
+    function InWindow($v) { $d = ToDate $v; [bool]($d -and $d.ToUniversalTime() -ge $window.Start -and $d.ToUniversalTime() -le $window.End) }
 
     # -- statistics (mirrors the client stats object) --
     $stats = @{
@@ -122,8 +120,8 @@ function Build-CippBecReportTree {
     }
     $stats.foreignActivity = (AsInt $loc.ForeignRuleChangeCount) + (AsInt $loc.ForeignSafelistChangeCount) +
     (AsInt $loc.ForeignSharingChangeCount) + (AsInt $loc.ForeignSentMessageCount)
-    $stats.recentIntuneDevices = Cnt @($bec.IntuneDevices | Where-Object { $d = ToDate $_.enrolledDateTime; $d -and $d -ge $windowStart })
-    $stats.recentMfaDevices = Cnt @($bec.MFADevices | Where-Object { $d = ToDate $_.createdDateTime; $d -and $d -ge $windowStart })
+    $stats.recentIntuneDevices = Cnt @($bec.IntuneDevices | Where-Object { InWindow $_.enrolledDateTime })
+    $stats.recentMfaDevices = Cnt @($bec.MFADevices | Where-Object { InWindow $_.createdDateTime })
 
     # successful foreign sign-ins first
     $foreignSignInList = @($bec.SuspectUserSignIns | Where-Object { $_.ForeignLocation -eq $true } |
@@ -497,13 +495,13 @@ function Build-CippBecReportTree {
     foreach ($u in @($bec.NewUsers)) {
         $rawEvents.Add(@{ date = ToDate $u.createdDateTime; label = 'User created'; target = CleanStr $u.displayName })
     }
-    foreach ($m in @($bec.MFADevices | Where-Object { $d = ToDate $_.createdDateTime; $d -and $d -ge $windowStart })) {
+    foreach ($m in @($bec.MFADevices | Where-Object { InWindow $_.createdDateTime })) {
         $rawEvents.Add(@{ date = ToDate $m.createdDateTime; label = 'MFA method registered'; target = ("$($m.'@odata.type')" -replace '#microsoft\.graph\.', '') })
     }
     foreach ($dev in @($bec.RegisteredDevices | Where-Object { $_.RegisteredInWindow })) {
         $rawEvents.Add(@{ date = ToDate (@($dev.registrationDateTime, $dev.createdDateTime) | Where-Object { $_ } | Select-Object -First 1); label = 'Device registered'; target = CleanStr (@($dev.displayName, $dev.deviceId) | Where-Object { $_ } | Select-Object -First 1) })
     }
-    foreach ($dev in @($bec.IntuneDevices | Where-Object { $d = ToDate $_.enrolledDateTime; $d -and $d -ge $windowStart })) {
+    foreach ($dev in @($bec.IntuneDevices | Where-Object { InWindow $_.enrolledDateTime })) {
         $rawEvents.Add(@{ date = ToDate $dev.enrolledDateTime; label = 'Intune device enrolled'; target = CleanStr (@($dev.deviceName, $dev.model) | Where-Object { $_ } | Select-Object -First 1) })
     }
     foreach ($u in @($bec.ChangedPasswords)) {
@@ -605,7 +603,7 @@ function Build-CippBecReportTree {
 
     # === PAGE 1: EXECUTIVE SUMMARY ===
     $b.Add((New-CippReportPage -Title 'Executive Summary' -Subtitle 'Overview of Business Email Compromise investigation findings'))
-    $b.Add((New-CippReportParagraph -Html ('<p>This report documents the findings of a Business Email Compromise (BEC) investigation performed for the user account <b>{0}</b> within <b>{1}</b>. The investigation analyzed suspicious activity indicators including mailbox rules, permission changes, new applications, authentication patterns, and sign-in locations over a {2}-day period.</p>' -f [System.Net.WebUtility]::HtmlEncode([string]$upn), [System.Net.WebUtility]::HtmlEncode([string]$TenantName), $windowDays)))
+    $b.Add((New-CippReportParagraph -Html ('<p>This report documents the findings of a Business Email Compromise (BEC) investigation performed for the user account <b>{0}</b> within <b>{1}</b>. The investigation analyzed suspicious activity indicators including mailbox rules, permission changes, new applications, authentication patterns, and sign-in locations {2}.</p>' -f [System.Net.WebUtility]::HtmlEncode([string]$upn), [System.Net.WebUtility]::HtmlEncode([string]$TenantName), [System.Net.WebUtility]::HtmlEncode($window.Phrase))))
     $b.Add((New-CippReportParagraph -Text 'Business Email Compromise is a sophisticated scam targeting organizations that regularly perform wire transfers or have established relationships with foreign suppliers. Attackers compromise legitimate email accounts through social engineering or computer intrusion techniques to conduct unauthorized fund transfers, steal sensitive information, or impersonate executives.'))
 
     $b.Add((New-CippReportHeading -Title 'Investigation Overview'))
@@ -683,7 +681,9 @@ function Build-CippBecReportTree {
     if (-not $isSummary) {
     $b.Add((New-CippReportHeading -Title 'Data Source Information'))
     $b.Add((New-CippReportInfoBox -Title 'Audit Log Status' -Content $(if ($bec.ExtractResult) { "$($bec.ExtractResult)" } else { 'Unknown' })))
-    $b.Add((New-CippReportInfoBox -Title 'Analysis Period' -Content ("Last $windowDays days ending {0}" -f (FmtDate $bec.ExtractedAt))))
+    $periodText = if ($window.Kind -eq 'Custom') { $window.Label } else { "$($window.Label) ending $(FmtDate $window.End)" }
+    if ($window.Note) { $periodText = "$periodText`n$($window.Note)" }
+    $b.Add((New-CippReportInfoBox -Lines -Title 'Analysis Period' -Content $periodText))
     if ($bec.Run.CaseId -or $bec.CaseId) {
         $caseId = if ($bec.Run.CaseId) { $bec.Run.CaseId } else { $bec.CaseId }
         $b.Add((New-CippReportInfoBox -Title 'Case' -Content "$caseId - full investigation. Metadata only: audit records, sign-ins, trace headers, permissions, rules and devices were collected; no message content was read."))
@@ -856,7 +856,7 @@ function Build-CippBecReportTree {
         if ($stats.newRules -gt 10) { $b.Add((New-CippReportNote -Text "... and $($stats.newRules - 10) more rules (in the retained investigation record)")) }
     }
     if ($stats.ruleChanges -gt 0) {
-        $b.Add((New-CippReportAlertBox -Title "[!] $($stats.ruleChanges) Rule Change(s) in the Last $windowDays Days" -Content 'The audit log recorded inbox rules being created, changed or removed on this mailbox. Rules that were removed after use are a common way for attackers to cover their tracks.'))
+        $b.Add((New-CippReportAlertBox -Title "[!] $($stats.ruleChanges) Rule Change(s) $($window.Phrase)" -Content 'The audit log recorded inbox rules being created, changed or removed on this mailbox. Rules that were removed after use are a common way for attackers to cover their tracks.'))
         foreach ($change in @($bec.InboxRuleChanges | Select-Object -First 10)) {
             $lines = @(
                 "Date: $(if ($change.Date) { $change.Date } else { 'Unknown' })"
@@ -878,7 +878,7 @@ function Build-CippBecReportTree {
     $b.Add((New-CippReportHeading -Title 'Check 2: Recently Created Users'))
     $b.Add((New-CippReportInfoBox -Title 'Why We Check This' -Content 'Attackers sometimes create new user accounts to maintain persistent access or to use as staging accounts for fraudulent activities. Reviewing recently created users helps identify unauthorized account creation.'))
     if ($stats.newUsers -gt 0) {
-        $b.Add((New-CippReportAlertBox -Title "[i] $($stats.newUsers) New User(s) Found" -Content "The following users were created in the last $windowDays days. Verify that each account creation was authorized and legitimate."))
+        $b.Add((New-CippReportAlertBox -Title "[i] $($stats.newUsers) New User(s) Found" -Content "The following users were created $($window.Phrase). Verify that each account creation was authorized and legitimate."))
         foreach ($u in @($bec.NewUsers | Select-Object -First 8)) {
             $b.Add((New-CippReportInfoBox -Lines -Title "$(if ($u.displayName) { $u.displayName } else { 'Unknown' })" -Content ("Email: $(if ($u.userPrincipalName) { $u.userPrincipalName } else { 'N/A' })`nCreated: $(FmtDate $u.createdDateTime)")))
         }
@@ -990,7 +990,7 @@ function Build-CippBecReportTree {
     $b.Add((New-CippReportHeading -Title 'Check 6: MFA Devices'))
     $b.Add((New-CippReportInfoBox -Title 'Why We Check This' -Content 'Multi-factor authentication (MFA) devices provide an additional layer of security. Reviewing registered MFA methods helps identify if attackers have added unauthorized devices to bypass security controls.'))
     if ($stats.mfaDevices -gt 0) {
-        $mfaTail = if ($stats.recentMfaDevices -gt 0) { ", including $($stats.recentMfaDevices) registered in the last $windowDays days. Verify the recent registrations were made by the user - attackers register their own method to keep access after a password reset." } else { '. Verify each device belongs to the user.' }
+        $mfaTail = if ($stats.recentMfaDevices -gt 0) { ", including $($stats.recentMfaDevices) registered $($window.Phrase). Verify the recent registrations were made by the user - attackers register their own method to keep access after a password reset." } else { '. Verify each device belongs to the user.' }
         $b.Add((New-CippReportParagraph -Indent -Text "[i] $($stats.mfaDevices) MFA device(s) registered$mfaTail"))
         $sortedMfa = @($bec.MFADevices | Sort-Object -Property @{ Expression = { $d = ToDate $_.createdDateTime; if ($d) { $d } else { [datetime]0 } }; Descending = $true } | Select-Object -First 5)
         foreach ($device in $sortedMfa) {
@@ -998,7 +998,7 @@ function Build-CippBecReportTree {
             $lines = @(
                 "Display Name: $(if ($device.displayName) { $device.displayName } else { 'N/A' })"
                 "Registered: $(FmtDate $device.createdDateTime)"
-                $(if (($d = ToDate $device.createdDateTime) -and $d -ge $windowStart) { "[!] Registered in the last $windowDays days" })
+                $(if (InWindow $device.createdDateTime) { "[!] Registered $($window.Phrase)" })
             )
             $b.Add((New-CippReportInfoBox -Lines -Title "$(if ($type) { $type } else { 'Unknown' })" -Content ($lines -join "`n")))
         }
@@ -1027,7 +1027,7 @@ function Build-CippBecReportTree {
         $b.Add((New-CippReportAlertBox -Lines -Title '[!] Could Not Retrieve Sender Lists' -Content ("$($bec.SafelistError)`nAn empty list here does not mean the mailbox has no trusted or blocked senders.")))
     }
     if ($stats.safelistChanges -gt 0) {
-        $b.Add((New-CippReportAlertBox -Title "[!] $($stats.safelistChanges) Safelist Change(s) in the Last $windowDays Days" -Content 'The audit log recorded changes to the Trusted/Blocked Senders and Domains list on this mailbox. Review each change carefully.'))
+        $b.Add((New-CippReportAlertBox -Title "[!] $($stats.safelistChanges) Safelist Change(s) $($window.Phrase)" -Content 'The audit log recorded changes to the Trusted/Blocked Senders and Domains list on this mailbox. Review each change carefully.'))
         foreach ($change in @($bec.SafelistChanges | Select-Object -First 10)) {
             $lines = @(
                 "Date: $(FmtDate $change.Date)"
@@ -1059,7 +1059,7 @@ function Build-CippBecReportTree {
     } elseif ($bec.IntuneDevicesError) {
         $b.Add((New-CippReportAlertBox -Lines -Title '[!] Could Not Retrieve Intune Devices' -Content ("$(if ($completeness.IntuneDevices.Error) { $completeness.IntuneDevices.Error } else { $bec.IntuneDevicesError })`nAn empty device list here does not mean the user has no Intune devices.")))
     } elseif ($stats.intuneDevices -gt 0) {
-        $intuneTail = if ($stats.recentIntuneDevices -gt 0) { ", including $($stats.recentIntuneDevices) enrolled in the last $windowDays days." } else { ". None were enrolled in the last $windowDays days." }
+        $intuneTail = if ($stats.recentIntuneDevices -gt 0) { ", including $($stats.recentIntuneDevices) enrolled $($window.Phrase)." } else { ". None were enrolled $($window.Phrase)." }
         $b.Add((New-CippReportParagraph -Indent -Text "[i] $($stats.intuneDevices) Intune-managed device(s) associated with this user$intuneTail"))
         foreach ($device in @($sortedIntune | Select-Object -First 5)) {
             $lines = @(
@@ -1102,7 +1102,7 @@ function Build-CippBecReportTree {
     $b.Add((New-CippReportInfoBox -Title 'Why We Check This' -Content 'Attackers share OneDrive and SharePoint folders to give themselves a data feed that survives a password reset, and anonymous links expose the content to anyone holding the URL. This check lists every sharing link the account created or changed during the analysis period, including the IP address it was done from.'))
     if ($stats.sharingChanges -gt 0) {
         $anon = if ($stats.anonymousLinks -gt 0) { "$($stats.anonymousLinks) of these involve anonymous links, which anyone with the URL can open. " } else { '' }
-        $b.Add((New-CippReportAlertBox -Title "[!] $($stats.sharingChanges) Sharing Change(s) in the Last $windowDays Days" -Content ("${anon}Review each link and remove any that are not explained, even if the account has since been remediated.")))
+        $b.Add((New-CippReportAlertBox -Title "[!] $($stats.sharingChanges) Sharing Change(s) $($window.Phrase)" -Content ("${anon}Review each link and remove any that are not explained, even if the account has since been remediated.")))
         foreach ($change in @($bec.SharingChanges | Select-Object -First 10)) {
             $lines = @(
                 "Date: $(FmtDate $change.Date)"
@@ -1292,7 +1292,7 @@ function Build-CippBecReportTree {
                     "Investigation Date: $(FmtDate $bec.ExtractedAt)"
                     "Analyzed User: $upn"
                     "Organization: $TenantName"
-                    "Analysis Period: $windowDays days"
+                    "Analysis Period: $($window.Label)"
                     "Assigned Usage Location: $(if ($usageLoc) { $usageLoc } else { 'Not assigned' })"
                     "Audit Log Status: $(if ($bec.ExtractResult) { $bec.ExtractResult } else { 'Unknown' })"
                 ) -join "`n")))
@@ -1311,7 +1311,7 @@ function Build-CippBecReportTree {
                     "Repeated Subject Campaigns: $($stats.repeatedSubjects)"
                     "Send Bursts: $($stats.sendBursts)"
                     "MFA Devices: $($stats.mfaDevices)"
-                    "Recent MFA Registrations ($windowDays d): $($stats.recentMfaDevices)"
+                    "Recent MFA Registrations (analysis window): $($stats.recentMfaDevices)"
                     "Password Changes: $($stats.passwordChanges)"
                     "Trusted Senders: $($stats.trustedSenders)"
                     "Blocked Senders: $($stats.blockedSenders)"
@@ -1319,7 +1319,7 @@ function Build-CippBecReportTree {
                     "Sharing Changes: $($stats.sharingChanges)"
                     "Anonymous Links: $($stats.anonymousLinks)"
                     "Intune Devices: $($stats.intuneDevices)"
-                    "Recent Intune Enrollments ($windowDays d): $($stats.recentIntuneDevices)"
+                    "Recent Intune Enrollments (analysis window): $($stats.recentIntuneDevices)"
                     "Received-mail Findings: $($receivedFindings.Count)"
                     "Delivered Threats: $($deliveredThreats.Count)"
                     "Foreign Sign-ins: $($stats.foreignSignIns) ($($stats.foreignSuccessfulSignIns) successful)"

@@ -24,14 +24,14 @@ BeforeAll {
     function Get-CIPPBecMessageTrace { param($TenantFilter, $SenderAddress, $RecipientAddress, $StartDate, $EndDate, $Anchor, $PageSize, $MaxPages) }
     # Full-scope collectors
     function Get-CIPPBecMailboxInventory { param($TenantFilter, $UserPrincipalName, $Heuristics, $AcceptedDomains) }
-    function Get-CIPPBecUserGrants { param($TenantFilter, $UserId, $Heuristics, $RogueAppFeed, $StartDate) }
+    function Get-CIPPBecUserGrants { param($TenantFilter, $UserId, $Heuristics, $RogueAppFeed, $StartDate, $EndDate) }
     function Get-CIPPBecTransportRules { param($TenantFilter, $StartDate, $EndDate, $Heuristics, $Anchor) }
     function Get-CIPPBecReceivedMailFindings { param($TenantFilter, $UserPrincipalName, $StartDate, $EndDate, $Heuristics, $AcceptedDomains, $Anchor, [switch]$IncludeDefender) }
-    function Get-CIPPBecDirectoryAudits { param($TenantFilter, $UserId, $StartDate, $Heuristics, $Cap) }
-    function Get-CIPPBecRegisteredDevices { param($TenantFilter, $UserId, $StartDate) }
-    function Get-CIPPBecNonInteractiveSignIns { param($TenantFilter, $UserId, $UsageLocation, $StartDate) }
+    function Get-CIPPBecDirectoryAudits { param($TenantFilter, $UserId, $StartDate, $EndDate, $Heuristics, $Cap) }
+    function Get-CIPPBecRegisteredDevices { param($TenantFilter, $UserId, $StartDate, $EndDate) }
+    function Get-CIPPBecNonInteractiveSignIns { param($TenantFilter, $UserId, $UsageLocation, $StartDate, $EndDate) }
     function Get-CIPPBecMailActivity { param($TenantFilter, $UserPrincipalName, $StartDate, $EndDate, $Heuristics, $Anchor) }
-    function Get-CIPPBecRiskState { param($TenantFilter, $UserId, $StartDate, $Cap) }
+    function Get-CIPPBecRiskState { param($TenantFilter, $UserId, $StartDate, $EndDate, $Cap) }
     function Get-CIPPBecRogueAppFeed { }
     function Get-CIPPPartnerUserLookup { @{} }
     # The IP analysis has its own suite; here it only has to be wired in and its verdicts stamped.
@@ -55,6 +55,7 @@ BeforeAll {
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/New-CIPPBecCollectorResult.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/New-CIPPBecCaseId.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecScore.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecAnalysisWindow.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecRunSteps.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Search-CIPPBecSignIn.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecErrorInfo.ps1')
@@ -472,46 +473,93 @@ Describe 'Push-BECRun' {
         $script:Saved.Properties.Status | Should -Be 'Completed'
     }
 
-    It 'uses the 30-day window for a user licensed for Entra ID P1 or P2' {
-        Mock New-GraphGetRequest { [pscustomobject]@{ assignedPlans = @([pscustomobject]@{ service = 'AADPremiumService'; capabilityStatus = 'Enabled' }) } } -ParameterFilter { $uri -like '*assignedPlans*' }
+    It 'uses the 30-day window in a tenant with Entra ID P1 or P2, whatever the user holds' {
+        Mock Get-CIPPTenantCapabilities { [pscustomobject]@{ AAD_PREMIUM = $true } }
         Invoke-BecRun -Item $script:Item
         $script:Saved.Results.AnalysisWindowDays | Should -Be 30
         Should -Invoke Get-CIPPBecMessageTrace -ParameterFilter { ($EndDate - $StartDate).TotalDays -eq 30 }
+        Should -Invoke New-GraphGetRequest -Times 0 -ParameterFilter { $uri -like '*assignedPlans*' }
     }
 
-    It 'keeps the 7-day window for an unlicensed user in a P1 tenant, a suspended plan, or a failed plan read' {
+    It 'keeps the 7-day window for a tenant without Entra ID P1/P2 or a failed plan read' {
+        Mock Get-CIPPTenantCapabilities { [pscustomobject]@{ INTUNE_A = $true } }
+        Invoke-BecRun -Item $script:Item
+        $script:Saved.Results.AnalysisWindowDays | Should -Be 7
+
+        Mock Get-CIPPTenantCapabilities { throw 'CacheCapabilities unavailable' }
+        Invoke-BecRun -Item $script:Item
+        $script:Saved.Results.AnalysisWindowDays | Should -Be 7
+    }
+
+    It 'uses the window the technician chose (1-30 days) when the licence covers it' {
         Mock Get-CIPPTenantCapabilities { [pscustomobject]@{ AAD_PREMIUM_P2 = $true } }
-        Mock New-GraphGetRequest { [pscustomobject]@{ assignedPlans = @([pscustomobject]@{ service = 'exchange'; capabilityStatus = 'Enabled' }) } } -ParameterFilter { $uri -like '*assignedPlans*' }
-        Invoke-BecRun -Item $script:Item
-        $script:Saved.Results.AnalysisWindowDays | Should -Be 7 -Because 'the tenant''s plans do not decide the window'
-
-        Mock New-GraphGetRequest { [pscustomobject]@{ assignedPlans = @([pscustomobject]@{ service = 'AADPremiumService'; capabilityStatus = 'Suspended' }) } } -ParameterFilter { $uri -like '*assignedPlans*' }
-        Invoke-BecRun -Item $script:Item
-        $script:Saved.Results.AnalysisWindowDays | Should -Be 7
-
-        Mock New-GraphGetRequest { throw 'Graph 503' } -ParameterFilter { $uri -like '*assignedPlans*' }
-        Invoke-BecRun -Item $script:Item
-        $script:Saved.Results.AnalysisWindowDays | Should -Be 7
-    }
-
-    It 'uses the window the technician chose (1-30 days) and never asks about the licence then' {
-        Mock New-GraphGetRequest { [pscustomobject]@{ assignedPlans = @([pscustomobject]@{ service = 'AADPremiumService'; capabilityStatus = 'Enabled' }) } } -ParameterFilter { $uri -like '*assignedPlans*' }
         Invoke-BecRun -Item ($script:Item + @{ WindowDays = 14 })
         $script:Saved.Results.AnalysisWindowDays | Should -Be 14
+        $script:Saved.Results.AnalysisWindowNote | Should -BeNullOrEmpty
         Should -Invoke Get-CIPPBecMessageTrace -ParameterFilter { ($EndDate - $StartDate).TotalDays -eq 14 }
-        Should -Invoke New-GraphGetRequest -Times 0 -ParameterFilter { $uri -like '*assignedPlans*' } -Because 'the chosen window replaces the licence-based default'
         Invoke-BecRun -Item ($script:Item + @{ WindowDays = '3' })
         $script:Saved.Results.AnalysisWindowDays | Should -Be 3 -Because 'a queue item carries the number as text'
     }
 
+    It 'reads the whole chosen window in a tenant without Entra ID P1/P2 and notes the log limit' {
+        Mock Get-CIPPTenantCapabilities { [pscustomobject]@{ INTUNE_A = $true } }
+        Invoke-BecRun -Item ($script:Item + @{ WindowDays = 14 })
+        $R = $script:Saved.Results
+        $R.AnalysisWindowDays | Should -Be 14
+        $R.AnalysisWindowNote | Should -Be 'Directory audit logs only go back 7 days and sign-in logs are unavailable: this tenant has no Entra ID P1/P2 license'
+        $R.Completeness.SignIns.Skipped | Should -BeFalse -Because 'sign-ins that did come back are kept'
+        $R.Completeness.NonInteractiveSignIns.Skipped | Should -BeTrue -Because 'an empty sign-in search is not a clean result without the license'
+        $R.Completeness.NonInteractiveSignIns.Requirement | Should -Be 'requires Entra ID P1/P2 (sign-in logs)'
+        Should -Invoke Get-CIPPBecMessageTrace -ParameterFilter { [Math]::Round(($EndDate - $StartDate).TotalDays, 2) -eq 14 }
+
+        Invoke-BecRun -Item ($script:Item + @{ WindowDays = 5 })
+        $script:Saved.Results.AnalysisWindowNote | Should -BeNullOrEmpty -Because 'the logs cover a window inside the limit'
+    }
+
+    It 'notes nothing after a failed plan read' {
+        Mock Get-CIPPTenantCapabilities { throw 'CacheCapabilities unavailable' }
+        Invoke-BecRun -Item ($script:Item + @{ WindowDays = 14 })
+        $script:Saved.Results.AnalysisWindowDays | Should -Be 14
+        $script:Saved.Results.AnalysisWindowNote | Should -BeNullOrEmpty
+    }
+
+    It 'runs an hour preset over exactly those hours and stores the exact window' {
+        Invoke-BecRun -Item ($script:Item + @{ WindowHours = 4 })
+        $R = $script:Saved.Results
+        $R.AnalysisWindowKind | Should -Be 'Hours'
+        $R.AnalysisWindowDays | Should -Be 1 -Because 'old consumers still read a whole number of days'
+        $R.AnalysisWindowNote | Should -BeNullOrEmpty
+        [Math]::Round((([datetime]$R.AnalysisWindowEnd) - ([datetime]$R.AnalysisWindowStart)).TotalHours, 2) | Should -Be 4
+        Should -Invoke Get-CIPPBecMessageTrace -ParameterFilter { [Math]::Round(($EndDate - $StartDate).TotalHours, 2) -eq 4 }
+        Should -Invoke Search-CIPPBecAuditLog -ParameterFilter { [Math]::Round(($EndDate - $StartDate).TotalHours, 2) -eq 4 }
+    }
+
+    It 'runs a custom range ending in the past and bounds every collector by its end' {
+        $From = [datetime]::UtcNow.AddDays(-3).AddHours(-2)
+        $To = [datetime]::UtcNow.AddDays(-2)
+        Invoke-BecRun -Item ($script:Item + @{ WindowStart = $From.ToString('o'); WindowEnd = $To.ToString('o') })
+        $R = $script:Saved.Results
+        $R.AnalysisWindowKind | Should -Be 'Custom'
+        $R.AnalysisWindowNote | Should -BeNullOrEmpty
+        ([datetime]$R.AnalysisWindowStart).ToUniversalTime().ToString('o') | Should -Be $From.ToString('o')
+        ([datetime]$R.AnalysisWindowEnd).ToUniversalTime().ToString('o') | Should -Be $To.ToString('o')
+        $R.AnalysisWindowDays | Should -Be 2
+        Should -Invoke Get-CIPPBecMessageTrace -ParameterFilter { $EndDate -eq $To -and $StartDate -eq $From }
+        foreach ($Collector in 'Get-CIPPBecDirectoryAudits', 'Get-CIPPBecRegisteredDevices', 'Get-CIPPBecNonInteractiveSignIns', 'Get-CIPPBecUserGrants') {
+            Should -Invoke $Collector -ParameterFilter { $EndDate -eq $To } -Because "$Collector must not count what happened after the range"
+        }
+        Should -Invoke New-GraphBulkRequest -ParameterFilter { @($Requests | Where-Object { $_.id -eq 'NewSPs' -and $_.url -like "*createdDateTime le $($To.ToString('yyyy-MM-ddTHH:mm:ssZ'))*" }).Count -eq 1 }
+    }
+
     It 'falls back to the licence-based window when the chosen one is out of range or not a number' {
-        Mock New-GraphGetRequest { [pscustomobject]@{ assignedPlans = @([pscustomobject]@{ service = 'AADPremiumService'; capabilityStatus = 'Enabled' }) } } -ParameterFilter { $uri -like '*assignedPlans*' }
+        Mock Get-CIPPTenantCapabilities { [pscustomobject]@{ AAD_PREMIUM_P2 = $true } }
         Invoke-BecRun -Item ($script:Item + @{ WindowDays = 45 })
         $script:Saved.Results.AnalysisWindowDays | Should -Be 30
         Invoke-BecRun -Item ($script:Item + @{ WindowDays = 0 })
         $script:Saved.Results.AnalysisWindowDays | Should -Be 30
         Invoke-BecRun -Item ($script:Item + @{ WindowDays = 'soon' })
         $script:Saved.Results.AnalysisWindowDays | Should -Be 30
+        $script:Saved.Results.AnalysisWindowNote | Should -BeNullOrEmpty
     }
 
     It 'classifies a user without a mailbox as skipped mailbox checks, not failed ones' {

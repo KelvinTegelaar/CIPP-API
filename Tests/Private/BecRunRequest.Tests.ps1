@@ -39,6 +39,17 @@ Describe 'New-CIPPBecRunRequest window' {
         $Prepared.Item.ContainsKey('WindowDays') | Should -BeFalse
     }
 
+    It 'carries an hour preset or a custom range on the case row and every phase, never with a day count' {
+        $Prepared = New-CIPPBecRunRequest -TenantFilter 'contoso.com' -UserId 'u1' -UserPrincipalName 'victim@contoso.com' -WindowHours 4
+        $Prepared.Item.WindowHours | Should -Be 4
+        $script:RequestProperties.WindowHours | Should -Be 4
+        $Prepared.Item.ContainsKey('WindowDays') | Should -BeFalse
+        $Prepared = New-CIPPBecRunRequest -TenantFilter 'contoso.com' -UserId 'u1' -UserPrincipalName 'victim@contoso.com' -WindowStart '2026-08-18T09:00:00.0000000Z' -WindowEnd '2026-08-19T09:00:00.0000000Z'
+        @($Prepared.InputObject.Batch | Where-Object { $_.WindowStart -eq '2026-08-18T09:00:00.0000000Z' -and $_.WindowEnd -eq '2026-08-19T09:00:00.0000000Z' }).Count | Should -Be @(Get-CIPPBecRunSteps).Count
+        $script:RequestProperties.WindowStart | Should -Be '2026-08-18T09:00:00.0000000Z'
+        $Prepared.Item.ContainsKey('WindowHours') | Should -BeFalse
+    }
+
     It 'refuses a window over 30 days or under zero' {
         { New-CIPPBecRunRequest -TenantFilter 'contoso.com' -UserId 'u1' -UserPrincipalName 'victim@contoso.com' -WindowDays 31 } | Should -Throw
         { New-CIPPBecRunRequest -TenantFilter 'contoso.com' -UserId 'u1' -UserPrincipalName 'victim@contoso.com' -WindowDays -1 } | Should -Throw

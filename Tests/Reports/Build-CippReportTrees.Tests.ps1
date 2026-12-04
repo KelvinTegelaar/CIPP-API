@@ -12,6 +12,7 @@ BeforeAll {
     Get-ChildItem -Path $Reporting.FullName -Filter '*.ps1' | ForEach-Object { . $_.FullName }
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'ConvertTo-CippReportPdf.ps1' | Select-Object -First 1 -ExpandProperty FullName)
     function Get-CIPPBrandingSettings { @{ colour = '#F77F00' } }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecAnalysisWindow.ps1')
 
     function Test-Report($Report, [string]$Label) {
         $Report.Blocks.Count | Should -BeGreaterThan 0

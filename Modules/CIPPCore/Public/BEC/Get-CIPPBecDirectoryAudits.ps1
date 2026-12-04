@@ -15,6 +15,8 @@ function Get-CIPPBecDirectoryAudits {
         The user's object id.
     .PARAMETER StartDate
         Window start (UTC).
+    .PARAMETER EndDate
+        Window end (UTC), now when omitted.
     .PARAMETER Heuristics
         The BEC heuristics object (directoryAudit.flaggedActivities).
     .FUNCTIONALITY
@@ -25,15 +27,17 @@ function Get-CIPPBecDirectoryAudits {
         [Parameter(Mandatory = $true)][string]$TenantFilter,
         [Parameter(Mandatory = $true)][string]$UserId,
         [Parameter(Mandatory = $true)][datetime]$StartDate,
+        [datetime]$EndDate = [datetime]::UtcNow,
         [Parameter(Mandatory = $true)]$Heuristics
     )
 
     $SafeId = ConvertTo-CIPPODataFilterValue -Value $UserId -Type Guid
     $Start = $StartDate.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $End = $EndDate.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     $Select = 'id,activityDateTime,activityDisplayName,category,result,resultReason,initiatedBy,targetResources,loggedByService'
     $Requests = @(
-        @{ id = 'Target'; method = 'GET'; url = "auditLogs/directoryAudits?`$filter=activityDateTime ge $Start and targetResources/any(t:t/id eq '$SafeId')&`$top=999&`$select=$Select"; headers = @{ ConsistencyLevel = 'eventual' } }
-        @{ id = 'Actor'; method = 'GET'; url = "auditLogs/directoryAudits?`$filter=activityDateTime ge $Start and initiatedBy/user/id eq '$SafeId'&`$top=999&`$select=$Select"; headers = @{ ConsistencyLevel = 'eventual' } }
+        @{ id = 'Target'; method = 'GET'; url = "auditLogs/directoryAudits?`$filter=activityDateTime ge $Start and activityDateTime le $End and targetResources/any(t:t/id eq '$SafeId')&`$top=999&`$select=$Select"; headers = @{ ConsistencyLevel = 'eventual' } }
+        @{ id = 'Actor'; method = 'GET'; url = "auditLogs/directoryAudits?`$filter=activityDateTime ge $Start and activityDateTime le $End and initiatedBy/user/id eq '$SafeId'&`$top=999&`$select=$Select"; headers = @{ ConsistencyLevel = 'eventual' } }
     )
     $Responses = New-GraphBulkRequest -Requests $Requests -tenantid $TenantFilter -asapp $true
 

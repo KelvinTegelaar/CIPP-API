@@ -58,31 +58,55 @@ function Push-BECRun {
             return
         }
         $Heuristics = Get-CIPPBecHeuristics
-        # The window the technician chose when starting the run (1-30 days) wins; anything else is decided here.
-        $RequestedWindow = $Item.WindowDays -as [int]
-        if ($RequestedWindow -ge 1 -and $RequestedWindow -le 30) {
-            $WindowDays = $RequestedWindow
-        } else {
-            $WindowDays = [int]($Heuristics.window.days ?? 7)
-            # A user licensed for Entra ID P1/P2 gets the 30-day window those plans keep sign-in and directory audit logs for.
-            try {
-                $UserPlans = New-GraphGetRequest -uri "https://graph.microsoft.com/v1.0/users/$($SuspectUser)?`$select=assignedPlans" -tenantid $TenantFilter -AsApp $true
-                if (@($UserPlans.assignedPlans | Where-Object { $_.service -eq 'AADPremiumService' -and $_.capabilityStatus -eq 'Enabled' }).Count -gt 0) {
-                    $WindowDays = [int]($Heuristics.window.premiumDays ?? $WindowDays)
-                }
-            } catch {
-                Write-Information "BEC: could not read the plans of $SuspectUser, using the $WindowDays-day window: $($_.Exception.Message)"
-            }
+        # How far back the tenant keeps sign-in and directory audit logs: 30 days with Entra ID P1/P2, else 7.
+        $BaseDays = [int]($Heuristics.window.days ?? 7)
+        $PremiumDays = [int]($Heuristics.window.premiumDays ?? 30)
+        $LimitDays = $null
+        $HasPremium = $false
+        try {
+            $TenantPlans = Get-CIPPTenantCapabilities -TenantFilter $TenantFilter
+            $HasPremium = $TenantPlans.AAD_PREMIUM -eq $true -or $TenantPlans.AAD_PREMIUM_P2 -eq $true
+            $LimitDays = if ($HasPremium) { $PremiumDays } else { $BaseDays }
+        } catch {
+            Write-Information "BEC: could not read the plans of $TenantFilter, the window is not limited by license: $($_.Exception.Message)"
         }
+        # The window the technician chose wins (custom range, 1-23 hours or 1-30 days); otherwise the license decides.
         $endDate = (Get-Date).ToUniversalTime()
-        $startDate = $endDate.AddDays(-$WindowDays)
+        $RequestedHours = $Item.WindowHours -as [int]
+        $RequestedDays = $Item.WindowDays -as [int]
+        $WindowKind = 'Days'
+        $CustomStart = $null
+        $CustomEnd = $null
+        if ($Item.WindowStart) {
+            $CustomStart = ([datetime]$Item.WindowStart).ToUniversalTime()
+            if ($Item.WindowEnd) { $CustomEnd = ([datetime]$Item.WindowEnd).ToUniversalTime() }
+        }
+        if ($CustomStart) {
+            $WindowKind = 'Custom'
+            if ($CustomEnd -and $CustomEnd -lt $endDate) { $endDate = $CustomEnd }
+            $startDate = $CustomStart
+        } elseif ($RequestedHours -ge 1 -and $RequestedHours -le 23) {
+            $WindowKind = 'Hours'
+            $startDate = $endDate.AddHours(-$RequestedHours)
+        } elseif ($RequestedDays -ge 1 -and $RequestedDays -le 30) {
+            $startDate = $endDate.AddDays(-$RequestedDays)
+        } else {
+            $startDate = $endDate.AddDays(-$(if ($LimitDays) { $LimitDays } else { $BaseDays }))
+        }
+        # The window is never shortened: every source is read over all of it and returns what it kept. Only the
+        # Entra sign-in and directory audit logs stop at the license limit, which the case notes.
+        $WindowNote = $null
+        if ($LimitDays -and -not $HasPremium -and $startDate -lt (Get-Date).ToUniversalTime().AddDays(-$LimitDays).AddHours(-1)) {
+            $WindowNote = "Directory audit logs only go back $LimitDays days and sign-in logs are unavailable: this tenant has no Entra ID P1/P2 license"
+        }
+        $WindowDays = [int][Math]::Max(1, [Math]::Ceiling(($endDate - $startDate).TotalDays))
         # a retry of the first phase starts clean, never on a dead attempt's state
         Set-CIPPBecRunState -CaseId $CaseId -Clear
-        Set-CIPPBecRunState -CaseId $CaseId -Section '00-Run' -Values @{ UserName = $UserName; StartDate = $startDate.ToString('o'); EndDate = $endDate.ToString('o'); WindowDays = $WindowDays }
+        Set-CIPPBecRunState -CaseId $CaseId -Section '00-Run' -Values @{ UserName = $UserName; StartDate = $startDate.ToString('o'); EndDate = $endDate.ToString('o'); WindowDays = $WindowDays; WindowKind = $WindowKind; WindowNote = $WindowNote; NoSignInLogs = [bool]($LimitDays -and -not $HasPremium) }
         $State = @{ Completeness = [ordered]@{} }
     } else {
         # Only what this phase reads is built (Score reads everything); Push-BECRun.Tests checks the lists against each phase
-        $StateNames = @('UserName', 'WindowDays', 'StartDate', 'EndDate'; switch ($Key) {
+        $StateNames = @('UserName', 'WindowDays', 'StartDate', 'EndDate', 'NoSignInLogs'; switch ($Key) {
                 { $_ -in @('MailboxRules', 'Activity') } { 'AuditLogEnabled' }
                 'MailboxInventory' { 'PermissionsLog' }
                 'ReceivedMail' { 'AcceptedDomains' }
@@ -266,7 +290,7 @@ function Push-BECRun {
                 try {
                     # Every interactive sign-in in the window, paged to the end: the score's foreign sign-in
                     # signals count these, so a newest-N cut would hide the first foreign access.
-                    $SuspectUserSignIns = @((Search-CIPPBecSignIn -TenantFilter $TenantFilter -Filter "userId eq '$SuspectUser'" -StartDate $startDate -AsApp $false -Select 'id,createdDateTime,resourceDisplayName,clientAppUsed,conditionalAccessStatus,status,ipAddress,location,autonomousSystemNumber,riskLevelDuringSignIn,riskEventTypes_v2,userAgent,deviceDetail,sessionId,uniqueTokenIdentifier,appId').Rows | Select-Object @{ Name = 'CreatedDateTime'; Expression = $SignInDate },
+                    $SuspectUserSignIns = @((Search-CIPPBecSignIn -TenantFilter $TenantFilter -Filter "userId eq '$SuspectUser'" -StartDate $startDate -EndDate $endDate -AsApp $false -Select 'id,createdDateTime,resourceDisplayName,clientAppUsed,conditionalAccessStatus,status,ipAddress,location,autonomousSystemNumber,riskLevelDuringSignIn,riskEventTypes_v2,userAgent,deviceDetail,sessionId,uniqueTokenIdentifier,appId').Rows | Select-Object @{ Name = 'CreatedDateTime'; Expression = $SignInDate },
                         id,
                         @{ Name = 'AppDisplayName'; Expression = { $_.resourceDisplayName } },
                         @{ Name = 'ClientAppUsed'; Expression = { $_.clientAppUsed } },
@@ -294,7 +318,12 @@ function Push-BECRun {
                         # set by the score step
                         @{ Name = 'ForeignLocation'; Expression = { $null } },
                         @{ Name = 'IPVerdict'; Expression = { $null } })
-                    & $Mark 'SignIns' ([pscustomobject]@{ Complete = $true; Cap = $null; Error = $null; Count = $SuspectUserSignIns.Count })
+                    # without Entra ID P1/P2 Graph answers a per-user sign-in search with nothing rather than an error
+                    if ($State.NoSignInLogs -and $SuspectUserSignIns.Count -eq 0) {
+                        & $Mark 'SignIns' (& $Skip 'requires Entra ID P1/P2 (sign-in logs)')
+                    } else {
+                        & $Mark 'SignIns' ([pscustomobject]@{ Complete = $true; Cap = $null; Error = $null; Count = $SuspectUserSignIns.Count })
+                    }
                 } catch {
                     $SuspectUserSignIns = @()
                     $CippSignInError = Get-CippException -Exception $_
@@ -611,7 +640,7 @@ function Push-BECRun {
                     }
                     @{
                         id     = 'NewSPs'
-                        url    = "servicePrincipals?`$select=displayName,createdDateTime,appId,appDisplayName,publisher&`$filter=createdDateTime ge $($startDate.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+                        url    = "servicePrincipals?`$select=displayName,createdDateTime,appId,appDisplayName,publisher&`$filter=createdDateTime ge $($startDate.ToString('yyyy-MM-ddTHH:mm:ssZ')) and createdDateTime le $($endDate.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
                         method = 'GET'
                     }
                     if ($HasIntune) {
@@ -646,8 +675,8 @@ function Push-BECRun {
                     & $Mark $Pair.Name ([pscustomobject]@{ Complete = (-not $Failed); Cap = $null; Error = $(if ($Failed) { $Response.body.error.message ?? "Graph request $($Pair.Id) failed" } else { $null }); Count = @($Response.body.value).Count })
                 }
 
-                $PasswordChanges = (($GraphResults | Where-Object { $_.id -eq 'Users' }).body.value | Where-Object { $_.lastPasswordChangeDateTime -ge $startDate }) ?? @()
-                $NewUsers = (($GraphResults | Where-Object { $_.id -eq 'Users' }).body.value | Where-Object { $_.createdDateTime -ge $startDate }) ?? @()
+                $PasswordChanges = (($GraphResults | Where-Object { $_.id -eq 'Users' }).body.value | Where-Object { $_.lastPasswordChangeDateTime -ge $startDate -and $_.lastPasswordChangeDateTime -le $endDate }) ?? @()
+                $NewUsers = (($GraphResults | Where-Object { $_.id -eq 'Users' }).body.value | Where-Object { $_.createdDateTime -ge $startDate -and $_.createdDateTime -le $endDate }) ?? @()
                 $MFADevices = ($GraphResults | Where-Object { $_.id -eq 'MFADevices' }).body.value ?? @()
                 $NewSPs = ($GraphResults | Where-Object { $_.id -eq 'NewSPs' }).body.value ?? @()
 
@@ -811,7 +840,7 @@ function Push-BECRun {
             'Grants' {
                 Write-Information 'Full scope: user grants'
                 $RogueAppFeed = Get-CIPPBecRogueAppFeed
-                $Grants = & $Collect 'UserGrants' { Get-CIPPBecUserGrants -TenantFilter $TenantFilter -UserId $SuspectUser -Heuristics $Heuristics -RogueAppFeed $RogueAppFeed -StartDate $startDate }
+                $Grants = & $Collect 'UserGrants' { Get-CIPPBecUserGrants -TenantFilter $TenantFilter -UserId $SuspectUser -Heuristics $Heuristics -RogueAppFeed $RogueAppFeed -StartDate $startDate -EndDate $endDate }
                 & $Mark 'UserGrants' $Grants
                 & $Save @{ UserGrants = @($Grants.Data) }
             }
@@ -860,11 +889,11 @@ function Push-BECRun {
 
             'Directory' {
                 Write-Information 'Full scope: directory audits'
-                $Audits = & $Collect 'DirectoryAudits' { Get-CIPPBecDirectoryAudits -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate -Heuristics $Heuristics }
+                $Audits = & $Collect 'DirectoryAudits' { Get-CIPPBecDirectoryAudits -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate -EndDate $endDate -Heuristics $Heuristics }
                 & $Mark 'DirectoryAudits' $Audits
 
                 Write-Information 'Full scope: registered devices'
-                $Registered = & $Collect 'RegisteredDevices' { Get-CIPPBecRegisteredDevices -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate }
+                $Registered = & $Collect 'RegisteredDevices' { Get-CIPPBecRegisteredDevices -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate -EndDate $endDate }
                 & $Mark 'RegisteredDevices' $Registered
 
                 Write-Information 'Full scope: approved travel'
@@ -872,7 +901,8 @@ function Push-BECRun {
                 & $Mark 'TravelWindows' $Travel
 
                 Write-Information 'Full scope: non-interactive sign-ins'
-                $NonInteractive = & $Collect 'NonInteractiveSignIns' { Get-CIPPBecNonInteractiveSignIns -TenantFilter $TenantFilter -UserId $SuspectUser -UsageLocation $State.UsageLocation -StartDate $startDate }
+                $NonInteractive = & $Collect 'NonInteractiveSignIns' { Get-CIPPBecNonInteractiveSignIns -TenantFilter $TenantFilter -UserId $SuspectUser -UsageLocation $State.UsageLocation -StartDate $startDate -EndDate $endDate }
+                if ($State.NoSignInLogs -and @($NonInteractive.Data).Count -eq 0 -and -not $NonInteractive.Error) { $NonInteractive = & $Skip 'requires Entra ID P1/P2 (sign-in logs)' }
                 & $Mark 'NonInteractiveSignIns' $NonInteractive
                 & $Save @{ DirectoryAudits = @($Audits.Data); RegisteredDevices = @($Registered.Data); TravelWindows = @($Travel.Data); NonInteractiveSignIns = @($NonInteractive.Data) }
             }
@@ -884,7 +914,7 @@ function Push-BECRun {
                 & $Mark 'MailActivity' $Activity
 
                 Write-Information 'Full scope: risk state'
-                $Risk = if ($HasEntraP2) { & $Collect 'RiskState' { Get-CIPPBecRiskState -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate } } else { & $Skip 'requires Entra ID P2 (Identity Protection)' }
+                $Risk = if ($HasEntraP2) { & $Collect 'RiskState' { Get-CIPPBecRiskState -TenantFilter $TenantFilter -UserId $SuspectUser -StartDate $startDate -EndDate $endDate } } else { & $Skip 'requires Entra ID P2 (Identity Protection)' }
                 & $Mark 'RiskState' $Risk
                 & $Save @{ MailActivity = @($Activity.Data); MailActivitySummary = $Activity.Summary; RiskState = $Risk.Data }
                 # The raw records are for the attacker-activity pass only (not part of the case), so they get a row no other phase reads
@@ -948,7 +978,7 @@ function Push-BECRun {
                 }
                 # the technician who started the run: their address is theirs, not the user's or the attacker's
                 $TechnicianIPs = @(if ($Item.RequestedFromIP) { [pscustomobject]@{ IP = [string]$Item.RequestedFromIP; By = [string]$Item.RequestedBy } })
-                $AnalysisParams = @{ TenantFilter = $TenantFilter; UserId = $SuspectUser; UserPrincipalName = $UserName; Results = $IPDraft; Heuristics = $Heuristics; WindowStart = $startDate; UsageLocation = $State.UsageLocation; Anchor = $UserName; TechnicianIPs = $TechnicianIPs; TravelWindows = (& $Rows 'TravelWindows') }
+                $AnalysisParams = @{ TenantFilter = $TenantFilter; UserId = $SuspectUser; UserPrincipalName = $UserName; Results = $IPDraft; Heuristics = $Heuristics; WindowStart = $startDate; WindowEnd = $endDate; UsageLocation = $State.UsageLocation; Anchor = $UserName; TechnicianIPs = $TechnicianIPs; TravelWindows = (& $Rows 'TravelWindows') }
                 if ($Key -eq 'IPPeers') { $AnalysisParams.SampleColleagues = $true; $AnalysisParams.Baseline = $State.IPBaseline } else { $AnalysisParams.SkipPeerLookup = $true }
                 $IPAnalysis = & $Collect $Key { Invoke-CIPPBecIPAnalysis @AnalysisParams }
                 if ($Key -eq 'IPPeers' -and -not $IPAnalysis.PSObject.Properties['Verdicts']) {
@@ -1214,6 +1244,11 @@ function Push-BECRun {
                     RiskState                = $State.RiskState
                     Completeness             = [pscustomobject]$AllCompleteness
                     AnalysisWindowDays       = $WindowDays
+                    # the exact window, and which logs the tenant's license cut short
+                    AnalysisWindowStart      = $startDate.ToString('o')
+                    AnalysisWindowEnd        = $endDate.ToString('o')
+                    AnalysisWindowKind       = [string]($State.WindowKind ?? 'Days')
+                    AnalysisWindowNote    = $State.WindowNote
                     ExtractedAt              = (Get-Date)
                     ExtractResult            = $State.ExtractResult
                 }

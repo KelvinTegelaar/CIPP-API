@@ -7,7 +7,7 @@ function Invoke-ExecBECBulkCheck {
     .SYNOPSIS
         Queues Business Email Compromise investigations for many users at once.
     .DESCRIPTION
-        Queues one BEC investigation per user, each its own sequential orchestration, with a queue entry for progress. Accepts either an array of { UserIds, tenantFilter } items (the Users table bulk action) or one object with UserIds[]. An optional windowDays (1-30) sets how many days of history every run covers, ending now; omitted, a run covers 7 days, or 30 when the user holds Entra ID P1/P2. Each run gets its own case id; results appear on the BEC Reports page and each user's Compromise Remediation tab.
+        Queues one BEC investigation per user, each its own sequential orchestration, with a queue entry for progress. Accepts either an array of { UserIds, tenantFilter } items (the Users table bulk action) or one object with UserIds[]. An optional window applies to every run: windowDays (1-30, ending now), windowHours (1-23, ending now), or windowStart with an optional windowEnd (ISO 8601 UTC); omitted, a run covers 7 days, or 30 when the tenant has Entra ID P1/P2. Every source is read over the whole window; without Entra ID P1/P2 sign-in logs are unavailable and directory audit logs only go back 7 days (30 with), which the results note. Each run gets its own case id; results appear on the BEC Reports page and each user's Compromise Remediation tab.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -24,10 +24,15 @@ function Invoke-ExecBECBulkCheck {
         # object ids of the users to investigate
         $UserIds = @($Entries | ForEach-Object { @($_.UserIds) } | Where-Object { $_ } | ForEach-Object { [string](& $Unwrap $_) } | Where-Object { $_ } | Select-Object -Unique)
         if ($UserIds.Count -eq 0) { throw 'No users to check' }
-        # Days of history every run covers, ending now (1-30); omitted = 7 days, or 30 when the user holds Entra ID P1/P2
-        $WindowRaw = [string](& $Unwrap ($Entries | ForEach-Object { $_.windowDays } | Where-Object { $_ } | Select-Object -First 1))
-        $WindowDays = $WindowRaw -as [int]
-        if (-not [string]::IsNullOrWhiteSpace($WindowRaw) -and ($null -eq $WindowDays -or $WindowDays -lt 1 -or $WindowDays -gt 30)) { throw 'windowDays must be a whole number of days between 1 and 30' }
+        # Days of history every run covers, ending now (1-30); omitted = 7 days, or 30 when the tenant has Entra ID P1/P2
+        $WindowDays = & $Unwrap ($Entries | ForEach-Object { $_.windowDays } | Where-Object { $_ } | Select-Object -First 1)
+        # Hours of history every run covers, ending now (1-23), instead of windowDays
+        $WindowHours = & $Unwrap ($Entries | ForEach-Object { $_.windowHours } | Where-Object { $_ } | Select-Object -First 1)
+        # Start of a custom range (ISO 8601, UTC) every run covers, instead of windowDays or windowHours
+        $WindowStart = & $Unwrap ($Entries | ForEach-Object { $_.windowStart } | Where-Object { $_ } | Select-Object -First 1)
+        # End of the custom range (ISO 8601, UTC); now when omitted
+        $WindowEnd = & $Unwrap ($Entries | ForEach-Object { $_.windowEnd } | Where-Object { $_ } | Select-Object -First 1)
+        $Window = Resolve-CIPPBecWindowRequest -WindowDays $WindowDays -WindowHours $WindowHours -WindowStart $WindowStart -WindowEnd $WindowEnd
 
         # Resolve UPN and display name in chunks of 15 ids
         $Resolved = @{}
@@ -51,7 +56,7 @@ function Invoke-ExecBECBulkCheck {
                 $Cases.Add([pscustomobject]@{ UserId = $UserId; UserPrincipalName = $null; CaseId = $null; Error = 'User not found' })
                 continue
             }
-            $Prepared = New-CIPPBecRunRequest -TenantFilter $TenantFilter -UserId ([string]$User.id) -UserPrincipalName ([string]$User.userPrincipalName) -DisplayName ([string]$User.displayName) -RequestedBy ([string]$RequestedBy) -QueueId ([string]$Queue.RowKey) -RequestedFromIP ([string]$RequestedFromIP) -WindowDays ([int]$WindowDays)
+            $Prepared = New-CIPPBecRunRequest -TenantFilter $TenantFilter -UserId ([string]$User.id) -UserPrincipalName ([string]$User.userPrincipalName) -DisplayName ([string]$User.displayName) -RequestedBy ([string]$RequestedBy) -QueueId ([string]$Queue.RowKey) -RequestedFromIP ([string]$RequestedFromIP) @Window
             $Runs.Add($Prepared.InputObject)
             $Cases.Add([pscustomobject]@{ UserId = [string]$User.id; UserPrincipalName = [string]$User.userPrincipalName; CaseId = $Prepared.CaseId })
         }
@@ -70,7 +75,7 @@ function Invoke-ExecBECBulkCheck {
         $ErrorMessage = Get-CippException -Exception $_
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Bulk BEC investigation not queued: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
         $Body = @{ Results = "Bulk BEC investigation not queued: $($ErrorMessage.NormalizedError)" }
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{
