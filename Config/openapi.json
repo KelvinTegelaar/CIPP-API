@@ -17736,7 +17736,7 @@
         "tags": [
           "Identity > Administration > Users"
         ],
-        "description": "Queues one BEC investigation per user, each its own sequential orchestration, with a queue entry for progress. Accepts either an array of { UserIds, tenantFilter } items (the Users table bulk action) or one object with UserIds[]. An optional windowDays (1-30) sets how many days of history every run covers, ending now; omitted, a run covers 7 days, or 30 when the user holds Entra ID P1/P2. Each run gets its own case id; results appear on the BEC Reports page and each user's Compromise Remediation tab.",
+        "description": "Queues one BEC investigation per user, each its own sequential orchestration, with a queue entry for progress. Accepts either an array of { UserIds, tenantFilter } items (the Users table bulk action) or one object with UserIds[]. An optional window applies to every run: windowDays (1-30, ending now), windowHours (1-23, ending now), or windowStart with an optional windowEnd (ISO 8601 UTC); omitted, a run covers 7 days, or 30 when the tenant has Entra ID P1/P2. Every source is read over the whole window; without Entra ID P1/P2 sign-in logs are unavailable and directory audit logs only go back 7 days (30 with), which the results note. Each run gets its own case id; results appear on the BEC Reports page and each user's Compromise Remediation tab.",
         "responses": {
           "200": {
             "description": "Success",
@@ -17754,9 +17754,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -17774,7 +17771,7 @@
         "tags": [
           "Identity > Administration > Users"
         ],
-        "description": "GET with GUID (or caseId) returns that run: while it is queued or running { Waiting = true, Progress } where Progress is the job status (queued until a worker picks it up, then running) and the per-step state the page renders; { Error, Progress } when it failed; otherwise the results payload with the server-side Score, per-collector Completeness and a Run block. GET without a GUID returns the user's latest run as { GUID, Status } and starts nothing (GUID is null when the user has no runs). POST with tenantFilter, userid and userName queues a new run and returns its { GUID }; windowDays (1-30) sets how many days of history it covers, ending now, and defaults to 7 days (30 when the user holds Entra ID P1/P2). Every run is the full investigation and is kept in the BecReports table; metadata only, never message content.",
+        "description": "GET with GUID (or caseId) returns that run: while it is queued or running { Waiting = true, Progress } where Progress is the job status (queued until a worker picks it up, then running) and the per-step state the page renders; { Error, Progress } when it failed; otherwise the results payload with the server-side Score, per-collector Completeness and a Run block. GET without a GUID returns the user's latest run as { GUID, Status } and starts nothing (GUID is null when the user has no runs). POST with tenantFilter, userid and userName queues a new run and returns its { GUID }; the window is one of windowDays (1-30, ending now), windowHours (1-23, ending now) or windowStart with an optional windowEnd (ISO 8601 UTC, end defaults to now, at most 30 days back, at least 15 minutes long); omitted, it covers 7 days (30 when the tenant has Entra ID P1/P2). Every source is read over the whole window; without Entra ID P1/P2 sign-in logs are unavailable and directory audit logs only go back 7 days (30 with), which the results note. Every run is the full investigation and is kept in the BecReports table; metadata only, never message content.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17795,7 +17792,19 @@
                   },
                   "windowDays": {
                     "type": "string",
-                    "description": "Days of history the run covers, ending now (1-30); omitted = 7 days, or 30 when the user holds Entra ID P1/P2"
+                    "description": "Days of history the run covers, ending now (1-30); omitted = 7 days, or 30 when the tenant has Entra ID P1/P2"
+                  },
+                  "windowEnd": {
+                    "type": "string",
+                    "description": "End of the custom range (ISO 8601, UTC); now when omitted"
+                  },
+                  "windowHours": {
+                    "type": "string",
+                    "description": "Hours of history the run covers, ending now (1-23), instead of windowDays"
+                  },
+                  "windowStart": {
+                    "type": "string",
+                    "description": "Start of a custom range (ISO 8601, UTC), instead of windowDays or windowHours"
                   }
                 },
                 "required": [
@@ -17848,7 +17857,34 @@
           {
             "name": "windowDays",
             "in": "query",
-            "description": "Days of history the run covers, ending now (1-30); omitted = 7 days, or 30 when the user holds Entra ID P1/P2",
+            "description": "Days of history the run covers, ending now (1-30); omitted = 7 days, or 30 when the tenant has Entra ID P1/P2",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "windowEnd",
+            "in": "query",
+            "description": "End of the custom range (ISO 8601, UTC); now when omitted",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "windowHours",
+            "in": "query",
+            "description": "Hours of history the run covers, ending now (1-23), instead of windowDays",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "windowStart",
+            "in": "query",
+            "description": "Start of a custom range (ISO 8601, UTC), instead of windowDays or windowHours",
             "required": false,
             "schema": {
               "type": "string"
@@ -17892,9 +17928,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
