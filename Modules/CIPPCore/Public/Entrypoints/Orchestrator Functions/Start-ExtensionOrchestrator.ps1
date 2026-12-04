@@ -9,7 +9,7 @@ function Start-ExtensionOrchestrator {
     param()
 
     $Table = Get-CIPPTable -TableName Extensionsconfig
-    $ExtensionConfig = (Get-AzDataTableEntity @Table).config
+    $ExtensionConfig = (Get-CIPPAzDataTableEntity @Table).config
     if ($ExtensionConfig -and (Test-Json -Json $ExtensionConfig)) {
         $Configuration = ($ExtensionConfig | ConvertFrom-Json)
     } else {

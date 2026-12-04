@@ -39,7 +39,7 @@ function Invoke-NinjaOneExtensionScheduler {
     # Same check as the integration test button, once, before queuing a task per mapped tenant.
     $ApiCheck = {
         $ExtTable = Get-CIPPTable -TableName Extensionsconfig
-        $NinjaConfig = ((Get-AzDataTableEntity @ExtTable).config | ConvertFrom-Json).NinjaOne
+        $NinjaConfig = ((Get-CIPPAzDataTableEntity @ExtTable).config | ConvertFrom-Json).NinjaOne
         [bool](Get-NinjaOneToken -configuration $NinjaConfig).access_token
     }
 

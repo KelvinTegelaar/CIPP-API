@@ -6,6 +6,7 @@ BeforeAll {
 
     function Get-CIPPTable { param($TableName) @{ TableName = $TableName } }
     function Get-AzDataTableEntity { param($TableName, $Filter) }
+    function Get-CIPPAzDataTableEntity { param($TableName, $Filter) }
     function Add-AzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Get-NinjaOneToken { param($Configuration) }
     function Start-CIPPOrchestrator { param($InputObject) }
@@ -27,9 +28,10 @@ Describe 'NinjaOne sync fan-out API check' {
                     [pscustomobject]@{ RowKey = 't1'; IntegrationId = '10'; lastStartTime = (Get-Date).AddHours(-4).ToString('o'); lastEndTime = $null }
                     [pscustomobject]@{ RowKey = 't2'; IntegrationId = '11'; lastStartTime = (Get-Date).AddHours(-4).ToString('o'); lastEndTime = $null }
                 }
-                'Extensionsconfig' { [pscustomobject]@{ config = '{"NinjaOne":{"Enabled":true,"Instance":"eu.ninjarmm.com"}}' } }
             }
         }
+        # Extensionsconfig can be stored split, which only Get-CIPPAzDataTableEntity reassembles.
+        Mock Get-CIPPAzDataTableEntity { if ($TableName -eq 'Extensionsconfig') { [pscustomobject]@{ config = '{"NinjaOne":{"Enabled":true,"Instance":"eu.ninjarmm.com"}}' } } }
     }
 
     It 'queues the daily sync when the API check passes' {
@@ -37,7 +39,7 @@ Describe 'NinjaOne sync fan-out API check' {
 
         Invoke-NinjaOneExtensionScheduler
 
-        Should -Invoke Get-NinjaOneToken -Times 1 -Exactly
+        Should -Invoke Get-NinjaOneToken -Times 1 -Exactly -ParameterFilter { $Configuration.Instance -eq 'eu.ninjarmm.com' }
         Should -Invoke Start-CIPPOrchestrator -Times 1 -Exactly -ParameterFilter { $InputObject.Batch.Count -eq 2 }
     }
 
@@ -121,6 +123,7 @@ Describe 'NinjaOne sync fan-out API check' {
 
         Invoke-NinjaOneSync
 
+        Should -Invoke Get-NinjaOneToken -Times 1 -Exactly -ParameterFilter { $Configuration.Instance -eq 'eu.ninjarmm.com' }
         Should -Invoke Start-CIPPOrchestrator -Times 1 -Exactly -ParameterFilter { $InputObject.Batch.Count -eq 2 }
     }
 
