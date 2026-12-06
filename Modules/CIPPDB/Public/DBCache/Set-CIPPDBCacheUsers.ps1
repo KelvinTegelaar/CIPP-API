@@ -35,6 +35,7 @@ function Set-CIPPDBCacheUsers {
             'accountEnabled'
             'userType'
             'isResourceAccount'
+            'isHardDeleteProtectionEnabled'
             'createdDateTime'
 
             # Security & policies
