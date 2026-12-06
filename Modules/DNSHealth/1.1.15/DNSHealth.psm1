@@ -1892,8 +1892,17 @@ function Read-SpfRecord {
 
         [Parameter(ParameterSetName = 'Lookup')]
         [Parameter(ParameterSetName = 'Manual')]
-        [string]$ExpectedInclude = ''
+        [string]$ExpectedInclude = '',
+
+        # The domains on the include/redirect path to this record, passed down by the recursive lookups
+        [Parameter(ParameterSetName = 'Lookup', DontShow)]
+        [Parameter(ParameterSetName = 'Manual', DontShow)]
+        [System.Collections.Generic.HashSet[string]]$Chain
     )
+    # An include or redirect back to any domain on the path loops forever and overflows the stack
+    $Path = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($Chain) { $Path.UnionWith($Chain) }
+    [void]$Path.Add($Domain)
     $SpfResults = [PSCustomObject]@{
         Domain            = ''
         Record            = ''
@@ -2037,9 +2046,14 @@ function Read-SpfRecord {
                                 }) | Out-Null
                         }
 
+                        elseif ($Path.Contains($Matches.Domain)) {
+                            $ValidationFails.Add("Redirect to $($Matches.Domain) should not exist. It will cause an infinite loop.") | Out-Null
+                            $Status = 'permerror'
+                        }
+
                         else {
                             # Follow redirect modifier
-                            $RedirectedLookup = Read-SpfRecord -Domain $Matches.Domain -Level 'Redirect'
+                            $RedirectedLookup = Read-SpfRecord -Domain $Matches.Domain -Level 'Redirect' -Chain $Path
                             if (($RedirectedLookup | Measure-Object).Count -eq 0) {
                                 $ValidationFails.Add("$Domain Redirected lookup does not contain a SPF record, this will result in a failure.") | Out-Null
                                 $Status = 'permerror'
@@ -2060,11 +2074,11 @@ function Read-SpfRecord {
 
                     # Include mechanism
                     elseif ($Term -match '^(?<Qualifier>[+-~?])?include:(?<Value>.+)$') {
-                        if ($Matches.Value -ne $Domain) {
+                        if (-not $Path.Contains($Matches.Value)) {
                             $LookupCount++
                             Write-Verbose '-----INCLUDE-----'
                             Write-Verbose "Looking up include $($Matches.Value)"
-                            $IncludeLookup = Read-SpfRecord -Domain $Matches.Value -Level 'Include'
+                            $IncludeLookup = Read-SpfRecord -Domain $Matches.Value -Level 'Include' -Chain $Path
 
                             if ([string]::IsNullOrEmpty($IncludeLookup.Record) -and $Level -eq 'Parent') {
                                 Write-Verbose '-----END INCLUDE (SPF MISSING)-----'
@@ -2079,7 +2093,7 @@ function Read-SpfRecord {
                                 $IPAddresses.AddRange([string[]]$IncludeLookup.IPAddresses) | Out-Null
                             }
                         } else {
-                            Write-Verbose "-----END INCLUDE (INFINITE LOOP -> $Domain SHOULD NOT INCLUDE ITSELF)-----"
+                            Write-Verbose "-----END INCLUDE (INFINITE LOOP -> $($Matches.Value) IS ALREADY ON THE INCLUDE PATH)-----"
                             $ValidationFails.Add("Include lookup for $($Matches.Value) should not exist. It will cause an infinite loop.") | Out-Null
                             $Status = 'permerror'
                         }
