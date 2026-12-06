@@ -26,8 +26,8 @@ security/cipp-security-and-compliance/security-policy
 security/cipp-security-and-compliance/security-reports
 security/cipp-security-and-compliance/verifying-container-images
 setup/implementation-guide
+setup/implementation-guide/baselines-setup
 setup/implementation-guide/recommended-first-steps
-setup/implementation-guide/standards-setup
 setup/installation
 setup/installation/conditionalaccess
 setup/installation/creating-the-cipp-service-account-gdap-ready
