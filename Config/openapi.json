@@ -29363,6 +29363,70 @@
         "x-cipp-any-tenant": true
       }
     },
+    "/api/ExecHardDeleteProtection": {
+      "post": {
+        "summary": "ExecHardDeleteProtection",
+        "operationId": "ExecHardDeleteProtection",
+        "tags": [
+          "Identity > Administration > Users"
+        ],
+        "description": "Enables Microsoft Entra hard deletion protection (preview) on a user, group, application or service principal. The protection cannot be removed once enabled.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "displayName": {
+                    "type": "string"
+                  },
+                  "ID": {
+                    "type": "string"
+                  },
+                  "tenantFilter": {
+                    "type": "string"
+                  },
+                  "Type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tenantFilter"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Directory.ReadWrite"
+      }
+    },
     "/api/ExecHideFromGAL": {
       "post": {
         "summary": "ExecHideFromGAL",
