@@ -20,6 +20,26 @@ Function Invoke-AddTransportTemplate {
             })
     }
 
+    # A recipient, group or domain condition saved without a value would deploy a rule that applies to more mail than asked.
+    if ($Request.Body.PowerShellCommand) {
+        $EditorTemplate = $Request.Body.PowerShellCommand | ConvertFrom-Json
+        foreach ($Property in $EditorTemplate.PSObject.Properties) {
+            if ($Property.Name -notmatch '^(ExceptIf)?((From|SentTo|AnyOf(To|Cc|ToCc)Header)(MemberOf)?|(Sender|Recipient)DomainIs)$' -or $null -eq $Property.Value) { continue }
+            $ConditionEntries = @($Property.Value)
+            $HasBlankEntry = $ConditionEntries.Count -eq 0
+            foreach ($Entry in $ConditionEntries) {
+                $EntryValue = if ($Entry -is [string]) { $Entry } else { $Entry.value }
+                if ([string]::IsNullOrWhiteSpace($EntryValue)) { $HasBlankEntry = $true }
+            }
+            if ($HasBlankEntry) {
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::BadRequest
+                        Body       = [pscustomobject]@{ Results = "The template was not saved. '$($Property.Name)' has an empty value, so rules deployed from it would apply to more mail than intended. Enter a value or a %Variable% for it, or remove it from the template." }
+                    })
+            }
+        }
+    }
+
     try {
         # GUID overwrites that template, honoured only alongside PowerShellCommand: a posted rule row carries the rule's own Guid.
         $IsUpdate = $Request.Body.PowerShellCommand -and -not [string]::IsNullOrWhiteSpace($Request.Body.GUID)

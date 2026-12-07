@@ -240,6 +240,27 @@ function Invoke-AddEditTransportRule {
         $State = $true
     }
 
+    # A recipient, group or domain condition sent without a usable value would be left off the rule, widening it to more mail than asked.
+    foreach ($Prefix in '', 'ExceptIf') {
+        foreach ($BaseName in 'From', 'FromMemberOf', 'SentTo', 'SentToMemberOf', 'AnyOfToHeader', 'AnyOfToHeaderMemberOf', 'AnyOfCcHeader', 'AnyOfCcHeaderMemberOf', 'AnyOfToCcHeader', 'AnyOfToCcHeaderMemberOf', 'SenderDomainIs', 'RecipientDomainIs') {
+            $ConditionName = "$Prefix$BaseName"
+            $ConditionValue = Get-Variable -Name $ConditionName -ValueOnly
+            if ($null -eq $ConditionValue) { continue }
+            $ConditionEntries = @($ConditionValue)
+            $HasBlankEntry = $ConditionEntries.Count -eq 0
+            foreach ($Entry in $ConditionEntries) {
+                $EntryValue = if ($Entry -is [string]) { $Entry } else { $Entry.value ?? $Entry.userPrincipalName ?? $Entry.id }
+                if ([string]::IsNullOrWhiteSpace($EntryValue)) { $HasBlankEntry = $true }
+            }
+            if ($HasBlankEntry) {
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::BadRequest
+                        Body       = @{ Results = "Transport rule '$Name' was not saved. '$ConditionName' has an empty value, so the rule would apply to more mail than intended. Choose a mail-enabled group, recipient or domain for it, or remove it from the rule." }
+                    })
+            }
+        }
+    }
+
     # Process array fields for recipients/users
     $From = ConvertTo-FieldArray -Field $From
     $FromMemberOf = ConvertTo-FieldArray -Field $FromMemberOf
