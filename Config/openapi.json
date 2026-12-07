@@ -2522,11 +2522,20 @@
               }
             }
           },
+          "207": {
+            "description": "Partial success - some items failed; per-item results are in the body"
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
           }
         },
         "security": [
@@ -2578,9 +2587,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -9966,6 +9972,9 @@
                   "Identity": {
                     "type": "string"
                   },
+                  "Mode": {
+                    "type": "string"
+                  },
                   "Name": {
                     "type": "string"
                   },
@@ -9997,6 +10006,14 @@
             }
           },
           {
+            "name": "Mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "State",
             "in": "query",
             "required": false,
@@ -10018,6 +10035,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
           },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
@@ -52278,6 +52298,93 @@
         ],
         "x-cipp-role": "Tenant.Baselines.Read",
         "x-cipp-any-tenant": true
+      }
+    },
+    "/api/ListBaselineOverrides": {
+      "get": {
+        "summary": "List tenant overrides",
+        "operationId": "ListBaselineOverrides",
+        "tags": [
+          "Tenant > Standards"
+        ],
+        "description": "Lists the tenant overrides stored for one tenant as they are configured: the variable values\nthat replace what the baselines apply, whether the override remediates and alerts, its reason\nand its expiry. Read from the stored override on every call, so a new or changed override\nshows before the next baseline run.",
+        "parameters": [
+          {
+            "name": "standard",
+            "in": "query",
+            "description": "Limits the list to one standard, instance key included (ConditionalAccessTemplate#<id>)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the fields the endpoint selects onto each record. The response may carry more; these are the ones known to exist.",
+                    "properties": {
+                      "alertEnabled": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "alertOnRemediate": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "expires": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "id": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "reason": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "remediateEnabled": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "standardName": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "updatedAt": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "updatedBy": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "variables": {
+                        "x-cipp-field-source": "backend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Baselines.Read"
       }
     },
     "/api/ListBaselines": {
