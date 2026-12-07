@@ -78625,7 +78625,7 @@
         "tags": [
           "Email-Exchange > Transport"
         ],
-        "description": "Lists mail flow (transport) rules configured in Exchange Online, with optional detailed view by rule ID.",
+        "description": "Lists mail flow (transport) rules configured in Exchange Online, with optional detailed view by rule ID. Supports UseReportDB=true to read the reporting database cache; AllTenants always reads the cache.",
         "parameters": [
           {
             "name": "id",
@@ -78633,6 +78633,32 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "manualPagination",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "nextLink",
+            "in": "query",
+            "description": "Continuation token from the previous page's Metadata.nextLink; opaque to callers.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "description": "Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.",
+            "required": false,
+            "schema": {
+              "type": "integer"
             }
           },
           {
@@ -78646,6 +78672,15 @@
           },
           {
             "$ref": "#/components/parameters/tenantGroup"
+          },
+          {
+            "name": "UseReportDB",
+            "in": "query",
+            "description": "Serve from the reporting database cache instead of live Exchange. Required for AllTenants.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -78657,17 +78692,10 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
+                    "description": "Derived from the fields the endpoint selects onto each record, and the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
                     "properties": {
                       "Comments": {
                         "x-cipp-field-source": "frontend"
-                      },
-                      "ETag": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
-                      },
-                      "Metadata": {
-                        "x-cipp-field-source": "backend"
                       },
                       "Mode": {
                         "x-cipp-field-source": "frontend"
@@ -78675,33 +78703,14 @@
                       "Name": {
                         "x-cipp-field-source": "frontend"
                       },
-                      "PartitionKey": {
-                        "x-cipp-field-source": "storage"
-                      },
                       "Results": {
                         "x-cipp-field-source": "backend"
-                      },
-                      "RowKey": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
                       },
                       "RuleErrorAction": {
                         "x-cipp-field-source": "frontend"
                       },
                       "State": {
                         "x-cipp-field-source": "frontend"
-                      },
-                      "Tenant": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage,frontend"
-                      },
-                      "Timestamp": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
-                      },
-                      "TransportRule": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
                       },
                       "WhenChanged": {
                         "x-cipp-field-source": "frontend"
@@ -78717,9 +78726,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
