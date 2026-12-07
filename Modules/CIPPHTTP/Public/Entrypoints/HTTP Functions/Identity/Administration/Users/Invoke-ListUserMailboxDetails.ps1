@@ -93,10 +93,8 @@ function Invoke-ListUserMailboxDetails {
                 }
             }
         )
-        $usernames = New-GraphGetRequest -tenantid $TenantFilter -uri 'https://graph.microsoft.com/beta/users?$select=id,userPrincipalName,displayName,mailNickname&$top=999'
         # Exchange runs a $batch's cmdlets one after another; one per batch, in parallel, takes ~2 s instead of ~8 s
         $Results = New-ExoBulkRequest -TenantId $TenantFilter -CmdletArray $Requests -returnWithCommand $true -BatchSize 1 -MaxConcurrency $Requests.Count
-        Write-Information "First line of usernames is $($usernames[0] | ConvertTo-Json)"
 
         # Assign variables from $Results
         $MailboxDetailedRequest = $Results.'Get-Mailbox'
@@ -160,16 +158,40 @@ function Invoke-ListUserMailboxDetails {
             }
         }
     }
-    if ($MailboxDetailedRequest.GrantSendOnBehalfTo) {
-        $MailboxDetailedRequest.GrantSendOnBehalfTo | ForEach-Object {
-            $id = $_
-            $username = $usernames | Where-Object { $_.id -eq $id }
-
-            $null = $ParsedPerms.Add([PSCustomObject]@{
-                    User         = $username.UserPrincipalName ? $username.UserPrincipalName : $_
-                    AccessRights = 'SendOnBehalf'
-                })
+    # Exchange returns send-on-behalf trustees and the forwarding target as Entra object ids; resolve only the
+    # ones this mailbox references, from the users cache first and Graph for the rest
+    $UpnById = @{}
+    $ReferencedIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($Value in @($MailboxDetailedRequest.GrantSendOnBehalfTo; $MailboxDetailedRequest.ForwardingAddress)) {
+        if ($Value -as [guid]) { $null = $ReferencedIds.Add([string]$Value) }
+    }
+    foreach ($Id in $ReferencedIds) {
+        try {
+            # One id per call keeps it a point read; OR-ed row keys scan the whole tenant partition
+            foreach ($CachedUser in @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'Users' -Id $Id -Fields 'id', 'userPrincipalName')) {
+                if ($CachedUser.userPrincipalName) { $UpnById[$Id] = $CachedUser.userPrincipalName }
+            }
+        } catch {
+            Write-Information "Could not read cached user $Id`: $($_.Exception.Message)"
         }
+    }
+    $UncachedIds = @($ReferencedIds.Where({ -not $UpnById.ContainsKey($_) }))
+    if ($UncachedIds.Count -gt 0) {
+        try {
+            $Body = ConvertTo-Json -Compress -InputObject @{ ids = $UncachedIds; types = @('user') }
+            $Resolved = New-GraphPOSTRequest -uri 'https://graph.microsoft.com/v1.0/directoryObjects/getByIds?$select=id,userPrincipalName' -tenantid $TenantFilter -body $Body
+            foreach ($Object in @($Resolved.value)) { if ($Object.id) { $UpnById[[string]$Object.id] = $Object.userPrincipalName } }
+        } catch {
+            Write-Information "Could not resolve mailbox trustee ids for $UserID`: $($_.Exception.Message)"
+        }
+    }
+
+    foreach ($Trustee in @($MailboxDetailedRequest.GrantSendOnBehalfTo)) {
+        if (-not $Trustee) { continue }
+        $null = $ParsedPerms.Add([PSCustomObject]@{
+                User         = $UpnById[[string]$Trustee] ? $UpnById[[string]$Trustee] : $Trustee
+                AccessRights = 'SendOnBehalf'
+            })
     }
     if ($ParsedPerms.Count -eq 0) {
         $ParsedPerms = @()
@@ -189,14 +211,17 @@ function Invoke-ListUserMailboxDetails {
             # Already an email address
             $ForwardingAddress = $rawAddress
         } else {
-            # First try users array
-            $matchedUser = $usernames | Where-Object {
-                $_.id -eq $rawAddress -or
-                $_.mailNickname -eq $rawAddress
+            # A user first: by object id (resolved above) or, for older values, by alias
+            $matchedUser = if ($rawAddress -as [guid]) {
+                $UpnById[[string]$rawAddress]
+            } else {
+                try {
+                    (New-GraphGetRequest -tenantid $TenantFilter -uri "https://graph.microsoft.com/v1.0/users?`$filter=mailNickname eq '$($rawAddress -replace "'", "''")'&`$select=userPrincipalName").userPrincipalName
+                } catch { $null }
             }
 
             if ($matchedUser) {
-                $ForwardingAddress = $matchedUser.userPrincipalName
+                $ForwardingAddress = $matchedUser
             } else {
                 # Query for the specific contact only
                 try {

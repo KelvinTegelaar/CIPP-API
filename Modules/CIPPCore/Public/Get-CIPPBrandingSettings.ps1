@@ -8,7 +8,9 @@ function Get-CIPPBrandingSettings {
     #>
     [CmdletBinding()]
     param(
-        [switch]$PersistMigration
+        [switch]$PersistMigration,
+        # Only which preset each report type defaults to: what the report buttons read. Skips the images.
+        [switch]$ReportDefaultsOnly
     )
 
     $DefaultCoverStock = '/reportImages/soc.jpg'
@@ -23,8 +25,27 @@ function Get-CIPPBrandingSettings {
     )
 
     $Table = Get-CIPPTable -TableName 'Config'
-    $Filter = "PartitionKey eq 'BrandingSettings'"
-    $BrandingConfig = Get-CIPPAzDataTableEntity @Table -Filter $Filter | Where-Object { $_.RowKey -eq 'BrandingSettings' }
+    $BrandingConfig = if ($ReportDefaultsOnly) {
+        Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'BrandingSettings' and RowKey eq 'BrandingSettings'" -Property 'PartitionKey', 'RowKey', 'reportDefaults'
+    } else {
+        Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'BrandingSettings'" | Where-Object { $_.RowKey -eq 'BrandingSettings' }
+    }
+
+    # Which preset each report type defaults to, as a report-id -> preset-id map. Stored as JSON
+    # because Azure Table has no nested types, and returned as an object so the frontend does not
+    # have to know that. An unparseable value is treated as unset rather than failing the whole
+    # settings read — a broken default is worth far less than the rest of the branding.
+    $ReportDefaults = [pscustomobject]@{}
+    if ($BrandingConfig.reportDefaults) {
+        try {
+            $Parsed = ConvertFrom-Json -InputObject "$($BrandingConfig.reportDefaults)" -ErrorAction Stop
+            if ($Parsed -is [pscustomobject]) { $ReportDefaults = $Parsed }
+        } catch {
+            Write-Warning "Ignoring unparseable branding reportDefaults: $($_.Exception.Message)"
+        }
+    }
+
+    if ($ReportDefaultsOnly) { return [pscustomobject]@{ reportDefaults = $ReportDefaults } }
 
     if (-not $BrandingConfig) {
         return [pscustomobject]@{
@@ -233,20 +254,6 @@ function Get-CIPPBrandingSettings {
     # several say something more specific than 'Confidential & Proprietary'.
     $CoverFooterText = if ($BrandingConfig.coverFooterText) { "$($BrandingConfig.coverFooterText)" } else { '' }
     $WatermarkText = if ($BrandingConfig.watermarkText) { "$($BrandingConfig.watermarkText)" } else { '' }
-    # Which preset each report type defaults to, as a report-id -> preset-id map. Stored as JSON
-    # because Azure Table has no nested types, and returned as an object so the frontend does not
-    # have to know that. An unparseable value is treated as unset rather than failing the whole
-    # settings read — a broken default is worth far less than the rest of the branding.
-    $ReportDefaults = [pscustomobject]@{}
-    if ($BrandingConfig.reportDefaults) {
-        try {
-            $Parsed = ConvertFrom-Json -InputObject "$($BrandingConfig.reportDefaults)" -ErrorAction Stop
-            if ($Parsed -is [pscustomobject]) { $ReportDefaults = $Parsed }
-        } catch {
-            Write-Warning "Ignoring unparseable branding reportDefaults: $($_.Exception.Message)"
-        }
-    }
-
     # Per-role report colours — headings, body, footer, charts, cards and so on — as a
     # setting-name -> hex map. One JSON column rather than a property per role, so the frontend can
     # add a role without a backend change. Same tolerance as reportDefaults above: an unparseable

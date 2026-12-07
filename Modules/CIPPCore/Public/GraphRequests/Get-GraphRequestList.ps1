@@ -196,7 +196,7 @@ function Get-GraphRequestList {
                 if ($Item.Key -eq '$select' -or $Item.Key -eq 'select') {
                     $Columns = $Item.Value -split ','
                     $ActualCols = foreach ($Col in $Columns) {
-                        $Col -split '\.' | Select-Object -First 1
+                        ($Col -split '\.')[0]
                     }
                     $Value = ($ActualCols | Sort-Object -Unique) -join ','
                 } else {
@@ -210,13 +210,12 @@ function Get-GraphRequestList {
             Test-CIPPGraphEndpointBlocked -Uri $GraphRequest.uri -Throw
         }
 
-        if ($Parameters.'$count' -and -not $ManualPagination.IsPresent) {
+        if ($CountOnly.IsPresent) {
+            return New-GraphGetRequest @GraphRequest -CountOnly -ErrorAction Stop
+        } elseif ($Parameters.'$count' -and -not ($ManualPagination.IsPresent -or $NoPagination.IsPresent -or $SkipCache.IsPresent)) {
+            # Only the large-result cache decision below reads it, and it never runs for these
             $Count = New-GraphGetRequest @GraphRequest -CountOnly -ErrorAction Stop
-            if ($CountOnly.IsPresent) { return $Count }
             Write-Information "Total results (`$count): $Count"
-        } elseif ($CountOnly.IsPresent) {
-            $Count = New-GraphGetRequest @GraphRequest -CountOnly -ErrorAction Stop
-            return $Count
         }
     }
     #Write-Information ( 'GET [ {0} ]' -f $GraphQuery.ToString())

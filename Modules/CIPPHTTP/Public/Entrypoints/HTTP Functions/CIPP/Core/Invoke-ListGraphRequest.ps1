@@ -242,16 +242,27 @@ function Invoke-ListGraphRequest {
                 })
         }
 
-        if ($Results | Where-Object { $_.PSObject.Properties.Name -contains 'nextLink' }) {
-            $NextLink = $Results.nextLink | Where-Object { $_ } | Select-Object -Last 1
+        # The paging marker is a row with a nextLink property: last on a single-tenant page, one per tenant in cached
+        # AllTenants rows. An indexed property lookup, unlike enumerating every row's properties, costs next to nothing.
+        $HasMarker = $false
+        foreach ($Row in $Results) {
+            if ($null -ne $Row -and $null -ne $Row.PSObject.Properties['nextLink']) { $HasMarker = $true; break }
+        }
+        if ($HasMarker) {
+            $NextLink = $null
+            $Results = foreach ($Row in $Results) {
+                if ($null -ne $Row -and $null -ne $Row.PSObject.Properties['nextLink']) {
+                    if ($Row.nextLink) { $NextLink = $Row.nextLink }
+                    continue
+                }
+                $Row
+            }
             if ($NextLink -and $Request.Query.TenantFilter -ne 'AllTenants') {
                 Write-Information "NextLink: $NextLink"
                 $Metadata['nextLink'] = $NextLink
             } else {
                 $Metadata.Remove('nextLink')
             }
-            # Remove nextLink trailing object only if it's the last item
-            $Results = $Results | Where-Object { $_.PSObject.Properties.Name -notcontains 'nextLink' }
         } else {
             $Metadata.Remove('nextLink')
         }

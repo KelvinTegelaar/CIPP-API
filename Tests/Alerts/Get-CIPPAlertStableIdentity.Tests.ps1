@@ -16,6 +16,7 @@ BeforeAll {
     function Test-CIPPStandardLicense { param($StandardName, $TenantFilter, $Preset, [switch]$SkipLog) $true }
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-AlertContentHash.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPSecureScore.ps1')
     foreach ($Name in 'TERRL', 'EntraConnectSyncStatus', 'QuotaUsed', 'EntraLicenseUtilization', 'OverusedLicenses', 'UnusedLicenses', 'LowDomainScore', 'SecureScore', 'DefenderIncidents', 'DefenderAlerts') {
         . (Join-Path $Alerts "Get-CIPPAlert$Name.ps1")
     }
@@ -124,7 +125,7 @@ Describe 'Alert item identity is stable while live numbers change' {
     It 'SecureScore drop hashes the same as the drop size changes' {
         $script:Current = 60
         Mock New-GraphGetRequest {
-            @([pscustomobject]@{ currentScore = $script:Current; maxScore = 100 }, [pscustomobject]@{ currentScore = 80; maxScore = 100 })
+            @([pscustomobject]@{ createdDateTime = '2026-12-07T00:00:00Z'; currentScore = $script:Current; maxScore = 100 }, [pscustomobject]@{ createdDateTime = '2026-12-06T00:00:00Z'; currentScore = 80; maxScore = 100 })
         }
         $In = @{ ThresholdType = @{ value = 'drop' }; InputValue = 10 }
         $A = Get-RunHashes { Get-CIPPAlertSecureScore -InputValue $In -TenantFilter 'contoso.onmicrosoft.com' }

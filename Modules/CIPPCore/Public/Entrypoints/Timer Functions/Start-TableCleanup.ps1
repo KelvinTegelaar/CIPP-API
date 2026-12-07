@@ -9,7 +9,7 @@ function Start-TableCleanup {
         'cacheAccessUserRoles', 'CacheAsyncDeployments', 'cacheauditloglookups', 'CacheAzureServiceTags', 'cachebasicauth',
         'CacheCapabilities', 'cacheCAPolicies', 'CacheDefenderTvmExport', 'CacheExtensionSync', 'cachegeoip',
         'cacheGitHubReleaseNotes', 'CacheGroupCreation', 'cachehttppermissions', 'CacheHuduAssets', 'CacheHuduRelations',
-        'CacheJITAdmin', 'cachelicenses', 'CacheM365IPRanges', 'cachemfa', 'CacheMxRecords', 'CacheNinjaOneParsedDevices',
+        'CacheJITAdmin', 'cachelicenses', 'CacheM365IPRanges', 'CacheMxRecords', 'CacheNinjaOneParsedDevices',
         'CacheNinjaOneParsedUsers', 'CacheNinjaOneUsersUpdate', 'cacheQuarantineMessages', 'cachespotenant',
         'cachetenantskus', 'CacheVersions', 'CacheWebhooks'
     )
@@ -253,7 +253,7 @@ function Start-TableCleanup {
         @{
             FunctionName = 'TableCleanupTask'
             Type         = 'DeleteTable'
-            Tables       = @('knownlocationdb', 'CacheExtensionSync', 'ExtensionSync', 'cachebpav2', 'CacheWebhookStats', 'FailedAuditLogDownloads', 'cachealertsandincidents', 'cachembxrules', 'CacheTransportRules')
+            Tables       = @('knownlocationdb', 'CacheExtensionSync', 'ExtensionSync', 'cachebpav2', 'CacheWebhookStats', 'FailedAuditLogDownloads', 'cachealertsandincidents', 'cachembxrules', 'CacheTransportRules', 'cachemfa')
         }
     )
 

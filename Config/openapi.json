@@ -115,6 +115,9 @@
       "name": "Teams-Sharepoint"
     },
     {
+      "name": "Tenant > Administration"
+    },
+    {
       "name": "Tenant > Administration > Alerts"
     },
     {
@@ -50047,13 +50050,15 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "description": "Derived from the fields the endpoint selects onto each record, and the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "description": "Derived from the Microsoft Graph entity it queries, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. The fields taken from Graph are the ones this endpoint selects, so they are what the response actually carries.",
                     "properties": {
                       "appDisplayName": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "type": "string",
+                        "x-cipp-field-source": "graph,backend,frontend"
                       },
                       "appId": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "type": "string",
+                        "x-cipp-field-source": "graph,backend,frontend"
                       },
                       "consentUrl": {
                         "x-cipp-field-source": "backend,frontend"
@@ -52836,6 +52841,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "reportDefaultsOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54268,12 +54281,12 @@
         "tags": [
           "Tenant > Conditional"
         ],
-        "description": "Lists Conditional Access policies for a tenant with resolved display names for users, groups, applications, and locations. When manualPagination is set on an AllTenants read, one page is returned per request with a continuation token in Metadata.nextLink.",
+        "description": "Lists Conditional Access policies for a tenant with resolved display names for users, groups, applications, and locations. UseReportDB=true reads the policies from the reporting database, for one tenant or AllTenants. When manualPagination is set on an AllTenants read, one page is returned per request with a continuation token in Metadata.nextLink.",
         "parameters": [
           {
             "name": "manualPagination",
             "in": "query",
-            "description": "Return one page per request with a continuation token in Metadata.nextLink; AllTenants reads only.",
+            "description": "Return one page per request with a continuation token in Metadata.nextLink",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -54291,6 +54304,7 @@
           {
             "name": "PageSize",
             "in": "query",
+            "description": "Rows per page, clamped between 250 and 10000. Defaults to 5000.",
             "required": false,
             "schema": {
               "type": "integer"
@@ -54307,6 +54321,15 @@
           },
           {
             "$ref": "#/components/parameters/tenantGroup"
+          },
+          {
+            "name": "UseReportDB",
+            "in": "query",
+            "description": "Read the policies from the reporting database instead of Graph",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -54408,9 +54431,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -68740,7 +68760,7 @@
         "tags": [
           "Identity > Reports"
         ],
-        "description": "Lists users and their MFA registration status for a tenant. Supports UseReportDB=true query parameter to retrieve cached data from the reporting database for significantly better performance, especially when querying AllTenants. When manualPagination is also set, one page is returned per request as { Results, Metadata } with a continuation token in Metadata.nextLink.",
+        "description": "Lists users and their MFA registration status for a tenant. Supports UseReportDB=true to read the reporting database cache; AllTenants always reads the cache. When manualPagination is also set, one page is returned per request as { Results, Metadata } with a continuation token in Metadata.nextLink.",
         "parameters": [
           {
             "name": "manualPagination",
@@ -68783,7 +68803,7 @@
           {
             "name": "UseReportDB",
             "in": "query",
-            "description": "Serve from the reporting database cache instead of live Graph. Much faster, especially for AllTenants.",
+            "description": "Serve from the reporting database cache instead of live Graph. AllTenants always reads the cache.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -68799,24 +68819,19 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
                     "properties": {
                       "AccountEnabled": {
-                        "x-cipp-field-source": "storage,frontend"
+                        "x-cipp-field-source": "frontend"
                       },
                       "CAPolicies": {
                         "x-cipp-field-source": "frontend"
                       },
                       "CoveredByCA": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage,frontend"
+                        "x-cipp-field-source": "frontend"
                       },
                       "CoveredBySD": {
-                        "x-cipp-field-source": "storage,frontend"
-                      },
-                      "ETag": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
+                        "x-cipp-field-source": "frontend"
                       },
                       "IsAdmin": {
                         "x-cipp-field-source": "frontend"
@@ -68828,30 +68843,16 @@
                         "x-cipp-field-source": "frontend"
                       },
                       "MFARegistration": {
-                        "x-cipp-field-source": "storage,frontend"
-                      },
-                      "PartitionKey": {
-                        "x-cipp-field-source": "storage"
+                        "x-cipp-field-source": "frontend"
                       },
                       "PerUser": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage,frontend"
-                      },
-                      "RowKey": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
+                        "x-cipp-field-source": "frontend"
                       },
                       "Tenant": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage,frontend"
-                      },
-                      "Timestamp": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage"
+                        "x-cipp-field-source": "frontend"
                       },
                       "UPN": {
-                        "type": "string",
-                        "x-cipp-field-source": "storage,backend,frontend"
+                        "x-cipp-field-source": "frontend"
                       },
                       "UserType": {
                         "x-cipp-field-source": "frontend"
@@ -72585,6 +72586,84 @@
         "x-cipp-role": "CIPP.Scheduler.Read",
         "x-cipp-any-tenant": true,
         "x-cipp-tenant-group": true
+      }
+    },
+    "/api/ListSecureScore": {
+      "get": {
+        "summary": "Lists a tenant's Microsoft Secure Score snapshots, newest first.",
+        "operationId": "ListSecureScore",
+        "tags": [
+          "Tenant > Administration"
+        ],
+        "description": "Returns the tenant's daily Microsoft Secure Score snapshots, newest first, with select and top applied on\nthe server (Graph ignores select on secure scores, so each snapshot otherwise carries about 55 KB of control\nscores). latestFull keeps the newest snapshot whole while select trims the rest, for the current controls\nnext to a score history. Supports UseReportDB=true to read the nightly cache (the last 14 days).",
+        "parameters": [
+          {
+            "name": "latestFull",
+            "in": "query",
+            "description": "Keep every field on the newest snapshot even when select trims the others",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "select",
+            "in": "query",
+            "description": "Fields to keep on each snapshot, comma-separated (for example createdDateTime,currentScore,maxScore); omit for every field",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "description": "Snapshots to return, newest first: 1 to 90, default 7",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "UseReportDB",
+            "in": "query",
+            "description": "Read the nightly cache instead of calling Graph",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Administration.Read"
       }
     },
     "/api/ListSecureScoreReport": {
@@ -80553,8 +80632,21 @@
         "tags": [
           "Identity > Administration > Users"
         ],
-        "description": "Retrieves an Entra ID user's profile photo as an image. With tenantFilter and UserID it returns that\nuser's photo, which needs access to the tenant. Without tenantFilter it returns the signed-in user's own photo.",
+        "description": "Retrieves an Entra ID user's profile photo as an image. With tenantFilter and UserID it returns that\nuser's photo, which needs access to the tenant. Without tenantFilter it returns the signed-in user's own photo.\nSize=small (96x96) or Size=medium (240x240) returns a smaller copy for avatars; without it, the full-size photo.",
         "parameters": [
+          {
+            "name": "Size",
+            "in": "query",
+            "description": "Avatars ask for a preset size; without one the full-size photo comes back",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "medium",
+                "small"
+              ]
+            }
+          },
           {
             "name": "tenantFilter",
             "in": "query",

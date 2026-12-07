@@ -7,6 +7,7 @@ Function Invoke-ListUserPhoto {
     .DESCRIPTION
         Retrieves an Entra ID user's profile photo as an image. With tenantFilter and UserID it returns that
         user's photo, which needs access to the tenant. Without tenantFilter it returns the signed-in user's own photo.
+        Size=small (96x96) or Size=medium (240x240) returns a smaller copy for avatars; without it, the full-size photo.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -40,17 +41,21 @@ Function Invoke-ListUserPhoto {
         }
     }
 
-    $URI = "/users/$userId/photo/`$value"
+    # Avatars ask for a preset size; without one the full-size photo comes back
+    $PhotoSize = switch ($Request.Query.Size) {
+        'small' { '96x96' }
+        'medium' { '240x240' }
+        default { $null }
+    }
 
-    $Requests = @(
-        @{
-            id     = 'photo'
-            url    = $URI
-            method = 'GET'
-        }
-    )
-
-    $ImageData = New-GraphBulkRequest -Requests $Requests -tenantid $tenantFilter -NoAuthCheck $true
+    $ImageData = $null
+    if ($PhotoSize) {
+        $ImageData = New-GraphBulkRequest -Requests @(@{ id = 'photo'; url = "/users/$userId/photos/$PhotoSize/`$value"; method = 'GET' }) -tenantid $tenantFilter -NoAuthCheck $true
+    }
+    # Graph has only the sizes it could make from the uploaded photo, so a missing one falls back to the full photo
+    if (-not $PhotoSize -or $ImageData.status -ne 200 -or $ImageData.body -isnot [string]) {
+        $ImageData = New-GraphBulkRequest -Requests @(@{ id = 'photo'; url = "/users/$userId/photo/`$value"; method = 'GET' }) -tenantid $tenantFilter -NoAuthCheck $true
+    }
     if ($ImageData.status -ne 200 -or $ImageData.body -isnot [string]) {
         return ([HttpResponseContext]@{
                 StatusCode = [HttpStatusCode]::NotFound

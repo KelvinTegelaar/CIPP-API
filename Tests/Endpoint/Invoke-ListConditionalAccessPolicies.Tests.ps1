@@ -21,7 +21,13 @@ BeforeAll {
     function Start-CIPPOrchestrator { param($InputObject) }
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
     function New-GraphBulkRequest { param($Requests, $tenantid, $asapp) }
+    function New-GraphPOSTRequest { param($uri, $tenantid, $AsApp, $body) }
     function Get-NormalizedError { param($Message) $Message }
+    function Get-CIPPDbItem { param($TenantFilter, $Type, [switch]$CountsOnly) }
+    function New-CIPPDbRequest { param($TenantFilter, $Type, $Fields, $Id) }
+    function Write-LogMessage { param($API, $tenant, $message, $sev) }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPReportPage.ps1')
     # Real passthrough, not a Mock: the endpoint pipes rows into it, and pipeline binding
     # inside Pester mock bodies is unreliable.
     function Select-CippAllowedTenantData { param([Parameter(ValueFromPipeline)]$Row, $TenantProperty) process { $Row } }
@@ -229,5 +235,129 @@ Describe 'Invoke-ListConditionalAccessPolicies single tenant' {
         $response.StatusCode | Should -Be 200
         $response.Body.Results[0].includeLocations | Should -Be 'All'
         $response.Body.Results[0].excludeLocations | Should -Be 'AllTrusted,Head Office,CT-CA-Anthropic'
+    }
+
+    It 'names only the users and groups the policies reference, with one lookup and no tenant-wide read' {
+        $UserId = '33333333-3333-3333-3333-333333333333'
+        $GroupId = '44444444-4444-4444-4444-444444444444'
+        $GoneGroupId = '55555555-5555-5555-5555-555555555555'
+        Mock -CommandName New-GraphBulkRequest -MockWith {
+            @(
+                @{ id = 'policies'; status = 200; body = @{ value = @(
+                            @{
+                                id            = 'p1'
+                                displayName   = 'CA200'
+                                conditions    = @{
+                                    users        = @{
+                                        includeUsers  = @($UserId)
+                                        excludeUsers  = @('GuestsOrExternalUsers')
+                                        includeGroups = @($GroupId, $GoneGroupId)
+                                        excludeGroups = @()
+                                        includeRoles  = @('62e90394-69f5-4237-9190-012177145e10', 'aaaaaaaa-0000-0000-0000-000000000000')
+                                    }
+                                    applications = @{ includeApplications = @('00000002-0000-0ff1-ce00-000000000000', 'Office365', 'bbbbbbbb-0000-0000-0000-000000000000') }
+                                }
+                            }
+                        )
+                    }
+                }
+                @{ id = 'roleDefinitions'; status = 200; body = @{ value = @(@{ id = '62e90394-69f5-4237-9190-012177145e10'; displayName = 'Global Administrator' }) } }
+                @{ id = 'servicePrincipals'; status = 200; body = @{ value = @(@{ appId = '00000002-0000-0ff1-ce00-000000000000'; displayName = 'Office 365 Exchange Online' }) } }
+                @{ id = 'applications'; status = 200; body = @{ value = @(@{ appId = 'bbbbbbbb-0000-0000-0000-000000000000'; displayName = 'Line of business app' }) } }
+            )
+        }
+        Mock -CommandName New-GraphPOSTRequest -MockWith {
+            [pscustomobject]@{ value = @(
+                    [pscustomobject]@{ '@odata.type' = '#microsoft.graph.user'; id = $UserId; displayName = 'Ann Admin' }
+                    [pscustomobject]@{ '@odata.type' = '#microsoft.graph.group'; id = $GroupId; displayName = 'Break Glass' }
+                ) }
+        } -ParameterFilter { $uri -like '*/directoryObjects/getByIds*' }
+
+        $Response = Invoke-ListConditionalAccessPolicies -Request $Request -TriggerMetadata $null
+        $Row = $Response.Body.Results[0]
+
+        $Row.includeUsers | Should -Be ("Ann Admin" | Out-String)
+        $Row.excludeUsers | Should -Be ('GuestsOrExternalUsers' | Out-String)
+        $Row.includeGroups | Should -Be (@('Break Glass', 'No Data') | Out-String)
+        $Row.includeRoles | Should -Be (@('Global Administrator', 'aaaaaaaa-0000-0000-0000-000000000000') | Out-String)
+        $Row.includeApplications | Should -Be 'Office 365 Exchange Online,,Line of business app'
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $Ids = ($body | ConvertFrom-Json).ids
+            $Ids.Count -eq 3 -and $UserId -in $Ids -and $GroupId -in $Ids -and $GoneGroupId -in $Ids
+        }
+        Should -Invoke New-GraphBulkRequest -Times 1 -Exactly -ParameterFilter { -not @($Requests).Where({ $_.id -in 'users', 'groups' }) }
+    }
+}
+
+Describe 'Invoke-ListConditionalAccessPolicies from the reporting database' {
+    BeforeAll {
+        $script:Policy = [pscustomobject]@{
+            id          = 'p1'
+            displayName = 'CA300'
+            conditions  = [pscustomobject]@{
+                users        = [pscustomobject]@{ includeUsers = @('33333333-3333-3333-3333-333333333333'); includeGroups = @('44444444-4444-4444-4444-444444444444', '55555555-5555-5555-5555-555555555555'); includeRoles = @('62e90394-69f5-4237-9190-012177145e10') }
+                applications = [pscustomobject]@{ includeApplications = @('00000002-0000-0ff1-ce00-000000000000', 'Office365') }
+                locations    = [pscustomobject]@{ includeLocations = @('All'); excludeLocations = @('11111111-1111-1111-1111-111111111111') }
+            }
+        }
+        $script:CachedRows = @{
+            Users            = @([pscustomobject]@{ id = '33333333-3333-3333-3333-333333333333'; displayName = 'Ann Admin' })
+            Groups           = @([pscustomobject]@{ id = '44444444-4444-4444-4444-444444444444'; displayName = 'Break Glass' })
+            RoleDefinitions  = @([pscustomobject]@{ id = '62e90394-69f5-4237-9190-012177145e10'; displayName = 'Global Administrator' })
+            ServicePrincipals = @([pscustomobject]@{ appId = '00000002-0000-0ff1-ce00-000000000000'; displayName = 'Office 365 Exchange Online' })
+            NamedLocations   = @([pscustomobject]@{ id = '11111111-1111-1111-1111-111111111111'; displayName = 'Head Office' })
+        }
+    }
+
+    BeforeEach {
+        Mock -CommandName New-GraphBulkRequest -MockWith { throw 'live Graph must not be called' }
+        Mock -CommandName New-CIPPDbRequest -MockWith { $script:Policy } -ParameterFilter { $Type -eq 'ConditionalAccessPolicies' }
+        Mock -CommandName New-CIPPDbRequest -MockWith {
+            $Rows = $script:CachedRows[$Type]
+            if ($Id) { @($Rows).Where({ $_.id -in $Id }) } else { $Rows }
+        } -ParameterFilter { $Type -ne 'ConditionalAccessPolicies' }
+        Mock -CommandName Get-CIPPDbItem -MockWith { [pscustomobject]@{ PartitionKey = 'contoso.onmicrosoft.com'; DataCount = 1 } }
+    }
+
+    It 'shows a tenant''s cached policies with the cached names, without calling Graph' {
+        $Response = Invoke-ListConditionalAccessPolicies -Request (New-CaRequest -Query @{ tenantFilter = 'contoso.onmicrosoft.com'; UseReportDB = 'true' }) -TriggerMetadata $null
+        $Row = @($Response.Body.Results)[0]
+
+        $Response.StatusCode | Should -Be 200
+        $Row.Tenant | Should -Be 'contoso.onmicrosoft.com'
+        $Row.includeUsers | Should -Be ('Ann Admin' | Out-String)
+        $Row.includeGroups | Should -Be (@('Break Glass', 'No Data') | Out-String)
+        $Row.includeRoles | Should -Be ('Global Administrator' | Out-String)
+        $Row.includeApplications | Should -Be 'Office 365 Exchange Online,'
+        $Row.excludeLocations | Should -Be 'Head Office'
+        ($Row.rawjson | ConvertFrom-Json).displayName | Should -Be 'CA300'
+        Should -Invoke New-GraphBulkRequest -Times 0
+        # Users and groups are point reads, one id each, never the whole type
+        Should -Invoke New-CIPPDbRequest -Times 3 -Exactly -ParameterFilter { $Type -in 'Users', 'Groups' -and @($Id).Count -eq 1 }
+        Should -Invoke New-CIPPDbRequest -Times 0 -Exactly -ParameterFilter { $Type -in 'Users', 'Groups' -and -not $Id }
+    }
+
+    It 'returns 404 for a tenant that has never been cached' {
+        Mock -CommandName Get-CIPPDbItem -MockWith { $null }
+
+        $Response = Invoke-ListConditionalAccessPolicies -Request (New-CaRequest -Query @{ tenantFilter = 'contoso.onmicrosoft.com'; UseReportDB = 'true' }) -TriggerMetadata $null
+
+        $Response.StatusCode | Should -Be 404
+    }
+
+    It 'pages All Tenants by whole tenants and names each row''s tenant' {
+        Mock -CommandName Get-Tenants -MockWith { @([pscustomobject]@{ defaultDomainName = 'a.com' }, [pscustomobject]@{ defaultDomainName = 'b.com' }) }
+        Mock -CommandName Get-CIPPDbItem -MockWith { @([pscustomobject]@{ PartitionKey = 'a.com'; DataCount = 300 }, [pscustomobject]@{ PartitionKey = 'b.com'; DataCount = 1 }) }
+
+        $First = Invoke-ListConditionalAccessPolicies -Request (New-CaRequest -Query @{ UseReportDB = 'true'; manualPagination = 'true'; PageSize = '250' }) -TriggerMetadata $null
+        $Second = Invoke-ListConditionalAccessPolicies -Request (New-CaRequest -Query @{ UseReportDB = 'true'; manualPagination = 'true'; PageSize = '250'; nextLink = $First.Body.Metadata.nextLink }) -TriggerMetadata $null
+        $All = Invoke-ListConditionalAccessPolicies -Request (New-CaRequest -Query @{ UseReportDB = 'true' }) -TriggerMetadata $null
+
+        @($First.Body.Results).Tenant | Should -Be @('a.com')
+        $First.Body.Metadata.nextLink | Should -Be 'a.com'
+        @($Second.Body.Results).Tenant | Should -Be @('b.com')
+        $Second.Body.Metadata.nextLink | Should -BeNullOrEmpty
+        @($All.Body.Results).Tenant | Should -Be @('a.com', 'b.com')
+        Should -Invoke New-GraphBulkRequest -Times 0
     }
 }

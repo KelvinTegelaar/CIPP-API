@@ -131,6 +131,11 @@ Function Invoke-ListUsers {
             $Properties.Remove($Name)
             $Properties.Add([psnoteproperty]::new($Name, $Added[$Name]))
         }
+        # Graph ignores the $select inside $expand=manager(...) and returns the whole manager; keep what was asked for
+        if ($null -ne $User.manager) {
+            $Manager = $User.manager
+            $User.manager = [ordered]@{ id = $Manager.id; userPrincipalName = $Manager.userPrincipalName; displayName = $Manager.displayName }
+        }
         $User
     }
 

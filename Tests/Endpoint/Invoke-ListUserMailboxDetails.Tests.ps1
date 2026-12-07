@@ -12,10 +12,12 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($Context, $Filter) }
     function ConvertTo-CIPPODataFilterValue { param($Value) $Value }
     function New-GraphGetRequest { param($uri, $tenantid, $scope, $noPagination, $AsApp, $extraHeaders) }
+    function New-GraphPOSTRequest { param($uri, $tenantid, $body) }
     function New-ExoBulkRequest { param($TenantId, $CmdletArray, $returnWithCommand, [int]$BatchSize, [int]$MaxConcurrency) }
     function Get-CIPPAutoExpandingArchiveState { param($MailboxAutoExpandingArchiveEnabled, $OrgAutoExpandingArchiveEnabled) }
     function Get-ExoOnlineStringBytes { param($SizeString) 0 }
     function Get-Tenants { param($TenantFilter) [pscustomobject]@{ customerId = 'tenant-guid' } }
+    function New-CIPPDbRequest { param($TenantFilter, $Type, $Fields, $Id) }
 
     $EndpointPath = Join-Path $RepoRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Identity/Administration/Users/Invoke-ListUserMailboxDetails.ps1'
     $EndpointScript = [ScriptBlock]::Create("using namespace System.Net`n" + (Get-Content -LiteralPath $EndpointPath -Raw))
@@ -46,11 +48,20 @@ Describe 'Invoke-ListUserMailboxDetails - forwarding' {
         $script:Contacts = @()
         Mock -CommandName Get-CIPPTable -MockWith { @{} }
         Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { $null }
+        Mock -CommandName New-CIPPDbRequest -MockWith { $null }
         Mock -CommandName Get-CIPPAutoExpandingArchiveState -MockWith { @{ AutoExpandingArchive = $false; AutoExpandingArchiveScope = $null } }
         Mock -CommandName New-ExoBulkRequest -MockWith { [pscustomobject]@{ 'Get-Mailbox' = $script:Mailbox } }
         Mock -CommandName New-GraphGetRequest -MockWith {
-            @([pscustomobject]@{ id = 'forward-user-guid'; userPrincipalName = 'boss@contoso.com'; displayName = 'Boss'; mailNickname = 'boss' })
-        } -ParameterFilter { $uri -like '*/beta/users*' }
+            @([pscustomobject]@{ userPrincipalName = 'boss@contoso.com' })
+        } -ParameterFilter { $uri -like "*/v1.0/users?*mailNickname eq 'boss'*" }
+        Mock -CommandName New-GraphGetRequest -MockWith { @() } -ParameterFilter { $uri -like '*/v1.0/users?*' -and $uri -notlike "*mailNickname eq 'boss'*" }
+        Mock -CommandName New-GraphPOSTRequest -MockWith {
+            $Ids = ($body | ConvertFrom-Json).ids
+            [pscustomobject]@{ value = @(@(
+                        [pscustomobject]@{ id = '11111111-1111-1111-1111-111111111111'; userPrincipalName = 'boss@contoso.com' }
+                        [pscustomobject]@{ id = '22222222-2222-2222-2222-222222222222'; userPrincipalName = 'delegate@contoso.com' }
+                    ).Where({ $_.id -in $Ids })) }
+        } -ParameterFilter { $uri -like '*/directoryObjects/getByIds*' }
         Mock -CommandName New-GraphGetRequest -MockWith { $script:Contacts } -ParameterFilter { $uri -like '*/beta/contacts*' }
         Mock -CommandName New-GraphGetRequest -MockWith { [pscustomobject]@{ ItemCount = 0; TotalItemSize = '0 GB' } } -ParameterFilter { $uri -like '*GetMailboxStatistics*' }
     }
@@ -87,6 +98,52 @@ Describe 'Invoke-ListUserMailboxDetails - forwarding' {
         Should -Invoke New-GraphGetRequest -Times 1 -Exactly -ParameterFilter {
             $uri -like "*/Mailbox('user-guid')/Exchange.GetMailboxStatistics()" -and $extraHeaders['X-AnchorMailbox'] -eq 'Oid:user-guid@tenant-guid'
         }
+    }
+
+    It 'resolves an object-id forward and send-on-behalf trustees with one lookup, never reading every user' {
+        Set-Mailbox -ForwardingAddress '11111111-1111-1111-1111-111111111111'
+        $script:Mailbox | Add-Member -NotePropertyName GrantSendOnBehalfTo -NotePropertyValue @('22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333') -Force
+
+        $Body = (Invoke-ListUserMailboxDetails -Request (New-DetailsRequest)).Body[0]
+
+        $Body.ForwardingAddress | Should -Be 'boss@contoso.com'
+        @($Body.Permissions.Where({ $_.AccessRights -eq 'SendOnBehalf' }).User) | Should -Be @('delegate@contoso.com', '33333333-3333-3333-3333-333333333333')
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter { $uri -like '*/directoryObjects/getByIds*' }
+        Should -Invoke New-GraphGetRequest -Times 0 -Exactly -ParameterFilter { $uri -like '*/users?*' }
+    }
+
+    It 'resolves cached users from the users cache and asks Graph only for the rest' {
+        Set-Mailbox -ForwardingAddress '11111111-1111-1111-1111-111111111111'
+        $script:Mailbox | Add-Member -NotePropertyName GrantSendOnBehalfTo -NotePropertyValue @('22222222-2222-2222-2222-222222222222') -Force
+        Mock -CommandName New-CIPPDbRequest -MockWith {
+            [pscustomobject]@{ id = '11111111-1111-1111-1111-111111111111'; userPrincipalName = 'boss@contoso.com' }
+        } -ParameterFilter { $Type -eq 'Users' -and @($Id) -eq '11111111-1111-1111-1111-111111111111' }
+
+        $Body = (Invoke-ListUserMailboxDetails -Request (New-DetailsRequest)).Body[0]
+
+        $Body.ForwardingAddress | Should -Be 'boss@contoso.com'
+        @($Body.Permissions.Where({ $_.AccessRights -eq 'SendOnBehalf' }).User) | Should -Be @('delegate@contoso.com')
+        Should -Invoke New-CIPPDbRequest -Times 2 -Exactly -ParameterFilter { @($Id).Count -eq 1 }
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $uri -like '*/directoryObjects/getByIds*' -and "$(($body | ConvertFrom-Json).ids)" -eq '22222222-2222-2222-2222-222222222222'
+        }
+    }
+
+    It 'makes no Graph lookup when every referenced user is cached' {
+        $script:Mailbox | Add-Member -NotePropertyName GrantSendOnBehalfTo -NotePropertyValue @('22222222-2222-2222-2222-222222222222') -Force
+        Mock -CommandName New-CIPPDbRequest -MockWith { [pscustomobject]@{ id = $Id[0]; userPrincipalName = 'delegate@contoso.com' } }
+
+        $Body = (Invoke-ListUserMailboxDetails -Request (New-DetailsRequest)).Body[0]
+
+        @($Body.Permissions.Where({ $_.AccessRights -eq 'SendOnBehalf' }).User) | Should -Be @('delegate@contoso.com')
+        Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
+    }
+
+    It 'makes no user lookup when the mailbox has no forwarding or delegates' {
+        $null = Invoke-ListUserMailboxDetails -Request (New-DetailsRequest)
+
+        Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly -ParameterFilter { $uri -like '*/directoryObjects/getByIds*' }
+        Should -Invoke New-GraphGetRequest -Times 0 -Exactly -ParameterFilter { $uri -like '*/users?*' }
     }
 
     It 'returns the UPN and no contact when the forward resolves to a user' {
