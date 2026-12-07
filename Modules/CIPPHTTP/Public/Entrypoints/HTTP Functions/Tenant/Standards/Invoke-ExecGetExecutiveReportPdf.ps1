@@ -28,6 +28,7 @@ function Invoke-ExecGetExecutiveReportPdf {
         # The branding preset a caller picked for this render, else the global branding settings.
         $BrandingPresetId = [string]($Request.Body.brandingPresetId ?? $Request.Query.brandingPresetId)
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $BrandingPresetId
+        $DateFormat = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
 
         # GA directory role template id, used to pull the Global Administrator count from the Roles cache.
         $GaTemplateId = '62e90394-69f5-4237-9190-012177145e10'
@@ -76,7 +77,7 @@ function Invoke-ExecGetExecutiveReportPdf {
                         os         = ($d.operatingSystem ?? 'N/A')
                         compliance = $(if ([string]::IsNullOrWhiteSpace($compState)) { 'Unknown' } else { $compState })
                         compliant  = ($compState.ToLower() -eq 'compliant')
-                        lastSync   = $(if ($d.lastSyncDateTime) { try { ([datetime]$d.lastSyncDateTime).ToString('MMM d, yyyy') } catch { [string]$d.lastSyncDateTime } } else { 'N/A' })
+                        lastSync   = $(if ($d.lastSyncDateTime) { try { Format-CippReportDate -Date (ConvertTo-CippReportTime -Value $d.lastSyncDateTime) -Style Medium -DateFormat $DateFormat } catch { [string]$d.lastSyncDateTime } } else { 'N/A' })
                         encrypted  = (($d.isEncrypted -eq $true) -or $isCloudPc)
                     }
                 })
@@ -116,7 +117,7 @@ function Invoke-ExecGetExecutiveReportPdf {
                 $VsSim = ($Acs | Where-Object { $_.basis -eq 'TotalSeats' } | Select-Object -First 1).averageScore
                 # Trend: the 7 most recent points, drawn oldest-first.
                 $Trend = @($Scores | Select-Object -First 7 | Sort-Object -Property @{ Expression = { [datetime]$_.createdDateTime } } | ForEach-Object {
-                        @{ label = ([datetime]$_.createdDateTime).ToString('MMM d'); value = [math]::Round([double]($_.currentScore ?? 0), 2) }
+                        @{ label = Format-CippReportDate -Date ([datetime]$_.createdDateTime) -Style MonthDay -DateFormat $DateFormat; value = [math]::Round([double]($_.currentScore ?? 0), 2) }
                     })
                 $SecureScore = @{
                     currentScore           = [math]::Round($Cur, 2)

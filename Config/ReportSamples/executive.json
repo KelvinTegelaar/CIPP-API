@@ -16,31 +16,31 @@
     "percentageVsAllTenants": 49,
     "trend": [
       {
-        "label": "Jul 29",
+        "label": "2026-07-29",
         "value": 50
       },
       {
-        "label": "Jul 30",
+        "label": "2026-07-30",
         "value": 52
       },
       {
-        "label": "Jul 31",
+        "label": "2026-07-31",
         "value": 55
       },
       {
-        "label": "Aug 1",
+        "label": "2026-08-01",
         "value": 57
       },
       {
-        "label": "Aug 2",
+        "label": "2026-08-02",
         "value": 58
       },
       {
-        "label": "Aug 3",
+        "label": "2026-08-03",
         "value": 60
       },
       {
-        "label": "Aug 4",
+        "label": "2026-08-04",
         "value": 61
       }
     ]
@@ -71,7 +71,7 @@
       "os": "Windows",
       "compliance": "compliant",
       "compliant": true,
-      "lastSync": "Aug 5, 2026",
+      "lastSync": "2026-08-05",
       "encrypted": true
     },
     {
@@ -79,7 +79,7 @@
       "os": "Windows",
       "compliance": "noncompliant",
       "compliant": false,
-      "lastSync": "Jul 28, 2026",
+      "lastSync": "2026-07-28",
       "encrypted": false
     },
     {
@@ -87,7 +87,7 @@
       "os": "iOS",
       "compliance": "compliant",
       "compliant": true,
-      "lastSync": "Aug 5, 2026",
+      "lastSync": "2026-08-05",
       "encrypted": true
     },
     {
@@ -95,7 +95,7 @@
       "os": "Android",
       "compliance": "compliant",
       "compliant": true,
-      "lastSync": "Aug 4, 2026",
+      "lastSync": "2026-08-04",
       "encrypted": true
     },
     {
@@ -103,7 +103,7 @@
       "os": "Windows",
       "compliance": "compliant",
       "compliant": true,
-      "lastSync": "Aug 5, 2026",
+      "lastSync": "2026-08-05",
       "encrypted": true
     }
   ],

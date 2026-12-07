@@ -37,6 +37,7 @@ function Invoke-ExecGetStorageReportPdf {
 
         $Report = Build-CippStorageReportTree -Data @{
             TenantName = $TenantName
+            DateFormat = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             sites      = $Sites
             oneDrive   = $OneDrive
             scan       = $Scan

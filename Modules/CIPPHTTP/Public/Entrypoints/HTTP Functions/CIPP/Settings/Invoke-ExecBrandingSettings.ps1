@@ -253,6 +253,18 @@ Function Invoke-ExecBrandingSettings {
                     }
                 }
 
+                # The date pattern reports print, e.g. 'D MMMM YYYY', 'MMMM D, YYYY', 'YYYY-MM-DD' or 'DD.MM.YYYY'.
+                if (-not $ErrorMessage -and $Request.Body.PSObject.Properties.Name -contains 'dateFormat') {
+                    $DateFormat = "$($Request.Body.dateFormat)".Trim()
+                    if ((Get-CippReportDateFormat -Branding @{ dateFormat = $DateFormat }) -cne $DateFormat) {
+                        $StatusCode = [HttpStatusCode]::BadRequest
+                        $ErrorMessage = 'Error: dateFormat must be a date pattern of day, month and year, for example D MMMM YYYY or YYYY-MM-DD.'
+                    } else {
+                        $BrandingConfig | Add-Member -MemberType NoteProperty -Name 'dateFormat' -Value $DateFormat -Force
+                        $Updated = $true
+                    }
+                }
+
                 # Show the branded footer text on report pages.
                 if (-not $ErrorMessage -and $Request.Body.PSObject.Properties.Name -contains 'showFooter') {
                     $BrandingConfig | Add-Member -MemberType NoteProperty -Name 'showFooter' -Value ([bool]$Request.Body.showFooter) -Force
@@ -565,6 +577,14 @@ Function Invoke-ExecBrandingSettings {
                     break
                 }
 
+                # How the preset's reports print dates; see the Set action.
+                $PresetDateFormat = if ($Request.Body.dateFormat) { "$($Request.Body.dateFormat)".Trim() } else { 'D MMMM YYYY' }
+                if ((Get-CippReportDateFormat -Branding @{ dateFormat = $PresetDateFormat }) -cne $PresetDateFormat) {
+                    $StatusCode = [HttpStatusCode]::BadRequest
+                    'Error: dateFormat must be a date pattern of day, month and year, for example D MMMM YYYY or YYYY-MM-DD.'
+                    break
+                }
+
                 $PresetRoles = '{}'
                 if ($Request.Body.roleColours) {
                     $PresetRoles = if ($Request.Body.roleColours -is [string]) { "$($Request.Body.roleColours)" } else { ConvertTo-Json -InputObject $Request.Body.roleColours -Depth 5 -Compress }
@@ -601,6 +621,7 @@ Function Invoke-ExecBrandingSettings {
                     watermarkEnabled = [bool]$Request.Body.watermarkEnabled
                     coverFade        = $Request.Body.coverFade -ne $false
                     tenantLabel      = $PresetTenantLabel
+                    dateFormat       = $PresetDateFormat
                     roleColours      = $PresetRoles
                 } | Out-Null
 

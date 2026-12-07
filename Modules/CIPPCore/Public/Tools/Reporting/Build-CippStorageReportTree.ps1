@@ -29,7 +29,7 @@ function Build-CippStorageReportTree {
     }
     $Total = { param($Rows, $Field) [double](($Rows | Measure-Object -Property $Field -Sum).Sum) }
     $Pct = { param($Part, $Whole) $P = if ($Whole -gt 0) { [math]::Round($Part / $Whole * 100, 1) } else { 0 }; if ($P -eq 0 -and $Part -gt 0) { '< 0.1%' } else { "$P%" } }
-    $Activity = { param($Row) $Date = $Row.lastActivityDate -as [datetime]; if ($Date) { $Date.ToString('yyyy-MM-dd') } else { 'None recorded' } }
+    $Activity = { param($Row) $Date = $Row.lastActivityDate -as [datetime]; if ($Date) { Format-CippReportDate -Date $Date -Style Short -DateFormat ([string]$Data.DateFormat) } else { 'None recorded' } }
     $SiteNames = @{}
     foreach ($S in $Sites) { if ($S.webUrl) { $SiteNames[([string]$S.webUrl).TrimEnd('/')] = $S.displayName } }
     $SiteName = { param($Url) $Key = ([string]$Url).TrimEnd('/'); if ($SiteNames[$Key]) { $SiteNames[$Key] } else { $Key } }

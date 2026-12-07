@@ -38,7 +38,7 @@ function Build-CippMailFlowReportTree {
     $dangerC = '#742A2A'; $warnC = '#744210'
     $sevColour = @{ 'Attention Needed' = $dangerC; Fair = $warnC; Good = '#22543D' }[$hygiene]
 
-    $dayLabel = { param($v) if ($v) { ([datetime]$v).ToString('MMM d') } else { '' } }
+    $dayLabel = { param($v) if ($v) { Format-CippReportDate -Date ([datetime]$v) -Style MonthDay -DateFormat ([string]$Data.DateFormat) } else { '' } }
     $volumeSeries = foreach ($row in $daily) { @{ label = (& $dayLabel $row.date); value = ($dispositions | ForEach-Object { nz $row[$_.key] } | Measure-Object -Sum).Sum } }
     $directionSeries = @(
         @{ label = 'Inbound'; value = (nz $dir.Inbound) }

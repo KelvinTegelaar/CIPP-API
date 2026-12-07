@@ -23,7 +23,7 @@ function Build-CippBecReportTree {
         The tenant the user belongs to.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$UserData, [Parameter(Mandatory)]$BecData, [string]$TenantName, [ValidateSet('full', 'summary')][string]$Variant = 'full')
+    param([Parameter(Mandatory)]$UserData, [Parameter(Mandatory)]$BecData, [string]$TenantName, [ValidateSet('full', 'summary')][string]$Variant = 'full', [string]$DateFormat = 'D MMMM YYYY')
 
     # 'summary' = the executive pages only (cover + Executive Summary), for a C-suite reader; 'full' =
     # every page. Mirrors the client BECRemediationReportDocument variant.
@@ -62,7 +62,7 @@ function Build-CippBecReportTree {
             } else {
                 [DateTimeOffset]::Parse("$d", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
             }
-            return [TimeZoneInfo]::ConvertTime($dto, $reportZone).ToString('MMM d, yyyy, hh:mm tt', [Globalization.CultureInfo]::InvariantCulture)
+            return Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTime($dto, $reportZone)) -Style DateTime -DateFormat $DateFormat
         } catch { return "$d" }
     }
     function FmtSafelist($v) {
@@ -86,7 +86,7 @@ function Build-CippBecReportTree {
     function Plural([int]$N, [string]$One, [string]$Many) { if (-not $Many) { $Many = "${One}s" }; "$N $(if ($N -eq 1) { $One } else { $Many })" }
 
     # the run's exact window, or AnalysisWindowDays before extraction for an older run (mirrors becWindowStart)
-    $window = Get-CIPPBecAnalysisWindow -Results $bec -TimeZone $reportZone
+    $window = Get-CIPPBecAnalysisWindow -Results $bec -TimeZone $reportZone -DateFormat $DateFormat
     function InWindow($v) { $d = ToDate $v; [bool]($d -and $d.ToUniversalTime() -ge $window.Start -and $d.ToUniversalTime() -le $window.End) }
 
     # -- statistics (mirrors the client stats object) --
@@ -859,7 +859,7 @@ function Build-CippBecReportTree {
         $b.Add((New-CippReportAlertBox -Title "[!] $($stats.ruleChanges) Rule Change(s) $($window.Phrase)" -Content 'The audit log recorded inbox rules being created, changed or removed on this mailbox. Rules that were removed after use are a common way for attackers to cover their tracks.'))
         foreach ($change in @($bec.InboxRuleChanges | Select-Object -First 10)) {
             $lines = @(
-                "Date: $(if ($change.Date) { $change.Date } else { 'Unknown' })"
+                "Date: $(if ($change.Date) { FmtDate $change.Date } else { 'Unknown' })"
                 "By: $(if ($change.UserKey) { $change.UserKey } else { 'Unknown' })"
                 if ($change.ClientIP) { "From: $($change.ClientIP)$(if ($change.Country) { " ($($change.Country))" })" }
                 if ($change.ForeignLocation -eq $true) { '[!] Originated outside the assigned usage location' }
@@ -960,13 +960,13 @@ function Build-CippBecReportTree {
             $b.Add((New-CippReportAlertBox -Title '[!] Mass-Mail Pattern Detected' -Content $mm))
         }
         foreach ($g in @($ana.RepeatedSubjects | Select-Object -First 5)) {
-            $b.Add((New-CippReportInfoBox -Lines -Title "$(if ($g.Flagged) { '[!] ' })Repeated subject: $(if ($g.Subject) { $g.Subject } else { '(no subject)' })" -Content ("Messages: $($g.MessageCount)`nRecipients: $($g.RecipientCount)`nFirst sent: $(if ($g.FirstSent) { $g.FirstSent } else { 'N/A' })`nLast sent: $(if ($g.LastSent) { $g.LastSent } else { 'N/A' })")))
+            $b.Add((New-CippReportInfoBox -Lines -Title "$(if ($g.Flagged) { '[!] ' })Repeated subject: $(if ($g.Subject) { $g.Subject } else { '(no subject)' })" -Content ("Messages: $($g.MessageCount)`nRecipients: $($g.RecipientCount)`nFirst sent: $(FmtDate $g.FirstSent)`nLast sent: $(FmtDate $g.LastSent)")))
         }
         if ((Cnt $ana.RepeatedSubjects) -gt 5) { $b.Add((New-CippReportNote -Text "... and $((Cnt $ana.RepeatedSubjects) - 5) more repeated subjects (see the retained investigation record for the full list)")) }
         foreach ($burst in @($ana.Bursts | Select-Object -First 5)) {
             $win = if ($burst.WindowMinutes) { $burst.WindowMinutes } else { 10 }
             $content = @(
-                "Starting: $(if ($burst.WindowStart) { $burst.WindowStart } else { 'N/A' })"
+                "Starting: $(FmtDate $burst.WindowStart)"
                 if ($burst.TopSubject) { "Most common subject: $($burst.TopSubject)" }
             ) -join "`n"
             $b.Add((New-CippReportInfoBox -Lines -Title "[!] Send burst: $($burst.MessageCount) message(s) to $($burst.RecipientCount) recipient(s) in $win minutes" -Content $content))
@@ -976,7 +976,7 @@ function Build-CippBecReportTree {
             $lines = @(
                 "To: $(if ($msg.RecipientAddress) { $msg.RecipientAddress } else { 'N/A' })"
                 "Status: $(if ($msg.Status) { $msg.Status } else { 'N/A' })"
-                "Received: $(if ($msg.Received) { $msg.Received } else { 'N/A' })"
+                "Received: $(FmtDate $msg.Received)"
                 if ($msg.FromIP) { "From IP: $($msg.FromIP)$(if ($msg.Country) { " ($($msg.Country))" })" }
                 if ($msg.ForeignLocation -eq $true) { '[!] Sent from outside the assigned usage location' }
             )
@@ -1188,7 +1188,7 @@ function Build-CippBecReportTree {
     if ($receivedFindings.Count -gt 0 -or $deliveredThreats.Count -gt 0) {
         $b.Add((New-CippReportAlertBox -Title "[!] $($receivedFindings.Count) finding(s), $($deliveredThreats.Count) Defender-classified threat(s) delivered" -Content 'Look-alike sender domains are the strongest signal; subject patterns are leads for review, not verdicts.'))
         foreach ($f in @($receivedFindings | Select-Object -First 8)) {
-            $b.Add((New-CippReportInfoBox -Lines -Title "$($f.FindingType): $($f.SenderAddress)" -Content ("Subject: $(if ($f.Subject) { $f.Subject } else { '(no subject)' })`nReason: $($f.Reason)`nReceived: $(if ($f.Received) { $f.Received } else { 'N/A' }) - $(if ($f.Status) { $f.Status } else { 'N/A' })")))
+            $b.Add((New-CippReportInfoBox -Lines -Title "$($f.FindingType): $($f.SenderAddress)" -Content ("Subject: $(if ($f.Subject) { $f.Subject } else { '(no subject)' })`nReason: $($f.Reason)`nReceived: $(FmtDate $f.Received) - $(if ($f.Status) { $f.Status } else { 'N/A' })")))
         }
         foreach ($d in @($deliveredThreats | Select-Object -First 5)) {
             $b.Add((New-CippReportInfoBox -Lines -Title "Defender: $(if ($d.ThreatTypes -is [array]) { $d.ThreatTypes -join ', ' } else { $d.ThreatTypes })" -Content ("From: $(if ($d.SenderAddress) { $d.SenderAddress } else { 'Unknown' })`nSubject: $(if ($d.Subject) { $d.Subject } else { '(no subject)' })`nDelivery: $(if ($d.DeliveryAction) { $d.DeliveryAction } else { 'N/A' }) / $(if ($d.LatestDeliveryLocation) { $d.LatestDeliveryLocation } else { 'N/A' })")))

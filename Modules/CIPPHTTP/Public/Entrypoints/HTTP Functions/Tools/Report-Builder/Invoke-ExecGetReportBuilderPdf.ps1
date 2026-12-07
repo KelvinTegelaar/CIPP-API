@@ -67,7 +67,7 @@ function Invoke-ExecGetReportBuilderPdf {
             }
             # The cover carries the date the report was generated, not the date it was first viewed.
             if ([DateTimeOffset]::TryParse([string]$Report.GeneratedAt, [ref]$GeneratedAt)) {
-                $RenderParams.GeneratedOn = $GeneratedAt.ToString('MMMM d, yyyy', [cultureinfo]'en-US')
+                $RenderParams.GeneratedOn = Format-CippReportDate -Date (ConvertTo-CippReportTime -Value $GeneratedAt) -DateFormat (Get-CippReportDateFormat -BrandingPresetId $PresetId)
             }
             $PdfBytes = ConvertTo-CippReportPdf @RenderParams
             $Row = @{

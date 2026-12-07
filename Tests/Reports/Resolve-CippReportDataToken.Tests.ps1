@@ -5,6 +5,7 @@
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Resolve-CippReportDataToken.ps1' | Select-Object -First 1 -ExpandProperty FullName)
+    . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Format-CippReportDate.ps1' | Select-Object -First 1 -ExpandProperty FullName)
 
     $script:Db = @{
         Users   = @(
@@ -119,7 +120,7 @@ Describe 'Resolve-CippReportDataToken' {
 
     It 'plots a value per row in date order, as a Secure Score trend needs' {
         $Blocks = Resolve-Blocks @(@{ type = 'chart'; chartKind = 'trend'; chartSource = @{ type = 'SecureScore'; field = 'createdDateTime'; valueField = 'currentScore'; filter = $null }; chartData = @() })
-        ($Blocks[0].chartData | ForEach-Object { "$($_.label)=$($_.value)" }) -join ';' | Should -Be 'Aug 22=210.5;Aug 23=213.69;Aug 24=213.71'
+        ($Blocks[0].chartData | ForEach-Object { "$($_.label)=$($_.value)" }) -join ';' | Should -Be '22 Aug=210.5;23 Aug=213.69;24 Aug=213.71'
     }
 
     It 'plots a value per row in row order when the labels are not dates, and treats Count of rows as counting' {

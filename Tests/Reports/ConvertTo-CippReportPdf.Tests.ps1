@@ -13,6 +13,8 @@ BeforeAll {
         Select-Object -First 1 -ExpandProperty FullName
     if (-not $HelperPath) { throw 'Could not locate ConvertTo-CippReportPdf.ps1 under Modules/' }
     . $HelperPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/Format-CippReportDate.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/Get-CippReportDateFormat.ps1')
     # The wrapper resolves branding itself when none is passed; keep that offline.
     function Get-CIPPBrandingSettings { @{} }
     function Get-CIPPBrandingPreset { param($Id, [switch]$SkipImageData) @() }

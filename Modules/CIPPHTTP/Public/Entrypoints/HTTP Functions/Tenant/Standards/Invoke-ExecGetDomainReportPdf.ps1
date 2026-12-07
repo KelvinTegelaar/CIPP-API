@@ -35,6 +35,7 @@ function Invoke-ExecGetDomainReportPdf {
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $BrandingPresetId
         $Report = Build-CippDomainReportTree -Data @{
             TenantName     = $TenantName
+            DateFormat     = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             IncludeDetails = $IncludeDetails
             Domains        = @(foreach ($Row in $Rows) {
                     @{

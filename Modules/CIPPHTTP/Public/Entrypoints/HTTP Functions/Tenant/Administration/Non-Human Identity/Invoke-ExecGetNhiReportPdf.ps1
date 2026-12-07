@@ -34,7 +34,7 @@ function Invoke-ExecGetNhiReportPdf {
             throw [System.Management.Automation.ItemNotFoundException]::new("No completed NHI investigation is stored for case '$CaseId'. Wait for the investigation to finish, then generate the report.")
         }
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $BrandingPresetId
-        $Report = Build-CippNhiReportTree -NhiData $Run.Results -Containment @($Run.Containment) -TenantName $TenantName -Variant $Variant
+        $Report = Build-CippNhiReportTree -NhiData $Run.Results -Containment @($Run.Containment) -TenantName $TenantName -Variant $Variant -DateFormat (Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId)
         $ReportName = if ($Variant -eq 'summary') { 'NHI Executive Summary' } else { 'NHI Compromise Report' }
         $Bytes = ConvertTo-CippReportPdf -Blocks $Report.Blocks -Variables $Report.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName $ReportName -BrandingPresetId $BrandingPresetId
         $FileName = ("NHI_$(if ($Variant -eq 'summary') { 'Summary' } else { 'Report' })_$($Run.Results.DisplayName)" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'

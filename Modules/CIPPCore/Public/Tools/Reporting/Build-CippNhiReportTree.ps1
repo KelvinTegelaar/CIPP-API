@@ -19,7 +19,7 @@ function Build-CippNhiReportTree {
         full (every page) or summary (the cover and the executive summary, for a C-suite reader).
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$NhiData, $Containment, [string]$TenantName, [ValidateSet('full', 'summary')][string]$Variant = 'full')
+    param([Parameter(Mandatory)]$NhiData, $Containment, [string]$TenantName, [ValidateSet('full', 'summary')][string]$Variant = 'full', [string]$DateFormat = 'D MMMM YYYY')
 
     $IsSummary = $Variant -eq 'summary'
     $Nhi = $NhiData
@@ -54,7 +54,7 @@ function Build-CippNhiReportTree {
     $FormatDate = {
         param($Value)
         $Time = & $ToTime $Value
-        if ($Time) { [TimeZoneInfo]::ConvertTime($Time, $Zone).ToString('MMM d, yyyy, hh:mm tt', $Invariant) } elseif ($Value) { [string]$Value } else { '' }
+        if ($Time) { Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTime($Time, $Zone)) -Style DateTime -DateFormat $DateFormat } elseif ($Value) { [string]$Value } else { '' }
     }
     $ListNames = {
         param($Names, [int]$Max = 3)

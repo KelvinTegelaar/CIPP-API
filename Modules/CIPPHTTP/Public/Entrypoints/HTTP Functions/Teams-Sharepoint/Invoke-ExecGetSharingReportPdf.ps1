@@ -27,6 +27,7 @@ function Invoke-ExecGetSharingReportPdf {
         $Raw = Get-CIPPSharePointSharingReport -TenantFilter $TenantFilter
         $Report = Build-CippSharingReportTree -Data @{
             TenantName    = $TenantName
+            DateFormat    = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             summary       = $Raw.summary
             links         = $Raw.links
             topRecipients = $Raw.topRecipients

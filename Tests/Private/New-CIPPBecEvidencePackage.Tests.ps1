@@ -10,6 +10,7 @@ BeforeAll {
     # The reports are rendered server-side through the report builder + kit; stub them so the unit test
     # never loads OfficeIMO - the package's job here is collation, not the kit's PDF bytes.
     function Get-CippReportTenantName { param($TenantFilter, $BrandingPresetId) }
+    function Get-CippReportDateFormat { param($BrandingPresetId, $Branding) 'D MMMM YYYY' }
     function Build-CippBecReportTree { param($UserData, $BecData, $TenantName, $Variant) }
     function Build-CippNhiReportTree { param($NhiData, $Containment, $TenantName, $Variant) }
     function ConvertTo-CippReportPdf { param($Blocks, $Variables, $TenantName, $TenantFilter, $ReportName, $Branding, $BrandingPresetId, $GeneratedOn, $PageSize, [switch]$Landscape) }

@@ -41,18 +41,18 @@ function ConvertTo-CippReportPdf {
         [string]$TenantFilter
     )
 
-    # The client prints the viewer's date; the server prints today in the instance's timezone (set at
-    # warmup from the configured or region timezone), else UTC.
-    if (-not $PSBoundParameters.ContainsKey('GeneratedOn')) {
-        $Zone = try { [TimeZoneInfo]::FindSystemTimeZoneById([string]$env:CIPP_TIMEZONE) } catch { [TimeZoneInfo]::Utc }
-        $GeneratedOn = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $Zone).ToString('MMMM d, yyyy', [cultureinfo]'en-US')
-    }
-
     if ($null -eq $Branding) {
         $Branding = try {
             $Preset = if ($BrandingPresetId) { Get-CIPPBrandingPreset -Id $BrandingPresetId | Select-Object -First 1 }
             if ($Preset) { $Preset } else { Get-CIPPBrandingSettings }
         } catch { @{} }
+    }
+
+    # The client prints the viewer's date; the server prints today in the instance's timezone (set at
+    # warmup from the configured or region timezone), else UTC.
+    if (-not $PSBoundParameters.ContainsKey('GeneratedOn')) {
+        $Zone = try { [TimeZoneInfo]::FindSystemTimeZoneById([string]$env:CIPP_TIMEZONE) } catch { [TimeZoneInfo]::Utc }
+        $GeneratedOn = Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $Zone)) -DateFormat (Get-CippReportDateFormat -Branding ($Branding -is [string] ? ($Branding | ConvertFrom-Json) : $Branding))
     }
 
     # An Infographic page can use a cover from the branding gallery ('gallery:<id>', as the report

@@ -68,7 +68,7 @@ function Invoke-ExecGetLicenseReportPdf {
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $BrandingPresetId
         $Report = Get-CIPPLicenseRecommendation -TenantFilter $TenantFilter -Currency $Currency -InactiveDays $InactiveDays -TenureMonths $TenureMonths `
             -RecommendDowngrades $RecommendDowngrades -RecommendUpgrades $RecommendUpgrades -RecommendTerms $RecommendTerms -ProtectSecurityFeatures $ProtectSecurityFeatures
-        $Data = @{ TenantName = $TenantName }
+        $Data = @{ TenantName = $TenantName; DateFormat = (Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId) }
         foreach ($Property in $Report.PSObject.Properties) { $Data[$Property.Name] = $Property.Value }
 
         # Both date the report today in the instance's timezone.

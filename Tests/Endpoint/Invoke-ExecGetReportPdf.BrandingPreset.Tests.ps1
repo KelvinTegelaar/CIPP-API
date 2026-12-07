@@ -26,6 +26,7 @@ BeforeAll {
     }
 
     function Get-CippReportTenantName { param($TenantFilter, $BrandingPresetId) }
+    function Get-CippReportDateFormat { param($BrandingPresetId, $Branding) 'D MMMM YYYY' }
     function ConvertTo-CippReportPdf { param($Blocks, $Variables, $TenantName, $TenantFilter, $ReportName, $BrandingPresetId) }
     function Get-CIPPSharePointSharingReport { param($TenantFilter) @{} }
     function Get-CIPPSharePointPermissionsReport { param($TenantFilter) @{} }

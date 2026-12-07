@@ -19,8 +19,13 @@ function Build-CippLicenseReportTree {
     param(
         [Parameter(Mandatory)][hashtable]$Data,
         [hashtable]$Sections = @{},
-        [string]$GeneratedOn = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $(try { [TimeZoneInfo]::FindSystemTimeZoneById([string]$env:CIPP_TIMEZONE) } catch { [TimeZoneInfo]::Utc })).ToString('MMMM d, yyyy', [cultureinfo]'en-US')
+        [string]$GeneratedOn
     )
+
+    if (-not $GeneratedOn) {
+        $Zone = try { [TimeZoneInfo]::FindSystemTimeZoneById([string]$env:CIPP_TIMEZONE) } catch { [TimeZoneInfo]::Utc }
+        $GeneratedOn = Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $Zone)) -DateFormat ([string]$Data.DateFormat)
+    }
 
     # This file stays ASCII: the typographic characters the client prints are built here.
     $MiddleDot = [string][char]0x00B7

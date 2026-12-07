@@ -101,6 +101,7 @@ function Get-CIPPBrandingPreset {
             watermarkText    = if ($Entity.watermarkText) { "$($Entity.watermarkText)" } else { '' }
             watermarkEnabled = if ($null -eq $Entity.watermarkEnabled) { $true } else { [bool]$Entity.watermarkEnabled }
             coverFade        = $null -eq $Entity.coverFade -or [bool]$Entity.coverFade
+            dateFormat       = Get-CippReportDateFormat -Branding @{ dateFormat = $Entity.dateFormat }
             tenantLabel      = if (@('alias', 'name', 'domain') -contains "$($Entity.tenantLabel)") { "$($Entity.tenantLabel)" } else { 'alias' }
             roleColours      = $RoleColours
         }

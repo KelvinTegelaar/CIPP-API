@@ -198,7 +198,7 @@ Describe 'Build-CippBaselineWhatIfReportTree' {
         @($Items.label) | Should -Be @("Core Security Baseline $Dash Wave 1 of 3 ('Foundations'):", "Core Security Baseline $Dash Wave 2 ('Hardening'):", "Core Security Baseline $Dash Wave 3 ('Lockdown'):", "Device Baseline $Dash Wave 2 of 2 ('Rollout'):")
         @($Items.text) | Should -Be @(
             'live now, covering 18 protections.'
-            'adds 5 more protections - Intune Template, Intune Template, Enable Security Defaults and more. Expected around October 7, 2026, after we approve the move together.'
+            'adds 5 more protections - Intune Template, Intune Template, Enable Security Defaults and more. Expected around 7 October 2026, after we approve the move together.'
             'adds 1 more protection - Define Global Meeting Policy for Teams. Follows once wave 2 has settled in.'
             'live now, covering 2 protections.'
         )
@@ -227,7 +227,7 @@ Describe 'Build-CippBaselineWhatIfReportTree' {
             $env:CIPP_TIMEZONE = 'Pacific/Kiritimati'
             $Items = (Get-After (Build-Sample) 'How The Rollout Works' 'richbullets').items
         } finally { $env:CIPP_TIMEZONE = $Saved }
-        $Items[1].text | Should -BeLike '*Expected around October 8, 2026,*'
+        $Items[1].text | Should -BeLike '*Expected around 8 October 2026,*'
     }
 
     It 'lists agreed exceptions with and without a reason' {

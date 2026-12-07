@@ -50,6 +50,7 @@ function Invoke-ExecGetMailFlowReportPdf {
 
         $Report = Build-CippMailFlowReportTree -Data @{
             TenantName        = $TenantName
+            DateFormat        = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             days              = $Days
             totals            = $Totals
             directionTotals   = $DirectionTotals

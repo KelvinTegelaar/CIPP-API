@@ -110,6 +110,7 @@ function Invoke-ExecGetBaselineWhatIfReportPdf {
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $BrandingPresetId
         $Report = Build-CippBaselineWhatIfReportTree -Data @{
             TenantName         = $TenantName
+            DateFormat         = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             tenant             = @{ rows = $Rows }
             stageStates        = $StageStates
             assignedTemplates  = $AssignedTemplates

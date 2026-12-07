@@ -20,7 +20,7 @@ function Invoke-ExecGetCyberInsuranceReportPdf {
     try {
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId ''
         $Report = Get-CIPPCyberInsuranceReport -TenantFilter $TenantFilter
-        $Tree = Build-CippCyberInsuranceReportTree -Data @{ TenantName = $TenantName; summary = $Report.summary; questions = $Report.questions; licences = $Report.licences }
+        $Tree = Build-CippCyberInsuranceReportTree -Data @{ TenantName = $TenantName; DateFormat = (Get-CippReportDateFormat); summary = $Report.summary; questions = $Report.questions; licences = $Report.licences }
 
         $Bytes = ConvertTo-CippReportPdf -Blocks $Tree.Blocks -Variables $Tree.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'Cyber Insurance Readiness Report'
         $FileName = ("Cyber_Insurance_Report_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'

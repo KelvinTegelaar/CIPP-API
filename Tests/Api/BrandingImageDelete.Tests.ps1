@@ -16,6 +16,7 @@ BeforeAll {
     $script:EntrypointPath = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecBrandingSettings.ps1' -File -ErrorAction SilentlyContinue |
         Select-Object -First 1 -ExpandProperty FullName
     if (-not $script:EntrypointPath) { throw 'Could not locate Invoke-ExecBrandingSettings.ps1 under Modules/' }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/Get-CippReportDateFormat.ps1')
 
     # Mirror of the entrypoint's serialiser.
     function ConvertTo-IdListJson {

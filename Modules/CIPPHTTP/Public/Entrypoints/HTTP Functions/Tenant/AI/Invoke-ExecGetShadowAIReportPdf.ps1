@@ -33,6 +33,7 @@ function Invoke-ExecGetShadowAIReportPdf {
         $Raw = Get-CIPPShadowAIReport -TenantFilter $TenantFilter
         $Report = Build-CippShadowAIReportTree -SectionConfig $SectionConfig -Data @{
             TenantName    = $TenantName
+            DateFormat    = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             summary       = $Raw.summary
             detectedApps  = $Raw.detectedApps
             consentedApps = $Raw.consentedApps

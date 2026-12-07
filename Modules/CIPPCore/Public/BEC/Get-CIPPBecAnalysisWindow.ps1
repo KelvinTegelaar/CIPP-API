@@ -20,7 +20,8 @@ function Get-CIPPBecAnalysisWindow {
     param(
         [Parameter(Mandatory = $true)]$Results,
         [int]$DefaultDays = 7,
-        [TimeZoneInfo]$TimeZone = [TimeZoneInfo]::Utc
+        [TimeZoneInfo]$TimeZone = [TimeZoneInfo]::Utc,
+        [string]$DateFormat = 'MMMM D, YYYY'
     )
 
     $ToUtc = { param($Value) if (-not $Value) { return $null }; try { ([datetime]$Value).ToUniversalTime() } catch { $null } }
@@ -34,9 +35,8 @@ function Get-CIPPBecAnalysisWindow {
     $Kind = [string]($Results.AnalysisWindowKind ?? 'Days')
 
     if ($Kind -eq 'Custom') {
-        $Culture = [Globalization.CultureInfo]::InvariantCulture
-        $From = [TimeZoneInfo]::ConvertTimeFromUtc($Start, $TimeZone).ToString('MMM d, yyyy, hh:mm tt', $Culture)
-        $To = [TimeZoneInfo]::ConvertTimeFromUtc($End, $TimeZone).ToString('MMM d, yyyy, hh:mm tt', $Culture)
+        $From = Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTimeFromUtc($Start, $TimeZone)) -Style DateTime -DateFormat $DateFormat
+        $To = Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTimeFromUtc($End, $TimeZone)) -Style DateTime -DateFormat $DateFormat
         $Label = "$From to $To"
         $Phrase = "between $From and $To"
     } else {
