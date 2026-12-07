@@ -27,7 +27,23 @@ Function Invoke-ListTenantDetails {
         $org | Add-Member -MemberType NoteProperty -Name 'customProperties' -Value $customProperties
 
         $Groups = (Get-TenantGroups -TenantFilter $TenantFilter -SkipCache) ?? @()
-        $org | Add-Member -MemberType NoteProperty -Name 'Groups' -Value @($Groups)
+        # A caller who can edit this tenant also sees, by name only, its groups that EditTenant lets them change
+        $EditableTenants = @()
+        try {
+            $EditRequest = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'EditTenant' }; Headers = $Request.Headers; Query = [pscustomobject]@{}; Body = [pscustomobject]@{} }
+            $EditableTenants = @(Test-CIPPAccess -Request $EditRequest -TenantList)
+        } catch {
+            $EditableTenants = @()
+        }
+        # Not caught here: a save from a page missing these would remove the tenant from them
+        $GroupStubs = @()
+        if ($org.id -and ($EditableTenants -contains 'AllTenants' -or $EditableTenants -contains $org.id)) {
+            $ListedIds = @(foreach ($Group in $Groups) { $Group.Id })
+            $GroupStubs = @(foreach ($Stub in @(Get-CippTenantGroupStub -CustomerId $org.id)) {
+                    if ($ListedIds -notcontains $Stub.Id) { $Stub }
+                })
+        }
+        $org | Add-Member -MemberType NoteProperty -Name 'Groups' -Value @($Groups; $GroupStubs)
         $StatusCode = [HttpStatusCode]::OK
 
     } catch {

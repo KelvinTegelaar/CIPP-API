@@ -17,6 +17,8 @@ function Invoke-ListTenantGroups {
     $includeUsage = ($Request.Query.includeUsage -eq $true) -or ($Request.Body.includeUsage -eq $true)
     # The tenant selector's list; empty when the caller's roles block viewing a tenant group
     $TenantSelector = $Request.Query.TenantSelector -eq $true
+    # For the Edit Tenant group picker: also list, by name only, the static groups the caller cannot see but may add a tenant to
+    $MembershipPicker = $Request.Query.MembershipPicker -eq $true
     $TenantGroups = if ($TenantSelector -and ((Get-CIPPFeatureFlag -Id 'TenantGroupSelector').Enabled -ne $true -or (Test-CippAllTenantsBlocked -TenantGroups))) { @() } else { (Get-TenantGroups -GroupId $groupFilter -SkipCache) ?? @() }
 
     if ($includeUsage) {
@@ -168,6 +170,56 @@ function Invoke-ListTenantGroups {
     }
 
     $Body = @{ Results = @($TenantGroups) }
+
+    if (-not $TenantSelector) {
+        # What the caller may do is decided by the endpoints that make the change, so ask as those endpoints
+        $ManageRequest = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'ExecTenantGroup' }; Headers = $Request.Headers; Query = [pscustomobject]@{}; Body = [pscustomobject]@{} }
+        $CanManageGroups = $false
+        try {
+            $CanManageGroups = @(Test-CIPPAccess -Request $ManageRequest -GroupList) -contains 'AllGroups'
+        } catch {
+            $CanManageGroups = $false
+        }
+
+        $EditRequest = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'EditTenant' }; Headers = $Request.Headers; Query = [pscustomobject]@{}; Body = [pscustomobject]@{} }
+        $EditableGroupIds = @()
+        try {
+            $EditableGroupIds = @(Test-CIPPAccess -Request $EditRequest -GroupList)
+        } catch {
+            $EditableGroupIds = @()
+        }
+        $AllGroupsLocked = $false
+        $RoleScopeGroupIds = @()
+        if ($EditableGroupIds -notcontains 'AllGroups') {
+            try {
+                $RoleScopeGroupIds = @(Get-CippRoleScopeGroupId)
+            } catch {
+                $AllGroupsLocked = $true
+            }
+        }
+        foreach ($Group in $TenantGroups) {
+            # True when adding or removing a single tenant on the Edit Tenant page would be refused for this caller
+            $MembershipLocked = $EditableGroupIds -notcontains 'AllGroups' -and $EditableGroupIds -notcontains $Group.Id -and ($AllGroupsLocked -or $RoleScopeGroupIds -contains $Group.Id)
+            $Group.PSObject.Properties.Remove('MembershipLocked')
+            $Group.PSObject.Properties.Add([psnoteproperty]::new('MembershipLocked', $MembershipLocked))
+        }
+        $Body.CanManageGroups = $CanManageGroups
+
+        if ($MembershipPicker -and -not $groupFilter) {
+            $Stubs = @()
+            try {
+                if (@(Test-CIPPAccess -Request $EditRequest -TenantList).Count -gt 0) {
+                    $ListedIds = @(foreach ($Group in $TenantGroups) { $Group.Id })
+                    $Stubs = @(foreach ($Stub in @(Get-CippTenantGroupStub)) {
+                            if ($ListedIds -notcontains $Stub.Id) { [PSCustomObject]@{ Id = $Stub.Id; Name = $Stub.Name; GroupType = $Stub.GroupType; MembershipLocked = $false } }
+                        })
+                }
+            } catch {
+                $Stubs = @()
+            }
+            $Body.Results = @($TenantGroups; $Stubs)
+        }
+    }
 
     return ([HttpResponseContext]@{
             StatusCode = [HttpStatusCode]::OK

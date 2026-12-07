@@ -17,6 +17,8 @@ BeforeAll {
     function Get-TenantGroups { [CmdletBinding()] param($GroupId, [switch]$SkipCache) }
     function Test-CippAllTenantsBlocked { [CmdletBinding()] param([string[]]$Roles, [switch]$TenantGroups) }
     function Get-CIPPFeatureFlag { [CmdletBinding()] param($Id) }
+    function Test-CIPPAccess { param($Request, [switch]$GroupList) @('AllGroups') }
+    function Get-CippRoleScopeGroupId { }
 
     . $FunctionPath
 
