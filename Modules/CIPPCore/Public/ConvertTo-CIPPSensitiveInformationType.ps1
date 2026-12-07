@@ -17,7 +17,7 @@ function ConvertTo-CIPPSensitiveInformationType {
             top-level value is an array in BOTH shapes.
 
         This collapses every '{ _key, _value }' pair group into a single flat object and recurses through
-        the grouped / groups / sensitivetypes nesting, producing a structure the New-/Set-* cmdlets accept.
+        the grouped / groups / sensitivetypes / labels nesting, producing a structure the New-/Set-* cmdlets accept.
 
         The function is idempotent: a value already in the clean shape (no '_key' pairs) is returned
         unchanged, so it is safe to call at both template-build time and deploy time.
@@ -33,7 +33,7 @@ function ConvertTo-CIPPSensitiveInformationType {
 
     # Output-only SIT properties that Get-DlpComplianceRule emits but New-/Set-DlpComplianceRule reject
     # as input (matched case-insensitively against the lower-cased key).
-    $script:InvalidSitProperties = @('rulepackid')
+    $script:InvalidSitProperties = @('rulepackid', 'id')
 
     # Recursively normalize a single entry. An entry is one of:
     #   - a raw array of { _key, _value } pairs (a SIT, or a group)  -> collapse to a flat object
@@ -53,13 +53,15 @@ function ConvertTo-CIPPSensitiveInformationType {
 
         if ($isRawPairs) {
             $ht = [ordered]@{}
+            $named = $false
+            foreach ($pair in @($Entry)) { if ([string]$pair._key -eq 'name' -and $pair._value) { $named = $true } }
             foreach ($pair in @($Entry)) {
                 if ($null -eq $pair -or ($pair.PSObject.Properties.Name -notcontains '_key')) { continue }
                 $key = [string]$pair._key
                 # Skip output-only properties the New-/Set-* cmdlets reject as input (e.g. rulePackId,
                 # which Get-DlpComplianceRule emits on every SIT).
-                if ($key -in $script:InvalidSitProperties) { continue }
-                if ($key -in @('sensitivetypes', 'groups')) {
+                if ($key -eq 'rulepackid' -or ($key -eq 'id' -and $named)) { continue }
+                if ($key -in @('sensitivetypes', 'groups', 'labels')) {
                     $ht[$key] = @(foreach ($child in @($pair._value)) { Convert-Entry -Entry $child })
                 } else {
                     $ht[$key] = $pair._value
@@ -71,12 +73,12 @@ function ConvertTo-CIPPSensitiveInformationType {
         # Already clean (or partially clean) object - recurse the nested collections, strip invalid
         # properties, pass the rest through. Rebuild when there is anything to recurse or strip.
         $propNames = @($Entry.PSObject.Properties.Name)
-        $needsRebuild = ($propNames | Where-Object { $_ -in @('groups', 'sensitivetypes') -or $_ -in $script:InvalidSitProperties }).Count -gt 0
+        $needsRebuild = ($propNames | Where-Object { $_ -in @('groups', 'sensitivetypes', 'labels') -or $_ -in $script:InvalidSitProperties }).Count -gt 0
         if ($needsRebuild) {
             $clone = [ordered]@{}
             foreach ($prop in $Entry.PSObject.Properties) {
-                if ($prop.Name -in $script:InvalidSitProperties) { continue }
-                if ($prop.Name -in @('groups', 'sensitivetypes')) {
+                if ($prop.Name -eq 'rulepackid' -or ($prop.Name -eq 'id' -and $Entry.name)) { continue }
+                if ($prop.Name -in @('groups', 'sensitivetypes', 'labels')) {
                     $clone[$prop.Name] = @(foreach ($child in @($prop.Value)) { Convert-Entry -Entry $child })
                 } else {
                     $clone[$prop.Name] = $prop.Value

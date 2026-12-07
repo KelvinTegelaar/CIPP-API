@@ -9,11 +9,9 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
         normalization the deploy path uses, so a policy deployed from the template
         collapses to InSync.
 
-        Missing, Drift and PendingDeletion are non-compliant; only Missing and Drift are
-        remediable - a PendingDeletion policy cannot be modified, so deploying it would
-        just fail and it is surfaced instead, exactly the classic's handling. The graded
-        list carries a compact projection (name, state, differing Scope/Field pairs); the
-        full template is carried separately for the executor.
+        Missing, Drift and PendingDeletion are non-compliant. The comparison determines
+        when deploying the template can fix the drift. The graded list carries the name,
+        state and differing Scope/Field pairs. The executor receives the full template.
     .FUNCTIONALITY
         Internal
     #>
@@ -36,8 +34,7 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
     $Comparison = try {
         Compare-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -ErrorAction Stop
     } catch {
-        Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Could not compare DLP policy '$($Template.Name ?? $Template.name)': $($_.Exception.Message)" -Sev 'Error'
-        return @{ Current = $null }
+        return @{ Current = $null; NoDataReason = "Could not compare DLP policy '$($Template.Name ?? $Template.name)': $($_.Exception.Message)" }
     }
     if (-not $Comparison) { return @{ Current = $null } }
 
@@ -48,7 +45,7 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
                 Fields = @($Comparison.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" })
             }
         })
-    $Remediable = @(if ("$($Comparison.State)" -in @('Missing', 'Drift')) { $Template })
+    $Remediable = @(if ($Comparison.Remediable) { $Template })
 
     $Current = [PSCustomObject]@{ nonCompliantDlpPolicies = @($NonCompliant) }
     # Carried for the executor, not graded.

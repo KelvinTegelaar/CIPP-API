@@ -55,19 +55,25 @@ function Invoke-CIPPStandardDlpCompliancePolicyTemplate {
     # report/alert reflect the corrected state. A PendingDeletion policy can't be modified, so it is
     # surfaced as non-compliant rather than redeployed (the deploy would just fail).
     $Comparisons = foreach ($Template in @($Templates)) {
-        $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template
+        try {
+            $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template -ErrorAction Stop
 
-        if ($Settings.remediate -eq $true -and $Comparison.State -in @('Missing', 'Drift')) {
-            $DeployResult = Set-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template -APIName 'Standards'
-            if ($DeployResult -match '^(Could not deploy|Failed)') {
-                Write-LogMessage -API 'Standards' -tenant $Tenant -message $DeployResult -sev Error
-                $Comparison | Add-Member -NotePropertyName DeployError -NotePropertyValue "$DeployResult" -Force
-            } else {
-                Write-LogMessage -API 'Standards' -tenant $Tenant -message "Remediated DLP policy '$($Comparison.Name)' ($($Comparison.State)): $DeployResult" -sev Info
-                $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template
+            if ($Settings.remediate -eq $true -and $Comparison.Remediable) {
+                $DeployResult = Set-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template -APIName 'Standards'
+                if ($DeployResult -match '^(Could not deploy|Failed)') {
+                    Write-LogMessage -API 'Standards' -tenant $Tenant -message $DeployResult -sev Error
+                    $Comparison | Add-Member -NotePropertyName DeployError -NotePropertyValue "$DeployResult" -Force
+                } else {
+                    Write-LogMessage -API 'Standards' -tenant $Tenant -message "Remediated DLP policy '$($Comparison.Name)' ($($Comparison.State)): $DeployResult" -sev Info
+                    $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template
+                }
             }
+            $Comparison
+        } catch {
+            $Message = "Could not check DLP policy '$($Template.Name)': $($_.Exception.Message)"
+            Write-LogMessage -API 'Standards' -tenant $Tenant -message $Message -sev Error
+            [pscustomobject]@{ Name = $Template.Name; State = 'Error'; Differences = @(); Error = $Message }
         }
-        $Comparison
     }
 
     $NonCompliant = @($Comparisons | Where-Object { $_.State -ne 'InSync' })

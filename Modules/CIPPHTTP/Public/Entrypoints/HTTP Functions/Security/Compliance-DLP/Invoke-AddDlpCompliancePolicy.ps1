@@ -11,7 +11,13 @@ Function Invoke-AddDlpCompliancePolicy {
     $APIName = $Request.Params.CIPPEndpoint
     $Headers = $Request.Headers
 
-    $Template = $Request.Body.PowerShellCommand | ConvertFrom-Json
+    $Template = try { $Request.Body.PowerShellCommand | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+    if ($Template -isnot [System.Management.Automation.PSCustomObject] -or [string]::IsNullOrWhiteSpace($Template.Name)) {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Body       = @{ Results = 'PowerShellCommand must be the DLP policy as JSON, with a Name.' }
+            })
+    }
     $Tenants = ($Request.Body.selectedTenants).value
 
     # Tenant scope: a scoped role must not reach tenants outside its allowed set through selectedTenants.
@@ -21,12 +27,15 @@ Function Invoke-AddDlpCompliancePolicy {
         $Tenants = $Tenants | Where-Object { $_ -in $AllowedTenantList.defaultDomainName }
     }
 
+    $Failed = 0
     $Result = foreach ($TenantFilter in $Tenants) {
-        Set-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers
+        $DeployResult = Set-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers
+        $State = if ("$DeployResult" -match '^(Could not deploy|Failed)') { $Failed++; 'error' } else { 'success' }
+        [pscustomobject]@{ resultText = "$DeployResult"; state = $State }
     }
 
     return ([HttpResponseContext]@{
-            StatusCode = [HttpStatusCode]::OK
+            StatusCode = Get-CippBulkStatusCode -Total @($Result).Count -Failed $Failed
             Body       = @{Results = @($Result) }
         })
 }

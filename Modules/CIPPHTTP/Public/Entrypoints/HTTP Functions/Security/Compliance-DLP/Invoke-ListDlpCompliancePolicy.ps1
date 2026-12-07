@@ -12,11 +12,17 @@ Function Invoke-ListDlpCompliancePolicy {
     $TenantFilter = $Request.Query.tenantFilter
 
     try {
-        $Policies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -Compliance | Select-Object * -ExcludeProperty *odata*, *data.type*
-        $Rules = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -Compliance | Select-Object * -ExcludeProperty *odata*, *data.type*
+        $Policies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -cmdParams @{ IncludeExtendedProperties = $true } -Compliance -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+        $Rules = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -Compliance -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+        $RulesByPolicy = @{}
+        foreach ($Rule in @($Rules)) {
+            $Parent = [string]$Rule.ParentPolicyName
+            if (-not $RulesByPolicy.ContainsKey($Parent)) { $RulesByPolicy[$Parent] = [System.Collections.Generic.List[object]]::new() }
+            $RulesByPolicy[$Parent].Add($Rule)
+        }
         $GraphRequest = $Policies | Select-Object *,
-            @{l = 'AssociatedRules'; e = { $name = $_.Name; @($Rules | Where-Object { $_.ParentPolicyName -eq $name }) } },
-            @{l = 'RuleCount'; e = { $name = $_.Name; (@($Rules | Where-Object { $_.ParentPolicyName -eq $name })).Count } }
+            @{l = 'AssociatedRules'; e = { @(if ($RulesByPolicy.ContainsKey([string]$_.Name)) { $RulesByPolicy[[string]$_.Name] }) } },
+            @{l = 'RuleCount'; e = { @(if ($RulesByPolicy.ContainsKey([string]$_.Name)) { $RulesByPolicy[[string]$_.Name] }).Count } }
         $StatusCode = [HttpStatusCode]::OK
     } catch {
         $ErrorMessage = Get-NormalizedError -Message $_.Exception.Message

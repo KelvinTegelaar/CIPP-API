@@ -279,10 +279,17 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
     }
 
+    It 'passes a failed policy read to the baseline runner as an error reason' {
+        Mock Compare-CIPPDlpCompliancePolicy { throw 'Could not list DLP policies' }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.NoDataReason | Should -BeLike '*Finance DLP*Could not list DLP policies*'
+    }
+
     It 'Drift grades non-compliant with the compact Scope/Field projection and carries the template' {
         Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
                     [PSCustomObject]@{ Scope = 'Policy'; Field = 'Mode'; Expected = 'Enable'; Current = 'TestWithoutNotifications' }
-                ) } }
+                ); Remediable = $true } }
         $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
         @($Prepared.Current.nonCompliantDlpPolicies)[0].Fields | Should -Be @('Policy/Mode')
@@ -296,6 +303,19 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         @($Prepared.Current.remediableTemplates).Count | Should -Be 0
         Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
         Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current
+        Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
+    }
+
+    It 'drift the deploy would not change is not remediable, and the executor reports that it wrote nothing' {
+        Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
+                    [PSCustomObject]@{ Scope = "Rule 'Finance Rule'"; Field = 'NotifyUser'; Expected = $null; Current = @('LastModifier') }
+                ); Remediable = $false } }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        @($Prepared.Current.remediableTemplates).Count | Should -Be 0
+        Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
+        $Output = Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current
+        $Output.Changed | Should -BeFalse
         Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
     }
 

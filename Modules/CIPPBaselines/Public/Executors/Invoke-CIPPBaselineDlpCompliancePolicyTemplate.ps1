@@ -5,7 +5,8 @@ function Invoke-CIPPBaselineDlpCompliancePolicyTemplate {
     .DESCRIPTION
         The classic's write: Set-CIPPDlpCompliancePolicy creates the policy and its rules,
         or updates them in place by name. Only remediable states reach here - the hook
-        withholds a PendingDeletion policy's template because the deploy would just fail.
+        withholds the template when the deploy would change nothing (a PendingDeletion policy,
+        or only settings the template does not state, which the deploy never clears).
         The helper reports failures as strings ('Could not deploy...'/'Failed...'), which
         become an honest thrown error.
     .FUNCTIONALITY
@@ -20,8 +21,9 @@ function Invoke-CIPPBaselineDlpCompliancePolicyTemplate {
 
     $Templates = @($Current.remediableTemplates)
     if ($Templates.Count -eq 0) {
-        Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message 'No remediable DLP policy template on this instance (a PendingDeletion policy cannot be modified) - nothing written.' -Sev 'Info'
-        return
+        $Reasons = @(foreach ($Policy in @($Current.nonCompliantDlpPolicies)) { "$($Policy.Name): $($Policy.State) $(@($Policy.Fields) -join ', ')".Trim() }) -join '; '
+        Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Deploying the DLP template would not change this policy, so nothing was written. $Reasons" -Sev 'Warning'
+        return [pscustomobject]@{ Changed = $false }
     }
     foreach ($Template in $Templates) {
         $DeployResult = Set-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -APIName 'Baselines'
