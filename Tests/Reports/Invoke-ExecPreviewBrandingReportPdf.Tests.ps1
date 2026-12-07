@@ -38,14 +38,14 @@ Describe 'Invoke-ExecPreviewBrandingReportPdf' {
         @{ type = 'sharing' }, @{ type = 'permissions' }, @{ type = 'mailFlow' }, @{ type = 'storage' }, @{ type = 'licensing' }, @{ type = 'baseline' }, @{ type = 'domain' }
     ) {
         $Response = Invoke-Preview @{ reportType = $type; branding = @{ colour = '#0E4C92'; coverStock = 'none'; footerText = '%tenantname% preview' } }
-        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK) -Because $Response.Body
         $Response.ContentType | Should -Be 'application/pdf'
         [System.Text.Encoding]::ASCII.GetString($Response.Body[0..4]) | Should -Be '%PDF-'
     }
 
     It 'falls back to the executive sample and the saved branding when the body is empty' {
         $Response = Invoke-Preview @{}
-        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK) -Because $Response.Body
         [System.Text.Encoding]::ASCII.GetString($Response.Body[0..4]) | Should -Be '%PDF-'
     }
 
