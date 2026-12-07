@@ -21,6 +21,7 @@ BeforeAll {
     foreach ($Name in 'ConvertTo-CippReportPdf.ps1', 'Invoke-ExecPreviewBrandingReportPdf.ps1') {
         . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter $Name | Select-Object -First 1 -ExpandProperty FullName)
     }
+    . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Get-CIPPBecAnalysisWindow.ps1' | Select-Object -First 1 -ExpandProperty FullName)
     function Get-CIPPBrandingSettings { @{ colour = '#F77F00' } }
     function Get-CIPPBrandingPreset { param($Id, [switch]$SkipImageData) @() }
     function Write-LogMessage { param([Parameter(ValueFromRemainingArguments = $true)]$Rest) }
