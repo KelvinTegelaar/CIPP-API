@@ -13664,6 +13664,149 @@
     ]
   },
   {
+    "name": "standards.SPSensitivityLabels",
+    "cat": "SharePoint Standards",
+    "tag": [],
+    "helpText": "Requires SharePoint and a plan that includes sensitivity labels (Azure Information Protection or Microsoft Purview Information Protection, for example Business Premium or Microsoft 365 E3/E5). Baseline runs and comparisons skip tenants without those capabilities. Remediate Now and Deploy To All Tenants bypass the licence check. Turns on sensitivity label support for Office files in SharePoint and OneDrive, so users can apply labels in Office for the web and SharePoint can open files encrypted by a label for search, co-authoring, eDiscovery and DLP. The optional settings for PDF files, OneNote, video files and library default labels default to \"Do not change\", which leaves the tenant's current value alone and out of the drift check.",
+    "docsDescription": "Grades EnableAIPIntegration as true, plus EnableSensitivityLabelForPDF, EnableSensitivityLabelForOneNote, EnableSensitivityLabelForVideoFiles and DisableDocumentLibraryDefaultLabeling when the baseline picks a value. The PDF, OneNote and video settings and library default labels only take effect while EnableAIPIntegration is on, so the standard always turns it on. Remediation sends the graded values in one SharePoint tenant update. Default labels on document libraries also need a premium Purview licence; without one, site owners still cannot set a library default label.",
+    "executiveText": "Makes sensitivity labels work on files stored in SharePoint, OneDrive and Teams, so protected documents stay searchable, can be edited together and remain covered by data loss prevention. Without it, files protected by a label cannot be opened in the browser or found by search.",
+    "label": "Enable sensitivity labels for files in SharePoint and OneDrive",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-08",
+    "powershellEquivalent": "Set-SPOTenant -EnableAIPIntegration $true -EnableSensitivityLabelForPDF $true -EnableSensitivityLabelForOneNote $true -EnableSensitivityLabelForVideoFiles $true -DisableDocumentLibraryDefaultLabeling $false",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      [
+        "SHAREPOINTWAC",
+        "SHAREPOINTSTANDARD",
+        "SHAREPOINTDESKLESS",
+        "SHAREPOINTENTERPRISE",
+        "SHAREPOINTENTERPRISE_EDU",
+        "SHAREPOINTENTERPRISE_GOV",
+        "ONEDRIVE_BASIC",
+        "ONEDRIVE_ENTERPRISE"
+      ],
+      [
+        "RMS_S_PREMIUM",
+        "RMS_S_PREMIUM2",
+        "MIP_S_CLP1",
+        "MIP_S_CLP2"
+      ]
+    ],
+    "appliesToTest": [
+      "ZTNA35005",
+      "ZTNA35006",
+      "ZTNA35008"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnableAIPIntegration": true,
+      "EnableSensitivityLabelForPDF": "%EnableSensitivityLabelForPDF%",
+      "EnableSensitivityLabelForOneNote": "%EnableSensitivityLabelForOneNote%",
+      "EnableSensitivityLabelForVideoFiles": "%EnableSensitivityLabelForVideoFiles%",
+      "DisableDocumentLibraryDefaultLabeling": "%DisableDocumentLibraryDefaultLabeling%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.SPSensitivityLabels.EnableSensitivityLabelForPDF",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Sensitivity labels for PDF files",
+        "helperText": "Lets users label PDF files in Office for the web, and lets search, eDiscovery, DLP, auto-labelling policies and library default labels read labels on PDF files. Turning it on can increase the number of files existing auto-labelling policies label.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.SPSensitivityLabels.EnableSensitivityLabelForOneNote",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Sensitivity labels for OneNote",
+        "helperText": "Lets users label OneNote sections stored in SharePoint and OneDrive.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.SPSensitivityLabels.EnableSensitivityLabelForVideoFiles",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Sensitivity labels for video files",
+        "helperText": "Lets users label MP4 files and Clipchamp projects. MP4 files with a label that encrypts cannot be downloaded.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.SPSensitivityLabels.DisableDocumentLibraryDefaultLabeling",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Default sensitivity label on document libraries",
+        "helperText": "Allow lets site owners choose a default label for a document library, which SharePoint applies to new and edited files in it. Needs a premium Purview licence.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "Allow",
+            "value": false
+          },
+          {
+            "label": "Block",
+            "value": true
+          }
+        ],
+        "default": ""
+      }
+    ]
+  },
+  {
     "name": "standards.SPSyncButtonState",
     "cat": "SharePoint Standards",
     "tag": [],
