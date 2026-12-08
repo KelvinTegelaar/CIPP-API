@@ -53,6 +53,8 @@ BeforeAll {
     function New-GraphBulkRequest { param($Requests, $AsApp, $TenantId) }
     function New-GraphGetRequest { param($uri, $tenantid, $AsApp, [switch]$Stream, $ComplexFilter, $NoPagination) }
     function Get-CIPPPartnerUserLookup { @{} }
+    function Get-Tenants { param($TenantFilter) [pscustomobject]@{ customerId = '8d6a4ab1-ca4b-4899-b961-c13b1fe0323d'; defaultDomainName = 'contoso.onmicrosoft.com' } }
+    function Get-CIPPTenantGroupVariables { param($CustomerId) @{} }
     function Get-CIPPVendorTenantMap {
         @{
             'f8cdef31-a31e-4b4a-93e4-5f571e91255a' = [pscustomobject]@{ Name = 'Microsoft'; VendorType = 'Microsoft' }
@@ -81,6 +83,8 @@ BeforeAll {
             'Tools/ConvertTo-CIPPScriptBlockValue.ps1'
             'Tools/Test-CIPPConditionFilter.ps1'
             'Webhooks/Get-CIPPAuditLogRuleSet.ps1'
+            'Get-CIPPTextReplacement.ps1'
+            'TenantGroups/Merge-CIPPListVariableValue.ps1'
             'Webhooks/Test-CIPPAuditLogRules.ps1'
         )) {
         . (Join-Path $RepoRoot "Modules/CIPPCore/Public/$Helper")
@@ -88,7 +92,8 @@ BeforeAll {
 
     # Runs one preset against one sample and returns the records that were dispatched for alerting.
     function Invoke-PresetSample {
-        param([string]$Preset, [string]$Sample)
+        # ConditionsJson runs a rule as the alert form saves it instead of a preset.
+        param([string]$Preset, [string]$Sample, [string]$ConditionsJson)
         $Template = $script:Templates.Where({ $_.value -eq $Preset }, 'First')[0]
         $Case = @($script:Fixture.cases).Where({ $_.preset -eq $Preset }, 'First')[0]
         $Record = $script:Fixture.samples.$Sample
@@ -107,9 +112,9 @@ BeforeAll {
             RowKey            = "fixture-$Preset"
             Tenants           = (@(@{ label = 'Contoso'; value = $script:Tenant }) | ConvertTo-Json -Compress -Depth 10 | Out-String)
             excludedTenants   = $null
-            Conditions        = (@($Conditions) | ConvertTo-Json -Compress -Depth 10 | Out-String)
+            Conditions        = $ConditionsJson ? $ConditionsJson : (@($Conditions) | ConvertTo-Json -Compress -Depth 10 | Out-String)
             Actions           = '[]'
-            Type              = $Template.template.logbook.value
+            Type              = $ConditionsJson ? 'Audit.AzureActiveDirectory' : $Template.template.logbook.value
             AlertComment      = $Preset
             CustomSubject     = ''
             PsaTicketPriority = ''
@@ -128,6 +133,7 @@ BeforeAll {
         $script:AuditRuleLookupCache = @{}
         $script:AuditRuleListCache = @{}
         $script:PartnerUserMemo = $null
+        $script:CIPPVariableMemo = $null
         $script:Dispatched = [System.Collections.Generic.List[object]]::new()
 
         # The pipeline stores each record as JSON in CacheWebhooks and parses it back with CippJson before matching.
@@ -140,6 +146,7 @@ BeforeAll {
 Describe 'Audit log presets on real audit records' {
     BeforeEach {
         $script:ServicePrincipalJson = '{}'
+        $script:VariableRows = @()
         Mock -CommandName Get-CIPPTable -MockWith { param($TableName) @{ TableName = $TableName } }
         Mock -CommandName Get-CIPPAzDataTableEntity -MockWith {
             param($TableName, $Context, $Filter, $Property, $First)
@@ -152,6 +159,7 @@ Describe 'Audit log presets on real audit records' {
                     [pscustomobject]@{ PartitionKey = $script:Tenant; RowKey = 'servicePrincipals'; Format = 'hashtable'; Data = $script:ServicePrincipalJson }
                 }
                 'Config' { [pscustomobject]@{ Value = 'cipp.contoso.com' } }
+                'CippReplacemap' { $script:VariableRows }
                 default { @() }
             }
         }
@@ -209,5 +217,53 @@ Describe 'Audit log presets on real audit records' {
         $Dispatched = Invoke-PresetSample -Preset $Preset -Sample $Sample
         @($Dispatched).Count | Should -Be 1
         @($Dispatched)[0].CIPPMicrosoftAppToMicrosoftApp | Should -BeNullOrEmpty
+    }
+
+    Context 'a break-glass sign-in rule using a tenant variable' {
+        BeforeAll {
+            # Saved as the alert form saves it: the In input is a list of label/value pairs holding the variable.
+            $script:BreakGlassRule = '[{"Property":{"label":"Operation","value":"List:Operation"},"Operator":{"value":"eq","label":"Equals to"},"Input":{"value":"UserLoggedIn","label":"UserLoggedIn"}},{"Property":{"label":"UserId","value":"String"},"Operator":{"value":"in","label":"In"},"Input":[{"label":"%breakglass%","value":"%breakglass%"}]}]'
+            $script:SignInUser = 'cipp.audit.preset.20261017172249@contoso.onmicrosoft.com'
+        }
+
+        It 'alerts when <Sample> is by an account in the tenant''s list' -ForEach @(
+            @{ Sample = 'aad-user-logged-in' }
+            @{ Sample = 'aad-user-logged-in-second' }
+        ) {
+            $script:VariableRows = @([pscustomobject]@{ PartitionKey = '8d6a4ab1-ca4b-4899-b961-c13b1fe0323d'; RowKey = 'breakglass'; Value = "[`"other@contoso.onmicrosoft.com`",`"$script:SignInUser`"]"; VariableType = 'list' })
+            $Dispatched = Invoke-PresetSample -Preset 'BreakGlassVariable' -Sample $Sample -ConditionsJson $script:BreakGlassRule
+            @($Dispatched).Count | Should -Be 1
+            @($Dispatched)[0].Id | Should -Be $script:Fixture.samples.$Sample.auditData.Id
+        }
+
+        It 'ignores a failed sign-in by an account in the list' {
+            $script:VariableRows = @([pscustomobject]@{ PartitionKey = '8d6a4ab1-ca4b-4899-b961-c13b1fe0323d'; RowKey = 'breakglass'; Value = "[`"$script:SignInUser`"]"; VariableType = 'list' })
+            $Dispatched = Invoke-PresetSample -Preset 'BreakGlassVariable' -Sample 'aad-user-login-failed' -ConditionsJson $script:BreakGlassRule
+            @($Dispatched).Count | Should -Be 0
+        }
+
+        It 'ignores the sign-in when <Because>' -ForEach @(
+            @{ Because = 'the account is not in the list'; Value = '["other@contoso.onmicrosoft.com"]' }
+            @{ Because = 'the tenant''s list is empty'; Value = '[]' }
+            @{ Because = 'the tenant has no such variable'; Value = $null }
+        ) {
+            $script:VariableRows = @(if ($Value) { [pscustomobject]@{ PartitionKey = '8d6a4ab1-ca4b-4899-b961-c13b1fe0323d'; RowKey = 'breakglass'; Value = $Value; VariableType = 'list' } })
+            $Dispatched = Invoke-PresetSample -Preset 'BreakGlassVariable' -Sample 'aad-user-logged-in' -ConditionsJson $script:BreakGlassRule
+            @($Dispatched).Count | Should -Be 0
+        }
+
+        It 'ignores the sign-in when a single value variable is empty for the tenant' {
+            $Rule = '[{"Property":{"label":"Operation","value":"List:Operation"},"Operator":{"value":"eq","label":"Equals to"},"Input":{"value":"UserLoggedIn","label":"UserLoggedIn"}},{"Property":{"label":"UserId","value":"String"},"Operator":{"value":"eq","label":"Equals to"},"Input":{"value":"%breakglassuser%"}}]'
+            $script:VariableRows = @([pscustomobject]@{ PartitionKey = '8d6a4ab1-ca4b-4899-b961-c13b1fe0323d'; RowKey = 'breakglassuser'; Value = ''; VariableType = 'string' })
+            $Dispatched = Invoke-PresetSample -Preset 'BreakGlassVariable' -Sample 'aad-user-logged-in' -ConditionsJson $Rule
+            @($Dispatched).Count | Should -Be 0 -Because 'an empty value must not drop the condition and widen the rule to every user'
+        }
+
+        It 'matches a single value variable with Equals to' {
+            $Rule = '[{"Property":{"label":"UserId","value":"String"},"Operator":{"value":"eq","label":"Equals to"},"Input":{"value":"%breakglassuser%"}}]'
+            $script:VariableRows = @([pscustomobject]@{ PartitionKey = 'AllTenants'; RowKey = 'breakglassuser'; Value = $script:SignInUser; VariableType = 'string' })
+            $Dispatched = Invoke-PresetSample -Preset 'BreakGlassVariable' -Sample 'aad-user-logged-in' -ConditionsJson $Rule
+            @($Dispatched).Count | Should -Be 1
+        }
     }
 }

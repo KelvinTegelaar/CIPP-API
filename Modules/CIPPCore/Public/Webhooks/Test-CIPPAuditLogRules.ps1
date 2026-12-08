@@ -823,7 +823,9 @@ function Test-CIPPAuditLogRules {
                     if ($TenantFilter -in $Config.Excluded.value) {
                         continue
                     }
-                    $conditions = $Config.Conditions | ConvertFrom-Json | Where-Object { $_.Input.value -ne '' }
+                    $conditions = @($Config.Conditions | ConvertFrom-Json | Where-Object { $_.Input.value -ne '' })
+                    # Resolved after the blank filter so a variable that is empty for this tenant matches nothing instead of dropping the condition.
+                    $conditions = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text ([CIPP.CippJson]::ToJson($conditions, 10) ?? (ConvertTo-Json -InputObject $conditions -Depth 10 -Compress)) -EscapeForJson | ConvertFrom-Json
                     $actions = $Config.Actions
                     $CIPPClause = [System.Collections.Generic.List[string]]::new()
 
