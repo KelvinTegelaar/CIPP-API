@@ -81,6 +81,34 @@ Describe 'Invoke-ExecRemoveAppAssignment' {
         $script:PostedBody.PSObject.Properties.Name | Should -Contain 'mobileAppAssignments'
     }
 
+    It 'removes every assignment with RemoveAll' {
+        $Response = Invoke-Remove @{ tenantFilter = 'contoso.com'; ID = 'app1'; RemoveAll = $true }
+
+        $Response.StatusCode | Should -Be 200
+        $Response.Body.Results | Should -Be 'Removed all assignments from app app1'
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $uri -eq 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps/app1/assign'
+        }
+        @($script:PostedBody.mobileAppAssignments).Count | Should -Be 0
+        $script:PostedBody.PSObject.Properties.Name | Should -Contain 'mobileAppAssignments'
+    }
+
+    It 'refuses RemoveAll without writing when a policy set assigns the app' {
+        Mock New-GraphGetRequest { @($script:Assignments[0], [pscustomobject]@{ id = 'p1'; intent = 'required'; source = 'policySets'
+                    target = [pscustomobject]@{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = 'g3' } }) }
+
+        $Response = Invoke-Remove @{ tenantFilter = 'contoso.com'; ID = 'app1'; RemoveAll = $true }
+
+        $Response.StatusCode | Should -Be 409
+        Should -Invoke New-GraphPOSTRequest -Times 0
+    }
+
+    It 'treats RemoveAll "false" as off and removes only the chosen assignment' {
+        $null = Invoke-Remove @{ tenantFilter = 'contoso.com'; ID = 'app1'; AssignmentId = 'a1'; RemoveAll = 'false' }
+
+        @($script:PostedBody.mobileAppAssignments).Count | Should -Be 2
+    }
+
     It 'returns 404 without writing when the assignment is gone' {
         $Response = Invoke-Remove @{ tenantFilter = 'contoso.com'; ID = 'app1'; AssignmentId = 'missing' }
 
