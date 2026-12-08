@@ -12,6 +12,18 @@ BeforeAll {
                 [pscustomobject]@{ PartitionKey = 'User'; RowKey = 'tech@contoso.com'; ManualRoles = '["editor"]' }
                 [pscustomobject]@{ PartitionKey = 'User'; RowKey = '_lastSync'; Value = 'x' }
             }
+            'BecReports' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'BEC-20260901000000-abc123'; Status = 'Completed' }
+            }
+            'BecResults' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'BEC-20260901000000-abc123'; Results = '{"Score":{"Value":80}}' }
+            }
+            'NhiReports' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'NHI-20260901000000-def456'; Status = 'Completed' }
+            }
+            'NhiResults' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'NHI-20260901000000-def456'; Results = '{"Score":{"Value":50}}' }
+            }
             'Tenants' {
                 # The real table applies the filter; assert it asks for the right rows and serve them.
                 $script:TenantFilterUsed = $Filter
@@ -75,5 +87,12 @@ Describe 'New-CIPPBackup CIPP backup contents' {
         $Excluded.Excluded | Should -BeTrue
         $Excluded.PSObject.Properties.Name | Should -Not -Contain 'delegatedPrivilegeStatus'
         $Excluded.PSObject.Properties.Name | Should -Not -Contain 'domains'
+    }
+
+    It 'includes BEC and NHI report tables and preserves Results payloads on the results tables' {
+        ($Rows | Where-Object table -EQ 'BecReports').RowKey | Should -Be 'BEC-20260901000000-abc123'
+        ($Rows | Where-Object table -EQ 'BecResults').Results | Should -Be '{"Score":{"Value":80}}'
+        ($Rows | Where-Object table -EQ 'NhiReports').RowKey | Should -Be 'NHI-20260901000000-def456'
+        ($Rows | Where-Object table -EQ 'NhiResults').Results | Should -Be '{"Score":{"Value":50}}'
     }
 }

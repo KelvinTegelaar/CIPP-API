@@ -67,6 +67,32 @@ function New-CIPPBackup {
                         'BaselineRollouts'
                         'Baselines'
                         'BaselineRolloutState'
+                        'BecReports'
+                        'BecResults'
+                        'NhiReports'
+                        'NhiResults'
+                        'Settings'
+                        'trustedIps'
+                        'FeatureFlags'
+                        'SAMRoles'
+                        'CustomDataMappings'
+                        'CippMapping'
+                        'Extensionsconfig'
+                        'CveExceptions'
+                        'CyberInsuranceAttestations'
+                        'ShadowAIConfig'
+                        'AuditLogUserExclusions'
+                        'LicensePricing'
+                        'CippReportTemplates'
+                        'DiagnosticsPresets'
+                        'AlertSnooze'
+                        'UserSettings'
+                        'tenantMode'
+                        'IntegratedAppPackages'
+                        'BaselineAlignment'
+                        'tenantDrift'
+                        'GDAPInvites'
+                        'OffboardingSnapshots'
                     )
                     $CSVfile = foreach ($CSVTable in $BackupTables) {
                         $Table = Get-CippTable -tablename $CSVTable
@@ -82,7 +108,12 @@ function New-CIPPBackup {
                             # Rows prefixed with '_' are user sync bookkeeping, rebuilt on the next sync.
                             $Entities = $Entities | Where-Object { -not "$($_.RowKey)".StartsWith('_') }
                         }
-                        $Entities | Select-Object * -ExcludeProperty DomainAnalyser, table, Timestamp, ETag, Results | Select-Object *, @{l = 'table'; e = { $CSVTable } }
+                        $ExcludeProps = if ($CSVTable -in 'BecResults', 'NhiResults') {
+                            @('DomainAnalyser', 'table', 'Timestamp', 'ETag')
+                        } else {
+                            @('DomainAnalyser', 'table', 'Timestamp', 'ETag', 'Results')
+                        }
+                        $Entities | Select-Object * -ExcludeProperty $ExcludeProps | Select-Object *, @{l = 'table'; e = { $CSVTable } }
                     }
                     # GDAP tenants are rebuilt from the partner's relationships; exclusions and direct tenants
                     # exist only in this table, so those rows are the ones kept.
