@@ -41,9 +41,6 @@ function Invoke-CIPPStandardDisableInactiveUsers {
     $TestResult = Test-CIPPStandardLicense -StandardName 'DisableInactiveUsers' -TenantFilter $Tenant -Preset Entra
 
     if ($TestResult -eq $false) {
-        foreach ($Template in $Settings.TemplateList) {
-            Set-CIPPStandardsCompareField -FieldName 'standards.DisableInactiveUsers' -FieldValue 'This tenant does not have the required license for this standard.' -Tenant $Tenant
-        }
         return $true
     }
 

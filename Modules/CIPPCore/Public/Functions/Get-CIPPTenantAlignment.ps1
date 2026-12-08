@@ -443,7 +443,8 @@ function Get-CIPPTenantAlignment {
                         }
 
                         $IsCompliant = ($Value -eq $true) -or ($StandardObject.CurrentValue -and $StandardObject.CurrentValue -eq $StandardObject.ExpectedValue)
-                        $IsLicenseMissing = ($Value -is [string] -and $Value -like 'License Missing:*')
+                        # Template standards record their own licence message, so trust the stored flag, not only the text.
+                        $IsLicenseMissing = ($StandardObject.LicenseAvailable -eq $false) -or ($Value -is [string] -and $Value -like 'License Missing:*')
 
                         $ComplianceStatus = if ($IsReportingDisabled) {
                             'Reporting Disabled'
