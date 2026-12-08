@@ -227,7 +227,8 @@ function Set-CIPPDBCacheIntunePolicies {
                     }
                 }
 
-                if ($PolicyType.Type -eq 'ConfigurationPolicies' -and $Policies.Count -gt 0) {
+                # The families without deviceStatuses share the configuration policy devices report
+                if ($PolicyType.Type -in @('ConfigurationPolicies', 'GroupPolicyConfigurations', 'Intents') -and $Policies.Count -gt 0) {
                     $ReportUri = '/deviceManagement/reports/getConfigurationPolicyDevicesReport'
                     $ReportTypeFilter = Get-CIPPIntunePolicyReportTypeFilter
                     # Selecting a _loc column fails the request; selecting its base column returns both

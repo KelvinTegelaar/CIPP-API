@@ -1,6 +1,8 @@
 # Pester tests for Get-CIPPAlertIntunePolicyConflicts
 # The alert reads pre-collected data from the CIPP reporting cache (Get-CIPPDbItem):
 #   - Intune<PolicyType>_<policyId>  -> per-device compliance/config states (error/conflict)
+#   - IntuneConfigurationPolicyDevices_<policyId> -> per-device report rows for settings catalog,
+#     administrative template and endpoint security policies
 #   - IntuneAppInstallStatusAggregate -> per-app install failure counts
 # These tests mock the cache reads and verify aggregation, toggles, and error handling.
 
@@ -24,6 +26,7 @@ BeforeAll {
     }
 
     . $AlertPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-AlertContentHash.ps1')
 }
 
 Describe 'Get-CIPPAlertIntunePolicyConflicts' {
@@ -68,6 +71,92 @@ Describe 'Get-CIPPAlertIntunePolicyConflicts' {
         $CapturedData[0].PolicyIssues | Should -Be 2   # compliance conflict + config error
         $CapturedData[0].AppIssues | Should -Be 1
         $CapturedData[0].Issues.Count | Should -Be 3
+    }
+
+    It 'reports settings catalog, administrative template and endpoint security policies from the cached device report' {
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            switch ($Type) {
+                'IntuneConfigurationPolicies' { New-DbItem $Type 'cat-1' @{ id = 'cat-1'; name = 'Catalog A' } }
+                'IntuneConfigurationPolicyDevices_cat-1' {
+                    New-DbItem $Type 'r1' @{ id = 'dev-1|PC-01|user-1'; IntuneDeviceId = 'dev-1'; DeviceName = 'PC-01'; UPN = 'user1@contoso.com'; ReportStatus = 'Conflict' }
+                    New-DbItem $Type 'r2' @{ id = 'dev-2|PC-02|user-2'; IntuneDeviceId = 'dev-2'; DeviceName = 'PC-02'; UPN = 'user2@contoso.com'; ReportStatus = 'Succeeded' }
+                    [pscustomobject]@{ RowKey = "$Type-Count"; Data = '{"Count":2}' }
+                }
+                'IntuneGroupPolicyConfigurations' { New-DbItem $Type 'admx-1' @{ id = 'admx-1'; displayName = 'ADMX A' } }
+                'IntuneConfigurationPolicyDevices_admx-1' { New-DbItem $Type 'r3' @{ IntuneDeviceId = 'dev-3'; DeviceName = 'PC-03'; UPN = 'user3@contoso.com'; ReportStatus = 'error' } }
+                'IntuneIntents' { New-DbItem $Type 'int-1' @{ id = 'int-1'; displayName = 'Intent A' } }
+                'IntuneConfigurationPolicyDevices_int-1' { New-DbItem $Type 'r4' @{ IntuneDeviceId = 'dev-4'; DeviceName = 'PC-04'; UPN = 'user4@contoso.com'; ReportStatus = 'Error' } }
+                default { @() }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+
+        $CapturedData.Count | Should -Be 3
+        $CapturedData.PolicyType | Should -Be @('Settings catalog', 'Administrative template', 'Endpoint security')
+        $Catalog = $CapturedData | Where-Object { $_.PolicyType -eq 'Settings catalog' }
+        $Catalog.PolicyName | Should -Be 'Catalog A'
+        $Catalog.IssueStatus | Should -Be 'Conflict'
+        $Catalog.DeviceName | Should -Be 'PC-01'
+        $Catalog.UPN | Should -Be 'user1@contoso.com'
+        $Catalog.DeviceId | Should -Be 'dev-1'
+        $Catalog.Message | Should -Be "Settings catalog policy 'Catalog A' is Conflict on device 'PC-01' for user1@contoso.com."
+    }
+
+    It 'labels a settings catalog policy built on an endpoint security template as endpoint security' {
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            switch ($Type) {
+                'IntuneConfigurationPolicies' { New-DbItem $Type 'av-1' @{ id = 'av-1'; name = 'Defender AV'; templateReference = @{ templateFamily = 'endpointSecurityAntivirus' } } }
+                'IntuneConfigurationPolicyDevices_av-1' { New-DbItem $Type 'r1' @{ id = 'dev-1|PC-01|user-1'; IntuneDeviceId = 'dev-1'; DeviceName = 'PC-01'; UPN = 'user1@contoso.com'; ReportStatus = 'Error' } }
+                default { @() }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+
+        $CapturedData.PolicyType | Should -Be 'Endpoint security'
+        $CapturedData.Message | Should -BeLike "Endpoint security policy 'Defender AV'*"
+    }
+
+    It 'leaves the user out of the message for a device-context row' {
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            switch ($Type) {
+                'IntuneDeviceCompliancePolicies' { New-DbItem $Type 'comp-1' @{ id = 'comp-1'; displayName = 'Compliance A' } }
+                'IntuneDeviceCompliancePolicies_comp-1' { New-DbItem $Type 'd1' @{ id = 'd1'; status = 'error'; deviceDisplayName = 'PC-01'; userPrincipalName = '' } }
+                default { @() }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+
+        $CapturedData.Message | Should -Be "Compliance policy 'Compliance A' is error on device 'PC-01'."
+    }
+
+    It 'gives one user''s issues on different policies and devices separate lifecycle keys' {
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            switch ($Type) {
+                'IntuneDeviceCompliancePolicies' { New-DbItem $Type 'comp-1' @{ id = 'comp-1'; displayName = 'Compliance A' } }
+                'IntuneDeviceCompliancePolicies_comp-1' { New-DbItem $Type 'd1' @{ id = 'd1'; status = 'error'; deviceDisplayName = 'PC-01'; userPrincipalName = 'user1@contoso.com' } }
+                'IntuneConfigurationPolicies' { New-DbItem $Type 'cat-1' @{ id = 'cat-1'; name = 'Catalog A' }; New-DbItem $Type 'cat-2' @{ id = 'cat-2'; name = 'Catalog B' } }
+                'IntuneConfigurationPolicyDevices_cat-1' {
+                    New-DbItem $Type 'r1' @{ id = 'dev-1|PC-01|user-1'; IntuneDeviceId = 'dev-1'; DeviceName = 'PC-01'; UPN = 'user1@contoso.com'; ReportStatus = 'Error' }
+                    New-DbItem $Type 'r2' @{ id = 'dev-2|PC-02|user-1'; IntuneDeviceId = 'dev-2'; DeviceName = 'PC-02'; UPN = 'user1@contoso.com'; ReportStatus = 'Error' }
+                }
+                'IntuneConfigurationPolicyDevices_cat-2' { New-DbItem $Type 'r1' @{ id = 'dev-1|PC-01|user-1'; IntuneDeviceId = 'dev-1'; DeviceName = 'PC-01'; UPN = 'user1@contoso.com'; ReportStatus = 'Error' } }
+                default { @() }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+
+        $CapturedData.Count | Should -Be 4
+        $Hashes = @($CapturedData | ForEach-Object { Get-AlertContentHash -AlertItem $_ })
+        $Hashes.KeyField | Select-Object -Unique | Should -Be 'Id'
+        @($Hashes.ContentHash | Select-Object -Unique) | Should -HaveCount 4
     }
 
     It 'emits per-issue alerts when AlertEachIssue is true' {
