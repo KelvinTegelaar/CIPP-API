@@ -47,8 +47,8 @@ Describe 'Sign-in permission scope' {
             }
         )
         # ListGitHubReleaseNotes feeds the release notes dialog every signed-in user sees, and
-        # ListBrandingPresets styles every PDF export, so both stay on the sign-in permission.
-        $SharedByEveryPage = @('Invoke-ListGitHubReleaseNotes.ps1', 'Invoke-ListBrandingPresets.ps1')
+        # ListBrandingPresets and ListReportFonts style every PDF export, so they stay on the sign-in permission.
+        $SharedByEveryPage = @('Invoke-ListGitHubReleaseNotes.ps1', 'Invoke-ListBrandingPresets.ps1', 'Invoke-ListReportFonts.ps1')
         $OnCore | Where-Object { $_ -notin $SharedByEveryPage } | Should -BeNullOrEmpty
     }
 

@@ -56,6 +56,7 @@ Function Invoke-ExecBrandingSettings {
 
     try {
         $Table = Get-CIPPTable -TableName Config
+        $FontTable = Get-CIPPTable -TableName 'ReportFonts'
         $Filter = "PartitionKey eq 'BrandingSettings'"
         $BrandingConfig = Get-CIPPAzDataTableEntity @Table -Filter $Filter | Where-Object { $_.RowKey -eq 'BrandingSettings' }
 
@@ -265,6 +266,21 @@ Function Invoke-ExecBrandingSettings {
                     }
                 }
 
+                # Uploaded font families for report headings and body text, by id. Empty uses the built-in Helvetica.
+                $RequestedFonts = @{ headingFontId = $Request.Body.headingFontId; bodyFontId = $Request.Body.bodyFontId }
+                foreach ($FontField in $RequestedFonts.Keys) {
+                    if ($ErrorMessage -or $Request.Body.PSObject.Properties.Name -notcontains $FontField) { continue }
+                    $FontId = "$($RequestedFonts[$FontField])".Trim()
+                    $Family = if ([guid]::TryParse($FontId, [ref][guid]::Empty)) { Get-CIPPAzDataTableEntity @FontTable -Filter "PartitionKey eq 'ReportFont' and RowKey eq '$FontId'" }
+                    if ($FontId -and -not $Family) {
+                        $StatusCode = [HttpStatusCode]::BadRequest
+                        $ErrorMessage = "Error: $FontField was not found."
+                    } else {
+                        $BrandingConfig | Add-Member -MemberType NoteProperty -Name $FontField -Value $FontId -Force
+                        $Updated = $true
+                    }
+                }
+
                 # Show the branded footer text on report pages.
                 if (-not $ErrorMessage -and $Request.Body.PSObject.Properties.Name -contains 'showFooter') {
                     $BrandingConfig | Add-Member -MemberType NoteProperty -Name 'showFooter' -Value ([bool]$Request.Body.showFooter) -Force
@@ -462,6 +478,8 @@ Function Invoke-ExecBrandingSettings {
                     watermarkEnabled = $false
                     reportDefaults   = '{}'
                 roleColours      = '{}'
+                    headingFontId    = ''
+                    bodyFontId       = ''
                 }
 
                 Add-CIPPAzDataTableEntity @Table -Entity $DefaultConfig -Force | Out-Null
@@ -585,6 +603,21 @@ Function Invoke-ExecBrandingSettings {
                     break
                 }
 
+                # The preset's heading and body font families; see the Set action.
+                $PresetFonts = @{ headingFontId = "$($Request.Body.headingFontId)".Trim(); bodyFontId = "$($Request.Body.bodyFontId)".Trim() }
+                $UnknownFontField = $null
+                foreach ($FontField in $PresetFonts.Keys) {
+                    $FontId = $PresetFonts[$FontField]
+                    if (-not $FontId) { continue }
+                    $Family = if ([guid]::TryParse($FontId, [ref][guid]::Empty)) { Get-CIPPAzDataTableEntity @FontTable -Filter "PartitionKey eq 'ReportFont' and RowKey eq '$FontId'" }
+                    if (-not $Family) { $UnknownFontField = $FontField }
+                }
+                if ($UnknownFontField) {
+                    $StatusCode = [HttpStatusCode]::BadRequest
+                    "Error: $UnknownFontField was not found."
+                    break
+                }
+
                 $PresetRoles = '{}'
                 if ($Request.Body.roleColours) {
                     $PresetRoles = if ($Request.Body.roleColours -is [string]) { "$($Request.Body.roleColours)" } else { ConvertTo-Json -InputObject $Request.Body.roleColours -Depth 5 -Compress }
@@ -623,6 +656,8 @@ Function Invoke-ExecBrandingSettings {
                     tenantLabel      = $PresetTenantLabel
                     dateFormat       = $PresetDateFormat
                     roleColours      = $PresetRoles
+                    headingFontId    = $PresetFonts.headingFontId
+                    bodyFontId       = $PresetFonts.bodyFontId
                 } | Out-Null
 
                 Write-LogMessage -API $APIName -tenant 'Global' -headers $Request.Headers -message "Saved branding preset '$PresetName'" -Sev 'Info'

@@ -73,6 +73,8 @@ namespace CIPP.Reporting
                 Logo = logoBytes,
                 CoverImage = coverImage,
                 CoverFade = branding.CoverFade != false,
+                Heading = ReportFonts.Find(branding.HeadingFont),
+                Body = ReportFonts.Find(branding.BodyFont),
             };
 
             var groups = BuildPageGroups(blocks);
@@ -83,7 +85,7 @@ namespace CIPP.Reporting
             // The client's mark is a centred text box as wide as the page, so a mark wider than that (its 4pt
             // letter spacing counted) breaks into lines. OfficeIMO draws one line: it is handed the lines joined,
             // with room behind them for the line moves LiftWatermark writes in their place.
-            var markLines = ReportComponents.WrapLines(watermark, ReportStyles.ContentWidth(pageSize, landscape) + 2 * ReportStyles.PagePadding, WatermarkSize, bold: true, tracking: 4);
+            var markLines = ReportComponents.WrapLines(watermark, ReportStyles.ContentWidth(pageSize, landscape) + 2 * ReportStyles.PagePadding, WatermarkSize, bold: true, face: null, tracking: 4);
             if (markLines.Count > 1) watermark = string.Join(" ", markLines) + new string(' ', MarkLineRoom * (markLines.Count - 1));
             // The report is written as laid out: OfficeIMO counts a glyph it cannot measure as loss (the standard
             // fonts' Euro has no ink box) and refuses the save, and a save that allows loss skips its diagnostics.
@@ -184,7 +186,7 @@ namespace CIPP.Reporting
                         }));
                     });
                 }
-            }, BuildOptions());
+            }, BuildOptions(ctx));
         }
 
         // PDF options carrying the emoji fallback font: the standard fonts have no glyph for any emoji, so a
@@ -194,9 +196,13 @@ namespace CIPP.Reporting
         // everything else renders in the surrounding text colour.
         private static readonly PdfSaveOptions SaveAsLaidOut = new() { AllowLoss = true };
 
-        private static PdfCreateOptions BuildOptions()
+        private static PdfCreateOptions BuildOptions(ReportContext ctx)
         {
             var options = new PdfCreateOptions { EmbedDefaultFonts = false, CompressContentStreams = false, TextKerning = false, SplitWordsAtLineEnd = false };
+            // Uploaded fonts are named families picked per run. The Helvetica slot and the document default stay
+            // standard: the watermark LiftWatermark looks for is drawn in them.
+            if (ctx.Heading is { } heading) { options.CompressEmbeddedFonts = true; options.RegisterNamedFontFamily(heading.Embedded); }
+            if (ctx.Body is { } body && !ReferenceEquals(body, ctx.Heading)) { options.CompressEmbeddedFonts = true; options.RegisterNamedFontFamily(body.Embedded); }
             if (EmojiFallbacks.Value is { } fallbacks)
             {
                 options.CompressEmbeddedFonts = true;
@@ -270,9 +276,9 @@ namespace CIPP.Reporting
             var titleColour = ctx.Theme.Palette["title"];
             var subtitleColour = ctx.Theme.Palette["subtitle"];
             var titleText = title ?? ctx.ReportName;
-            Action<PdfParagraph> titleRun = b => { b.RunDefaults.FontSize = Points(ReportStyles.PageTitle); ReportComponents.EmitInline(b, titleText, titleColour, ReportStyles.PageTitle, bold: true); };
+            Action<PdfParagraph> titleRun = b => { b.RunDefaults.FontSize = Points(ReportStyles.PageTitle); ReportComponents.EmitInline(b, ctx.Heading, titleText, titleColour, ReportStyles.PageTitle, bold: true); };
             Action<PdfParagraph>? subtitleRun = string.IsNullOrEmpty(subtitle) ? null
-                : b => { b.RunDefaults.FontSize = Points(ReportStyles.PageSubtitle); ReportComponents.EmitInline(b, subtitle!, subtitleColour, ReportStyles.PageSubtitle); };
+                : b => { b.RunDefaults.FontSize = Points(ReportStyles.PageSubtitle); ReportComponents.EmitInline(b, ctx.Body, subtitle!, subtitleColour, ReportStyles.PageSubtitle); };
             var subtitleStyle = new PdfParagraphStyle { LineSpacing = ReportComponents.Leading(14 / ReportStyles.PageSubtitle, ReportStyles.PageSubtitle), SpacingAfter = Points(0) };
             var titleSeat = 0.9 * ReportStyles.PageTitle - ReportComponents.FlowBaseline;
 
@@ -285,11 +291,12 @@ namespace CIPP.Reporting
             // A one-line title sits on the client's 14pt line, which also carries the 8pt down to the
             // subtitle. The client keeps that 14pt pitch when the title wraps, so its 20pt lines run into
             // each other; a title too long for one line takes a 1.15 leading here instead.
-            var titleLines = ReportComponents.WrappedLines(ReportMarkdown.Sanitize(titleText), ctx.ContentWidth - box.w, ReportStyles.PageTitle, bold: true);
+            var titleLines = ReportComponents.WrappedLines(ReportMarkdown.Sanitize(titleText), ctx.ContentWidth - box.w, ReportStyles.PageTitle, bold: true, ctx.Heading);
             var titleStyle = new PdfParagraphStyle
             {
                 LineSpacing = ReportComponents.Leading(titleLines > 1 ? 1.15 : (14 + 8 - 0.9 * (ReportStyles.PageTitle - ReportStyles.PageSubtitle)) / ReportStyles.PageTitle, ReportStyles.PageTitle),
-                SpacingAfter = Points(0),
+                // An uploaded heading font gets 3pt more over the subtitle: most run larger on the body than Helvetica.
+                SpacingAfter = Points(ctx.Heading is null || subtitleRun is null ? 0 : 3),
             };
             if (logoType is null)
             {
@@ -322,11 +329,11 @@ namespace CIPP.Reporting
         private const double FooterInset = 14, FooterHeight = 20, FooterReserve = FooterInset + FooterHeight + 6, PagePaddingTop = 28;
 
         // `text` cut to fit `width` points at `size` (Helvetica), ending in an ellipsis (1em) when cut.
-        internal static string FitLine(string text, double width, double size)
+        internal static string FitLine(string text, double width, double size, ReportFace? face = null)
         {
-            if (ReportComponents.TextEm(text, bold: false) * size <= width) return text;
+            if (ReportComponents.TextEm(text, bold: false, face) * size <= width) return text;
             var n = text.Length;
-            while (n > 0 && (ReportComponents.TextEm(text[..n], bold: false) + 1) * size > width) n--;
+            while (n > 0 && (ReportComponents.TextEm(text[..n], bold: false, face) + 1) * size > width) n--;
             if (n > 0 && char.IsHighSurrogate(text[n - 1])) n--; // never split an emoji's surrogate pair
             return text[..n].TrimEnd() + "…";
         }
@@ -349,23 +356,20 @@ namespace CIPP.Reporting
                     OfficeIMO.Drawing.OfficePathCommand.LineTo(w, 1), OfficeIMO.Drawing.OfficePathCommand.LineTo(0, 1),
                     OfficeIMO.Drawing.OfficePathCommand.Close());
                 rule.FillColor = ReportComponents.OC(ReportColours.Line);
-                // The client's page number starts at the left of its 80pt box at the right edge. A zone can only
-                // right-align, so an empty shape after the text fills the rest of the box (sized for one-digit
-                // numbers; OfficeIMO leaves 4pt between the text and the shape).
-                var numberPad = OfficeIMO.Drawing.OfficeShape.Rectangle(80 - 4 - ReportComponents.TextEm("Page 8 of 8", bold: true) * ReportStyles.FooterText, 1);
                 p.Footer(f =>
                 {
                     f.FontSize(Points(ReportStyles.FooterText)).Offset(Points(FooterReserve - baseline));
                     f.Shape(rule, OfficeAlignment.Center);
-                    if (ctx.Theme.ShowPageNumbers) f.Shape(numberPad, OfficeAlignment.Right);
-                    // The client's label wraps beside the page number's 80pt box; a zone would run under it, so a
-                    // label too long for the room left of the box is cut with an ellipsis. The 16pt spare covers
-                    // the number growing left past its box with two- and three-digit page counts.
+                    // A zone would run under the page number, so a label too long for the room left of it is cut
+                    // with an ellipsis.
                     var text = ReportMarkdown.Sanitize(footerText);
-                    if (ctx.Theme.ShowPageNumbers) text = FitLine(text, w - 80 - 16, ReportStyles.FooterText);
-                    var label = new PdfTextRun(text, color: ReportComponents.Pdf(ctx.Theme.Palette["footer"]), fontSize: Points(ReportStyles.FooterText));
-                    var number = new PdfTextRun(" ", bold: true, color: ReportComponents.Pdf(ReportColours.Faint), fontSize: Points(ReportStyles.FooterText));
-                    PdfTextRun Number(string s) => new(s, bold: true, color: number.Color, fontSize: Points(ReportStyles.FooterText));
+                    var face = ctx.Body;
+                    PdfTextRun InFace(PdfTextRun run) => face is null ? run : run.SetFontFamily(face.Family);
+                    if (face is not null) text = face.Drawable(text);
+                    if (ctx.Theme.ShowPageNumbers) text = FitLine(text, w - 80 - 16, ReportStyles.FooterText, face);
+                    var label = InFace(new PdfTextRun(text, color: ReportComponents.Pdf(ctx.Theme.Palette["footer"]), fontSize: Points(ReportStyles.FooterText)));
+                    var number = InFace(new PdfTextRun(" ", bold: true, color: ReportComponents.Pdf(ReportColours.Faint), fontSize: Points(ReportStyles.FooterText)));
+                    PdfTextRun Number(string s) => InFace(new(s, bold: true, color: number.Color, fontSize: Points(ReportStyles.FooterText)));
                     f.StyledZones(
                         showText ? z => z.Run(label) : null,
                         null,
@@ -466,7 +470,7 @@ namespace CIPP.Reporting
                 || !double.TryParse(operands[5], NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) return;
             var lineBox = divider ? 1.1 * WatermarkSize : 14;
             var pitch = 1.1 * WatermarkSize;
-            double Width(string s) => ReportComponents.TextEm(s, bold: true) * WatermarkSize;
+            double Width(string s) => ReportComponents.TextEm(s, bold: true, face: null) * WatermarkSize;
             string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
             byte[]? text = null;

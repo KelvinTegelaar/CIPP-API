@@ -69,10 +69,41 @@ function ConvertTo-CippReportPdf {
         }
     }
 
+    # Uploaded heading and body fonts. The renderer takes a key per family version, so a family's files
+    # are read once per process. A font that cannot be loaded leaves the built-in one, never a failed report.
+    $FontSource = if ($Branding -is [string]) { try { $Branding | ConvertFrom-Json } catch { $null } } else { $Branding }
+    $FontKeys = @{}
+    foreach ($FontId in @([string]$FontSource.headingFontId, [string]$FontSource.bodyFontId | Select-Object -Unique)) {
+        if (-not $FontId) { continue }
+        try {
+            if (-not [guid]::TryParse($FontId, [ref][guid]::Empty)) { throw 'the font id is not valid.' }
+            $FontTable = Get-CIPPTable -TableName 'ReportFonts'
+            $Family = Get-CIPPAzDataTableEntity @FontTable -Filter "PartitionKey eq 'ReportFont' and RowKey eq '$FontId'"
+            if (-not $Family) { throw 'the font family no longer exists.' }
+            $FontKey = '{0}:{1}' -f $FontId, $Family.version
+            if (-not [CIPP.Reporting.ReportFonts]::IsRegistered($FontKey)) {
+                $Faces = @{}
+                foreach ($Face in "$($Family.faces)".Split(',')) {
+                    $Faces[$Face] = (New-CIPPAzStorageRequest -Service 'blob' -Resource "report-fonts/$FontId/$Face" -ErrorAction Stop).Bytes
+                }
+                [CIPP.Reporting.ReportFonts]::Register($FontKey, $Faces['regular'], $Faces['bold'], $Faces['italic'], $Faces['boldItalic'])
+            }
+            $FontKeys[$FontId] = $FontKey
+        } catch {
+            Write-LogMessage -API 'Reports' -tenant ($TenantFilter ? $TenantFilter : 'Global') -message "A report font could not be loaded, so '$ReportName' used the built-in font: $($_.Exception.Message)" -sev 'Warning'
+        }
+    }
+
     # Accept objects or pre-serialised JSON for each structured input.
     $BlocksJson = if ($Blocks -is [string]) { $Blocks } else { ConvertTo-Json -InputObject @($Blocks) -Depth 20 -Compress }
     $BrandingJson = if ($null -eq $Branding) { '{}' } elseif ($Branding -is [string]) { $Branding } else { ConvertTo-Json -InputObject $Branding -Depth 10 -Compress }
     $VariablesJson = if ($null -eq $Variables) { '{}' } elseif ($Variables -is [string]) { $Variables } else { ConvertTo-Json -InputObject $Variables -Depth 5 -Compress }
+    if ($FontKeys.Count -gt 0) {
+        $BrandingMap = ConvertFrom-Json -InputObject $BrandingJson -AsHashtable
+        $BrandingMap['headingFont'] = [string]$FontKeys[[string]$FontSource.headingFontId]
+        $BrandingMap['bodyFont'] = [string]$FontKeys[[string]$FontSource.bodyFontId]
+        $BrandingJson = ConvertTo-Json -InputObject $BrandingMap -Depth 10 -Compress
+    }
 
     # Resolve CIPP %variables% (%cippurl%, %tenantname%, custom CippReplacemap vars, ...) through the one
     # central replacement script, JSON-escaped so a value splices safely into these serialized strings.

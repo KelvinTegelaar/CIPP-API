@@ -69,6 +69,8 @@ function Get-CIPPBrandingSettings {
             coverFade        = $true
             reportDefaults   = [pscustomobject]@{}
             roleColours      = [pscustomobject]@{}
+            headingFontId    = ''
+            bodyFontId       = ''
         }
     }
 
@@ -306,5 +308,8 @@ function Get-CIPPBrandingSettings {
         dateFormat       = Get-CippReportDateFormat -Branding @{ dateFormat = $BrandingConfig.dateFormat }
         # Which of the tenant's names a report prints; 'alias' is the name CIPP shows, the old behaviour.
         tenantLabel      = if (@('alias', 'name', 'domain') -contains "$($BrandingConfig.tenantLabel)") { "$($BrandingConfig.tenantLabel)" } else { 'alias' }
+        # Uploaded font families for headings and body text, by id; empty is the built-in Helvetica.
+        headingFontId    = "$($BrandingConfig.headingFontId)"
+        bodyFontId       = "$($BrandingConfig.bodyFontId)"
     }
 }

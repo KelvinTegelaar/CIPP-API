@@ -23,6 +23,8 @@ namespace CIPP.Reporting
         public string? Logo { get; init; }        // data-URL
         public string? CoverImage { get; init; }   // data-URL (an uploaded cover)
         public string? CoverStock { get; init; }   // a bundled /reportImages/ path, or "none"
+        public string? HeadingFont { get; init; }  // a ReportFonts key; empty is the built-in Helvetica
+        public string? BodyFont { get; init; }
         private Dictionary<string, string> RoleColours { get; init; } = new();
         private Dictionary<string, string> FlatColours { get; init; } = new();
 
@@ -72,6 +74,8 @@ namespace CIPP.Reporting
                 Logo = Str("logo"),
                 CoverImage = Str("coverImage"),
                 CoverStock = Str("coverStock"),
+                HeadingFont = Str("headingFont"),
+                BodyFont = Str("bodyFont"),
                 RoleColours = roles,
                 FlatColours = flat,
             };
@@ -94,6 +98,9 @@ namespace CIPP.Reporting
         public byte[]? Logo { get; init; }
         public byte[]? CoverImage { get; init; }
         public bool CoverFade { get; init; } = true;
+        // The uploaded families headings and everything else are drawn in; null is the built-in Helvetica.
+        internal ReportFace? Heading { get; init; }
+        internal ReportFace? Body { get; init; }
 
         /// <summary>Usable content width in points (paper - page padding both sides). Mirrors contentWidth().</summary>
         public double ContentWidth => ReportStyles.ContentWidth(PageSize, Landscape);

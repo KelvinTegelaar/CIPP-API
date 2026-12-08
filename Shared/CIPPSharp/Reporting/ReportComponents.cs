@@ -234,9 +234,9 @@ namespace CIPP.Reporting
         // `size` is the base font size for the paragraph's runs (markdown has no size marks, so every run
         // in a paragraph shares it). Without an explicit size OfficeIMO falls back to its ~12pt default,
         // which is why body copy rendered far larger than the client's 9pt.
-        private static void ApplyRuns(PdfParagraph b, IReadOnlyList<TextRun> runs, string bodyColour, double size)
+        private static void ApplyRuns(PdfParagraph b, ReportFace? face, IReadOnlyList<TextRun> runs, string bodyColour, double size)
         {
-            if (runs.Count == 0) { b.AddText(" "); return; }
+            if (runs.Count == 0) { Text(b, face, " "); return; }
             b.RunDefaults.Color = Pdf(bodyColour); b.RunDefaults.FontSize = Points(size);
             foreach (var r in runs)
             {
@@ -250,10 +250,10 @@ namespace CIPP.Reporting
                             b.AddInlineImage(seg.Image!, Points(size), Points(size), seg.Text, OfficeImageFit.Contain, Points(EmojiOffset(size)));
                             break;
                         case EmojiSegKind.Mono:
-                            SetRun(b, false, false, false, false, PdfStandardFont.Helvetica, Pdf(seg.Tint ?? bodyColour)); b.AddText(seg.Text);
+                            SetRun(b, false, false, false, false, PdfStandardFont.Helvetica, Pdf(seg.Tint ?? bodyColour)); Text(b, null, seg.Text);
                             break;
                         default:
-                            SetRun(b, r.Bold, r.Italic, r.Underline, r.Strike, r.Code ? PdfStandardFont.Courier : PdfStandardFont.Helvetica, Pdf(bodyColour)); b.AddText(seg.Text);
+                            SetRun(b, r.Bold, r.Italic, r.Underline, r.Strike, r.Code ? PdfStandardFont.Courier : PdfStandardFont.Helvetica, Pdf(bodyColour)); Text(b, r.Code ? null : face, seg.Text);
                             break;
                     }
                 }
@@ -268,6 +268,24 @@ namespace CIPP.Reporting
             d.StrikeStyle = strike ? OfficeTextDecorationStyle.Single : OfficeTextDecorationStyle.None;
         }
 
+        // Every piece of text the kit draws takes its font here (paragraph text), in NewRun (table cells) or in
+        // AddT (drawings), so nothing can stay in Helvetica by being missed. A null face is a standard font:
+        // Helvetica, or the Courier the caller set for code. An emoji's glyph is always null, for the fallback font.
+        private static void Text(PdfParagraph b, ReportFace? face, string text)
+        {
+            b.RunDefaults.FontFamily = face?.Family;
+            b.AddText(face is null ? text : face.Drawable(text));
+        }
+
+        private static PdfTextRun NewRun(ReportFace? face, string text, bool bold, bool underline, OfficeColor colour, bool italic, bool strike, double size)
+        {
+            var run = new PdfTextRun(face is null ? text : face.Drawable(text), bold, underline, colour, italic, strike, Points(size));
+            return face is null ? run : run.SetFontFamily(face.Family);
+        }
+
+        // A table cell seats its first baseline this share of the line's size under the cell's padding.
+        private static double Ascent(ReportFace? face) => face?.Ascent ?? CellAscent;
+
         // -- primitives --
         public static void Heading(ReportContext ctx, PdfContentBuilder item, int level, IReadOnlyList<TextRun> runs)
         {
@@ -276,7 +294,7 @@ namespace CIPP.Reporting
             var size = level switch { 1 => ReportStyles.Heading1, 2 => ReportStyles.Heading2, _ => ReportStyles.Heading3 };
             // A markdown heading is drawn as a bold paragraph (rather than item.H1/H2/H3) so an emoji in the
             // heading renders as an inline colour image instead of a monochrome font glyph.
-            item.AddParagraph(b => { b.RunDefaults.FontSize = Points(size); EmitInline(b, text, colour, size, bold: true); },
+            item.AddParagraph(b => { b.RunDefaults.FontSize = Points(size); EmitInline(b, ctx.Heading, text, colour, size, bold: true); },
                 OfficeAlignment.Left, null, new PdfParagraphStyle { LineSpacing = Leading(1.15, size), SpacingAfter = Points(6) });
         }
 
@@ -310,20 +328,21 @@ namespace CIPP.Reporting
         public static void Paragraph(ReportContext ctx, PdfContentBuilder item, IReadOnlyList<TextRun> runs, TextStyle? style = null)
         {
             var st = style ?? BodyStyle(ctx);
-            item.AddParagraph(b => ApplyRuns(b, runs, st.Colour, st.Size), st.Align, null,
+            item.AddParagraph(b => ApplyRuns(b, ctx.Body, runs, st.Colour, st.Size), st.Align, null,
                 new PdfParagraphStyle { LineSpacing = Leading(st.LineHeight, st.Size), SpacingAfter = Points(st.SpacingAfter) });
         }
 
         // Section title (client sectionTitle): 14pt bold heading colour on the page's 14pt line, marginBottom 8.
         // The space above seats the baseline 0.9x the size under the line top, and comes out of the 8 below.
+        // An uploaded heading font gets 2pt more under it: most run larger on the body than Helvetica.
         private const double SectionTitleSeat = 0.9 * ReportStyles.SectionTitle - FlowBaseline;
         public static void SectionTitle(ReportContext ctx, PdfContentBuilder item, string title)
-            => item.AddParagraph(b => { b.RunDefaults.FontSize = Points(ReportStyles.SectionTitle); EmitInline(b, title, ctx.Theme.Palette["heading"], ReportStyles.SectionTitle, bold: true); },
+            => item.AddParagraph(b => { b.RunDefaults.FontSize = Points(ReportStyles.SectionTitle); EmitInline(b, ctx.Heading, title, ctx.Theme.Palette["heading"], ReportStyles.SectionTitle, bold: true); },
                 OfficeAlignment.Left, null, new PdfParagraphStyle
                 {
                     LineSpacing = Leading(FlowLineHeight(14 / ReportStyles.SectionTitle, ReportStyles.SectionTitle), ReportStyles.SectionTitle),
                     SpacingBefore = Points(SectionTitleSeat),
-                    SpacingAfter = Points(8 - SectionTitleSeat),
+                    SpacingAfter = Points(8 - SectionTitleSeat + (ctx.Heading is null ? 0 : 2)),
                 });
 
         // A callout's list rendered as one paragraph, a line break between items (a panel ignores list
@@ -338,8 +357,8 @@ namespace CIPP.Reporting
                 for (var i = 0; i < items.Count; i++)
                 {
                     if (i > 0) b.AddLineBreak();
-                    b.RunDefaults.Color = Pdf(ts.Colour); b.AddText(marker(i));
-                    EmitToBuilder(b, San(items[i]), ts.Colour, ts.Size);
+                    b.RunDefaults.Color = Pdf(ts.Colour); Text(b, ctx.Body, marker(i));
+                    EmitToBuilder(b, ctx.Body, San(items[i]), ts.Colour, ts.Size);
                 }
             }, OfficeAlignment.Left, null, new PdfParagraphStyle { LeftIndent = Points(12), SpacingAfter = Points(ts.SpacingAfter), LineSpacing = Leading(ts.LineHeight, ts.Size) });
         }
@@ -360,8 +379,8 @@ namespace CIPP.Reporting
                 item.AddParagraph(b =>
                 {
                     b.RunDefaults.FontSize = Points(size);
-                    b.RunDefaults.Bold = true; b.RunDefaults.Color = Pdf(markerColour); b.AddText(marker(idx));
-                    EmitToBuilder(b, San(items[idx]), body, size);
+                    b.RunDefaults.Bold = true; b.RunDefaults.Color = Pdf(markerColour); Text(b, ctx.Body, marker(idx));
+                    EmitToBuilder(b, ctx.Body, San(items[idx]), body, size);
                 }, OfficeAlignment.Left, null, new PdfParagraphStyle { LeftIndent = Points(12), SpacingAfter = Points(4), LineSpacing = Leading(1.3, size) });
             }
         }
@@ -398,8 +417,8 @@ namespace CIPP.Reporting
             // box top, so a line is drawn 0.1x its size above the top of the client line it stands for, and
             // `y` below always tracks the client's line tops.
             const double lineBox = 1.1;
-            void Line(string text, double x, double top, double width, double size, string colour, OfficeTextAlignment align, bool bold = false)
-                => AddT(dw, text, x, top - 0.1 * size, width, size * 1.2, size, colour, align, bold);
+            void Line(string text, double x, double top, double width, double size, string colour, OfficeTextAlignment align, bool bold = false, bool title = false)
+                => AddT(dw, title ? ctx.Heading : ctx.Body, text, x, top - 0.1 * size, width, size * 1.2, size, colour, align, bold);
 
             // Client coverHeader: the branding logo on the left at 100pt (width by aspect ratio, capped so
             // a banner never reaches the date), the date on the right, the two vertically centred on each
@@ -418,7 +437,7 @@ namespace CIPP.Reporting
 
             var coverLabel = (ctx.Variables.TryGetValue("coverlabel", out var cl) && !string.IsNullOrWhiteSpace(cl)) ? cl : "ASSESSMENT REPORT";
             coverLabel = San(coverLabel).ToUpperInvariant();
-            var chipW = Math.Min(w - leftPad * 2, 26 + coverLabel.Length * 6.4);
+            var chipW = Math.Min(w - leftPad * 2, 26 + (ctx.Body is null ? coverLabel.Length * 6.4 : TextEm(coverLabel, bold: true, ctx.Body) * ReportStyles.CoverLabel));
             // Client coverLabel: the 10pt label on its natural line inside 8pt of padding, so a 27pt pill.
             var chipH = 8 + ReportStyles.CoverLabel * lineBox + 8;
             var y = headerTop + headerH + headerGap + heroPad;   // client coverHero content top (chip)
@@ -442,11 +461,12 @@ namespace CIPP.Reporting
                 accent = words.Length > 1 ? words[^1] : string.Empty;
             }
             // A long line shrinks to fit rather than running off the page ("QUARTERLY SECURITY" did):
-            // Helvetica Bold capitals average about 0.7em, so the size that fits is the box over that.
-            double FitTitle(string s) => Math.Min(ReportStyles.CoverTitle, (w - leftPad) / Math.Max(1, s.Length * 0.7));
+            // Helvetica Bold capitals average about 0.7em, so the size that fits is the box over that; an
+            // uploaded heading font is measured.
+            double FitTitle(string s) => Math.Min(ReportStyles.CoverTitle, (w - leftPad) / Math.Max(1, ctx.Heading is null ? s.Length * 0.7 : TextEm(s, bold: true, ctx.Heading)));
             var titleSize = Math.Min(FitTitle(lead), FitTitle(accent));
-            if (!string.IsNullOrEmpty(lead)) { Line(lead, leftPad, y, w - leftPad, titleSize, coverText, OfficeTextAlignment.Left, true); y += titleSize * lineBox; }
-            if (!string.IsNullOrEmpty(accent)) { Line(accent, leftPad, y, w - leftPad, titleSize, primary, OfficeTextAlignment.Left, true); y += titleSize * lineBox; }
+            if (!string.IsNullOrEmpty(lead)) { Line(lead, leftPad, y, w - leftPad, titleSize, coverText, OfficeTextAlignment.Left, true, title: true); y += titleSize * lineBox; }
+            if (!string.IsNullOrEmpty(accent)) { Line(accent, leftPad, y, w - leftPad, titleSize, primary, OfficeTextAlignment.Left, true, title: true); y += titleSize * lineBox; }
             if (!string.IsNullOrEmpty(lead) || !string.IsNullOrEmpty(accent)) y += 20;  // client title marginBottom 20
 
             // Client coverHero is the page less its 60pt padding each side; the text under the title wraps
@@ -462,7 +482,7 @@ namespace CIPP.Reporting
             var note = "CONFIDENTIAL & PROPRIETARY";
             if (!string.IsNullOrEmpty(ctx.Theme.CoverFooterText)) note = ctx.Theme.CoverFooterText;
             else if (ctx.Variables.TryGetValue("coverfooternote", out var cfn) && !string.IsNullOrWhiteSpace(cfn)) note = cfn;
-            var noteLines = WrapLines(San(ReportTheme.ApplyFooter(note, ctx.Variables)).ToUpperInvariant(), heroW, 9, bold: false, tracking: 1);
+            var noteLines = WrapLines(San(ReportTheme.ApplyFooter(note, ctx.Variables)).ToUpperInvariant(), heroW, 9, bold: false, ctx.Body, tracking: 1);
             var noteTop = ctx.ContentHeight + ReportStyles.PagePadding - coverPad - noteLines.Count * 9 * lineBox;
             // Draws `text` wrapped to `width` on `pitch`-point lines from the client line top `top` and returns
             // the height of the lines drawn. Each line is placed like any other cover line: react-pdf seats the
@@ -470,7 +490,7 @@ namespace CIPP.Reporting
             double Wrapped(string text, double top, double width, double size, double pitch, string colour, bool bold = false)
             {
                 var drawn = 0.0;
-                foreach (var line in WrapLines(text, width, size, bold))
+                foreach (var line in WrapLines(text, width, size, bold, ctx.Body))
                 {
                     if (top + drawn + pitch > noteTop - 4) break;
                     Line(line, leftPad, top + drawn, width, size, colour, OfficeTextAlignment.Left, bold);
@@ -529,16 +549,16 @@ namespace CIPP.Reporting
             var y = Math.Max(40, (h - blockH) / 2);
 
             var dw = new OfficeDrawing(w, h);
-            if (!string.IsNullOrEmpty(overtitle)) { AddT(dw, San(overtitle), leftPad, y, textW, 22, 18, onDark, OfficeTextAlignment.Left, true); y += 24; }
-            if (!string.IsNullOrEmpty(highlight)) { AddT(dw, San(highlight), leftPad, y, textW, 82, 72, highlightColour, OfficeTextAlignment.Left, true); y += 84; }
-            if (!string.IsNullOrEmpty(headline)) { AddT(dw, San(headline), leftPad, y, textW, 22, 18, onDark, OfficeTextAlignment.Left, true); y += 24; }
-            foreach (var line in subLines) { AddT(dw, San(line), leftPad, y, textW, 18, 14, onDark, OfficeTextAlignment.Left, true); y += 19; }
+            if (!string.IsNullOrEmpty(overtitle)) { AddT(dw, ctx.Body, San(overtitle), leftPad, y, textW, 22, 18, onDark, OfficeTextAlignment.Left, true); y += 24; }
+            if (!string.IsNullOrEmpty(highlight)) { AddT(dw, ctx.Body, San(highlight), leftPad, y, textW, 82, 72, highlightColour, OfficeTextAlignment.Left, true); y += 84; }
+            if (!string.IsNullOrEmpty(headline)) { AddT(dw, ctx.Body, San(headline), leftPad, y, textW, 22, 18, onDark, OfficeTextAlignment.Left, true); y += 24; }
+            foreach (var line in subLines) { AddT(dw, ctx.Body, San(line), leftPad, y, textW, 18, 14, onDark, OfficeTextAlignment.Left, true); y += 19; }
 
             if (!string.IsNullOrEmpty(footerText))
             {
                 var fLines = footerText.Replace("\r", "").Split('\n');
                 var fy = h - 40 - (fLines.Length - 1) * 16;
-                foreach (var line in fLines) { AddT(dw, San(line), 0, fy, w - leftPad, 16, 12, onDark, OfficeTextAlignment.Right, true); fy += 16; }
+                foreach (var line in fLines) { AddT(dw, ctx.Body, San(line), 0, fy, w - leftPad, 16, 12, onDark, OfficeTextAlignment.Right, true); fy += 16; }
             }
             item.Drawing(dw, OfficeAlignment.Left);
         }
@@ -562,10 +582,10 @@ namespace CIPP.Reporting
                 var text = ReportNode.RowStr(it, "text") ?? string.Empty;
                 var marker = ReportNode.RowStr(it, "marker"); // custom marker (e.g. "1.") else a bullet dot
                 marker = string.IsNullOrEmpty(marker) ? "•" : San(marker);
-                var hang = TextEm(marker, bold: true) * markerSize + markerGap;
+                var hang = TextEm(marker, bold: true, ctx.Body) * markerSize + markerGap;
                 var copy = string.IsNullOrEmpty(label) ? text : label + " " + text;
                 // ponytail: the label is measured as regular text, a hair narrow for its bold face.
-                var oneLine = WrappedLines(copy, ctx.ContentWidth - listInset - hang, ReportStyles.BulletText, bold: false) == 1;
+                var oneLine = WrappedLines(copy, ctx.ContentWidth - listInset - hang, ReportStyles.BulletText, bold: false, ctx.Body) == 1;
                 var style = new PdfParagraphStyle
                 {
                     LeftIndent = Points(listInset + hang),
@@ -578,10 +598,10 @@ namespace CIPP.Reporting
                 {
                     var d = b.RunDefaults;
                     d.Bold = true; d.Color = Pdf(ctx.Theme.Palette["heading"]); d.FontSize = Points(markerSize);
-                    b.AddText(marker); b.AddText("\t"); d.FontSize = Points(ReportStyles.BulletText);
+                    Text(b, ctx.Body, marker); Text(b, ctx.Body, "\t"); d.FontSize = Points(ReportStyles.BulletText);
                     var body = ctx.Theme.Palette["body"];
-                    if (!string.IsNullOrEmpty(label)) EmitToBuilder(b, San(label) + " ", body, ReportStyles.BulletText, bold: true);
-                    EmitToBuilder(b, San(text), body, ReportStyles.BulletText, bold: false);
+                    if (!string.IsNullOrEmpty(label)) EmitToBuilder(b, ctx.Body, San(label) + " ", body, ReportStyles.BulletText, bold: true);
+                    EmitToBuilder(b, ctx.Body, San(text), body, ReportStyles.BulletText, bold: false);
                 }, OfficeAlignment.Left, null, style);
             }
         }
@@ -672,8 +692,8 @@ namespace CIPP.Reporting
                 // the brand header fill/uppercase come from the table style, the text colour is OnTable bold.
                 // A line break at the header row's size ends the label, so the 7pt label seats on that line.
                 var headerRuns = new List<PdfTextRun>();
-                EmitRuns(headerRuns, (ReportNode.RowStr(c, "header") ?? string.Empty).ToUpperInvariant(), ctx.Theme.OnTable, ReportStyles.TableHeaderCell, bold: true);
-                headerRuns.Add(Run("\n", ctx.Theme.OnTable, TableHeaderLine));
+                EmitRuns(headerRuns, ctx.Body, (ReportNode.RowStr(c, "header") ?? string.Empty).ToUpperInvariant(), ctx.Theme.OnTable, ReportStyles.TableHeaderCell, bold: true);
+                headerRuns.Add(Run(ctx.Body, "\n", ctx.Theme.OnTable, TableHeaderLine));
                 header.Add(new PdfTableCell(headerRuns));
             }
 
@@ -693,21 +713,21 @@ namespace CIPP.Reporting
                     if (!string.IsNullOrEmpty(toneField))
                     {
                         var colour = ToneColour(ReportNode.RowStr(r, toneField));
-                        rowCells[ci] = CellRuns(text, colour, bold: false, italic: true, size: ReportStyles.StatusText);
+                        rowCells[ci] = CellRuns(ctx.Body, text, colour, bold: false, italic: true, size: ReportStyles.StatusText);
                     }
                     else if (!string.IsNullOrEmpty(colourField))
                     {
                         // Bold text in an arbitrary per-row colour (client column.colour(row), e.g. risk bands).
                         var colour = ReportNode.RowStr(r, colourField);
-                        rowCells[ci] = CellRuns(text, string.IsNullOrEmpty(colour) ? ReportColours.Body : colour, bold: true);
+                        rowCells[ci] = CellRuns(ctx.Body, text, string.IsNullOrEmpty(colour) ? ReportColours.Body : colour, bold: true);
                     }
                     else if (RowBool(col, "bold"))
                     {
-                        rowCells[ci] = CellRuns(text, ReportColours.Body, bold: true);
+                        rowCells[ci] = CellRuns(ctx.Body, text, ReportColours.Body, bold: true);
                     }
                     else
                     {
-                        rowCells[ci] = CellRuns(text, ReportColours.Body);
+                        rowCells[ci] = CellRuns(ctx.Body, text, ReportColours.Body);
                     }
                 }
                 cells.Add(rowCells);
@@ -717,7 +737,7 @@ namespace CIPP.Reporting
             if (emptyRow)
             {
                 var runs = new List<PdfTextRun>();
-                EmitRuns(runs, San(emptyText!), ReportColours.Faint, ReportStyles.TableCell, bold: false, italic: true);
+                EmitRuns(runs, ctx.Body, San(emptyText!), ReportColours.Faint, ReportStyles.TableCell, bold: false, italic: true);
                 cells.Add(new[] { new PdfTableCell(runs, columnSpan: columns.Count) });
             }
 
@@ -737,12 +757,13 @@ namespace CIPP.Reporting
                     style.CellPaddings[(ri, ci)] = pad;
                 }
             }
-            // OfficeIMO seats a cell's first baseline CellAscent x its first line's largest run under the padding.
-            // The body pads above are worked out for a line at the table's size, so a cell whose first line runs
-            // larger or smaller moves by the difference.
-            var rowSize = style.FontSize!.Value.ToPoints();
-            for (var ri = 1; ri < cells.Count; ri++)
+            // OfficeIMO seats a cell's first baseline its font's ascent x its first line's largest run under the
+            // padding. The pads above are worked out for a Helvetica line at the row's size, so a cell whose first
+            // line runs larger or smaller, or is in a font with another ascent, moves by the difference.
+            var ascent = Ascent(ctx.Body);
+            for (var ri = 0; ri < cells.Count; ri++)
             {
+                var rowSize = ri == 0 ? TableHeaderLine : style.FontSize!.Value.ToPoints();
                 for (var ci = 0; ci < cells[ri].Length; ci++)
                 {
                     var lineSize = 0.0;
@@ -751,11 +772,13 @@ namespace CIPP.Reporting
                         if (run.InlineElement is null) lineSize = Math.Max(lineSize, run.FontSize?.ToPoints() ?? rowSize);
                         if (run.Text == "\n") break;
                     }
-                    var shift = CellAscent * (lineSize - rowSize);
+                    var shift = CellAscent * (lineSize - rowSize) + (ascent - CellAscent) * lineSize;
                     if (lineSize == 0 || Math.Abs(shift) < 0.005) continue;
                     var pad = style.CellPaddings!.TryGetValue((ri, ci), out var p) ? p : new PdfCellPadding();
+                    shift = Math.Min(shift, (pad.Top ?? style.CellPaddingTop)!.Value.ToPoints());
                     pad.Top = (pad.Top ?? style.CellPaddingTop) - Points(shift);
-                    pad.Bottom = (pad.Bottom ?? style.CellPaddingBottom) + Points(shift);
+                    // The header row's height does not follow a cell's own top pad, so only its baseline moves.
+                    if (ri > 0) pad.Bottom = (pad.Bottom ?? style.CellPaddingBottom) + Points(shift);
                     style.CellPaddings[(ri, ci)] = pad;
                 }
             }
@@ -773,7 +796,7 @@ namespace CIPP.Reporting
                     var textWidth = Math.Max(1, (ctx.ContentWidth - 2 * (TableInset + TableBorder)) * widths[ci] / totalWeight - TableGutter);
                     var text = ReportNode.RowStr(r, ReportNode.RowStr(columns[ci], "key") ?? string.Empty) ?? string.Empty;
                     var bold = RowBool(columns[ci], "bold") || !string.IsNullOrEmpty(ReportNode.RowStr(columns[ci], "colourField"));
-                    lines = Math.Max(lines, WrappedLines(text, textWidth, ReportStyles.TableCell, bold));
+                    lines = Math.Max(lines, WrappedLines(text, textWidth, ReportStyles.TableCell, bold, ctx.Body));
                 }
                 keepWhole.Add(lines * ReportStyles.TableCell * 1.3 + style.CellPaddingTop?.ToPoints() + style.CellPaddingBottom?.ToPoints() < ctx.ContentHeight / 2 ? false : null);
             }
@@ -858,7 +881,7 @@ namespace CIPP.Reporting
             {
                 b.RunDefaults.StandardFont = PdfStandardFont.Courier; b.RunDefaults.FontSize = Points(CodeParagraphSize); b.RunDefaults.Color = Pdf(ReportColours.Body);
                 var lines = San(text).Replace("\r\n", "\n").Split('\n');
-                for (var i = 0; i < lines.Length; i++) { if (i > 0) b.AddLineBreak(); b.AddText(lines[i]); }
+                for (var i = 0; i < lines.Length; i++) { if (i > 0) b.AddLineBreak(); Text(b, null, lines[i]); }
             }, OfficeAlignment.Left, null, new PdfParagraphStyle { LineSpacing = Leading(1.4, CodeParagraphSize), SpacingAfter = Points(0.42 * FlowBaseSize) });
 
         public static void Hr(ReportContext ctx, PdfContentBuilder item) => item.HR();
@@ -866,7 +889,7 @@ namespace CIPP.Reporting
         // A small italic aside after a truncated list (client styles.truncationNote): 8pt faint italic,
         // indented to the table's inner padding.
         public static void Note(ReportContext ctx, PdfContentBuilder item, string text)
-            => item.AddParagraph(b => { b.RunDefaults.Italic = true; b.RunDefaults.FontSize = Points(ReportStyles.TableCell); EmitInline(b, text, ReportColours.Faint, ReportStyles.TableCell); },
+            => item.AddParagraph(b => { b.RunDefaults.Italic = true; b.RunDefaults.FontSize = Points(ReportStyles.TableCell); EmitInline(b, ctx.Body, text, ReportColours.Faint, ReportStyles.TableCell); },
                 OfficeAlignment.Left, null, new PdfParagraphStyle { LeftIndent = Points(12), SpacingAfter = Points(4), LineSpacing = Leading(1.4, ReportStyles.TableCell) });
 
         // -- callouts (InfoBox / AlertBox / ClearBox) --
@@ -884,8 +907,8 @@ namespace CIPP.Reporting
         private const double AlertGap = 16;      // space after an AlertBox (client alertBox marginBottom 16)
         private const double SectionGap = 12;    // space before a new section's heading (client section marginBottom 12)
 
-        private static PdfTextRun Run(string text, string colour, double size, bool bold = false, bool italic = false, bool underline = false, bool strike = false)
-            => new(San(text), bold, underline, Pdf(colour), italic, strike, Points(size));
+        private static PdfTextRun Run(ReportFace? face, string text, string colour, double size, bool bold = false, bool italic = false, bool underline = false, bool strike = false)
+            => NewRun(face, San(text), bold, underline, Pdf(colour), italic, strike, size);
 
         // The brand tint for the three report emoji when they fall back to the monochrome font (no colour
         // image bundled); every other emoji renders untinted. Null for anything that is not a report emoji.
@@ -941,7 +964,7 @@ namespace CIPP.Reporting
         // Emit text as OfficeIMO runs for table-cell content (callouts): each emoji becomes an inline colour-
         // image run (or a monochrome glyph run when no image is bundled), the rest keeps the given colour and
         // marks. A monochrome glyph carries no weight or decoration of its own, so it is emitted plain.
-        private static void EmitRuns(List<PdfTextRun> dest, string text, string colour, double size,
+        private static void EmitRuns(List<PdfTextRun> dest, ReportFace? face, string text, string colour, double size,
             bool bold = false, bool italic = false, bool underline = false, bool strike = false,
             double? emojiSize = null, double? emojiOffset = null)
         {
@@ -952,7 +975,7 @@ namespace CIPP.Reporting
             // A cell line is seated on its tallest ascent, so a cell emoji is dropped to the text's ascent and
             // never lowers its line.
             var es = emojiSize ?? size;
-            var eo = emojiOffset ?? es * (CellAscent - 1);
+            var eo = emojiOffset ?? es * (Ascent(face) - 1);
             foreach (var seg in SegmentEmoji(San(text)))
             {
                 switch (seg.Kind)
@@ -961,10 +984,10 @@ namespace CIPP.Reporting
                         dest.Add(PdfTextRun.Inline(new PdfInlineImage(seg.Image!, Points(es), Points(es), seg.Text, OfficeImageFit.Contain, Points(eo))));
                         break;
                     case EmojiSegKind.Mono:
-                        dest.Add(new PdfTextRun(seg.Text, false, false, Pdf(seg.Tint ?? colour), false, false, Points(size)));
+                        dest.Add(NewRun(null, seg.Text, false, false, Pdf(seg.Tint ?? colour), false, false, size));
                         break;
                     default:
-                        dest.Add(new PdfTextRun(seg.Text, bold, underline, Pdf(colour), italic, strike, Points(size)));
+                        dest.Add(NewRun(face, seg.Text, bold, underline, Pdf(colour), italic, strike, size));
                         break;
                 }
             }
@@ -974,24 +997,24 @@ namespace CIPP.Reporting
         // and weight, so a body cell like "ok ✅" shows a colour glyph rather than a monochrome one.
         private const double TableHeaderLine = 14 / 1.3;
 
-        private static PdfTableCell CellRuns(string text, string colour, bool bold = false, bool italic = false, double? size = null)
+        private static PdfTableCell CellRuns(ReportFace? face, string text, string colour, bool bold = false, bool italic = false, double? size = null)
         {
             var runs = new List<PdfTextRun>();
-            EmitRuns(runs, text, colour, size ?? ReportStyles.TableCell, bold, italic);
+            EmitRuns(runs, face, text, colour, size ?? ReportStyles.TableCell, bold, italic);
             return new PdfTableCell(runs);
         }
 
         // Emit inline text (with colour-image emoji) into a paragraph builder. For callers that compose on a
         // builder outside the component kit - the page header title/subtitle in ReportPdf.
-        public static void EmitInline(PdfParagraph b, string text, string colour, double size, bool bold = false)
-            => EmitToBuilder(b, San(text), colour, size, bold);
+        internal static void EmitInline(PdfParagraph b, ReportFace? face, string text, string colour, double size, bool bold = false)
+            => EmitToBuilder(b, face, San(text), colour, size, bold);
 
         // Convert parsed inline runs to OfficeIMO runs at a callout's size/colour, marks carried through,
         // with kept emoji split into their own tinted runs.
-        private static IEnumerable<PdfTextRun> ToPdfRuns(IEnumerable<TextRun> runs, string colour, double size)
+        private static IEnumerable<PdfTextRun> ToPdfRuns(ReportFace? face, IEnumerable<TextRun> runs, string colour, double size)
         {
             var dest = new List<PdfTextRun>();
-            foreach (var r in runs) EmitRuns(dest, r.Text, colour, size, r.Bold, r.Italic, r.Underline, r.Strike);
+            foreach (var r in runs) EmitRuns(dest, face, r.Text, colour, size, r.Bold, r.Italic, r.Underline, r.Strike);
             return dest;
         }
 
@@ -1003,13 +1026,13 @@ namespace CIPP.Reporting
             var outRuns = new List<PdfTextRun>();
             void AddLine(IEnumerable<PdfTextRun> lineRuns)
             {
-                if (outRuns.Count > 0) outRuns.Add(Run("\n", colour, size));
+                if (outRuns.Count > 0) outRuns.Add(Run(ctx.Body, "\n", colour, size));
                 outRuns.AddRange(lineRuns);
             }
             if (lines)
             {
                 foreach (var ln in San(content).Replace("\r\n", "\n").Split('\n'))
-                    AddLine(ToPdfRuns(ReportMarkdown.MarkdownRuns(ln), colour, size));
+                    AddLine(ToPdfRuns(ctx.Body, ReportMarkdown.MarkdownRuns(ln), colour, size));
             }
             else
             {
@@ -1018,23 +1041,23 @@ namespace CIPP.Reporting
                     switch (node.Type)
                     {
                         case "paragraph":
-                            AddLine(ToPdfRuns(node.Get<List<TextRun>>("runs") ?? new List<TextRun>(), colour, size));
+                            AddLine(ToPdfRuns(ctx.Body, node.Get<List<TextRun>>("runs") ?? new List<TextRun>(), colour, size));
                             break;
                         case "bullets":
-                            foreach (var s in StringItems(node)) AddLine(new[] { Run("•  " + s, colour, size) });
+                            foreach (var s in StringItems(node)) AddLine(new[] { Run(ctx.Body, "•  " + s, colour, size) });
                             break;
                         case "numbered":
                             var n = (int)(node.Num("start") ?? 1);
-                            foreach (var s in StringItems(node)) AddLine(new[] { Run($"{n++}.  " + s, colour, size) });
+                            foreach (var s in StringItems(node)) AddLine(new[] { Run(ctx.Body, $"{n++}.  " + s, colour, size) });
                             break;
                         default:
                             var t = node.Str("content") ?? node.Str("text");
-                            if (!string.IsNullOrEmpty(t)) AddLine(ToPdfRuns(ReportMarkdown.MarkdownRuns(t), colour, size));
+                            if (!string.IsNullOrEmpty(t)) AddLine(ToPdfRuns(ctx.Body, ReportMarkdown.MarkdownRuns(t), colour, size));
                             break;
                     }
                 }
             }
-            if (outRuns.Count == 0) outRuns.Add(Run(" ", colour, size));
+            if (outRuns.Count == 0) outRuns.Add(Run(ctx.Body, " ", colour, size));
             return outRuns;
         }
 
@@ -1042,7 +1065,7 @@ namespace CIPP.Reporting
         // a tight body line height), or a single body row when untitled. One bordered cell stack lets the
         // title/body gap and the body line spacing each be set exactly - a single cell forces one uniform
         // line advance (the title can't get its own margin), and a panel's leading can't be set at all.
-        private static List<PdfTableCell[]> CalloutRows(string? title, string titleColour, double titleSize, List<PdfTextRun> bodyRuns, double bodySize)
+        private static List<PdfTableCell[]> CalloutRows(ReportFace? face, string? title, string titleColour, double titleSize, List<PdfTextRun> bodyRuns, double bodySize, double borderWidth)
         {
             // One cell, one row: a multi-row table always draws a divider between rows (OfficeIMO borders are
             // a grid), so title and body live in the same cell. A no-break space ends the title line at the
@@ -1050,9 +1073,9 @@ namespace CIPP.Reporting
             var runs = new List<PdfTextRun>();
             if (!string.IsNullOrEmpty(title))
             {
-                EmitRuns(runs, title!, titleColour, titleSize, bold: true);
-                runs.Add(Run("\u00A0", titleColour, TitleLine(titleSize, bodySize)));
-                runs.Add(Run("\n", titleColour, bodySize));
+                EmitRuns(runs, face, title!, titleColour, titleSize, bold: true);
+                runs.Add(Run(face, "\u00A0", titleColour, TitleLine(titleSize, bodySize, Ascent(face), borderWidth)));
+                runs.Add(Run(face, "\n", titleColour, bodySize));
             }
             runs.AddRange(bodyRuns);
             return new List<PdfTableCell[]> { new[] { new PdfTableCell(runs) } };
@@ -1061,23 +1084,26 @@ namespace CIPP.Reporting
         // A cell line is LineHeight (1.4 here) x its largest run tall, with its baseline CellAscent x that size
         // under the line top. The client steps from the title's baseline to the body's by the title's 14pt page
         // line plus its 6pt marginBottom, less the 0.9x-size baseline difference of the two; this is the title
-        // line size that gives that step over a body line.
-        private static double TitleLine(double titleSize, double bodySize)
-            => (14 + 6 - 0.9 * (titleSize - bodySize) - CellAscent * bodySize) / (1.4 - CellAscent);
+        // line size that gives that step over a body line. A font with a tall ascent would need a line taller
+        // than the room above the title's baseline (padding cannot be negative), so the line stops there and
+        // the body sits a little closer to the title.
+        private static double TitleLine(double titleSize, double bodySize, double ascent, double borderWidth)
+            => Math.Min((14 + 6 - 0.9 * (titleSize - bodySize) - ascent * bodySize) / (1.4 - ascent), (CalloutPadY + borderWidth + 0.9 * titleSize) / ascent);
 
-        private static PdfTableStyle CalloutStyle(string bgHex, string? stripeHex, double stripeWidth, string borderHex, double borderWidth, double bodySize, double firstSize, bool keepTogether = true)
+        private static PdfTableStyle CalloutStyle(string bgHex, string? stripeHex, double stripeWidth, string borderHex, double borderWidth, double bodySize, double firstSize, ReportFace? face, bool keepTogether = true)
         {
+            var ascent = Ascent(face);
             // The client pads 12 inside the border (the stripe, on the left) and sets a line's baseline 0.9x its
             // size under the line top; OfficeIMO sets a cell's first baseline CellAscent x its first line's size
             // under its padding, and ends the cell CellAscent x the body size above the last line's foot. The
             // top and bottom pads carry the difference, so every line lands where the client's does.
-            var firstLine = firstSize > bodySize ? TitleLine(firstSize, bodySize) : bodySize;
+            var firstLine = firstSize > bodySize ? TitleLine(firstSize, bodySize, ascent, borderWidth) : bodySize;
             var padding = new PdfCellPadding
             {
                 Left = Points(CalloutPadX + (stripeHex is null ? borderWidth : stripeWidth)),
                 Right = Points(CalloutPadX + borderWidth),
-                Top = Points(CalloutPadY + borderWidth + 0.9 * firstSize - CellAscent * firstLine),
-                Bottom = Points(CalloutPadY + borderWidth - (0.9 - CellAscent) * bodySize),
+                Top = Points(Math.Max(0, CalloutPadY + borderWidth + 0.9 * firstSize - ascent * firstLine)),
+                Bottom = Points(CalloutPadY + borderWidth - (0.9 - ascent) * bodySize),
             };
             // Single cell -> the table's BorderWidth draws just the perimeter box (no interior grid). The left
             // edge is overridden with the accent stripe via a per-cell LeftBorder when the callout has one.
@@ -1126,20 +1152,20 @@ namespace CIPP.Reporting
                 + CalloutPadY + borderWidth - (0.9 - CellAscent) * bodySize;
             if (!string.IsNullOrEmpty(title))
             {
-                height += WrappedLines(San(title!), textWidth, titleSize, bold: true) * titleSize * leading;
+                height += WrappedLines(San(title!), textWidth, titleSize, bold: true, ctx.Body) * titleSize * leading;
                 // Title/body gap matches CalloutRows: a sized nbsp plus a body-size newline.
                 height += 14 + 6 - 0.9 * (titleSize - bodySize);
             }
             if (lines)
             {
                 foreach (var ln in San(content).Replace("\r\n", "\n").Split('\n'))
-                    height += Math.Max(1, WrappedLines(ln, textWidth, bodySize, bold: false)) * bodySize * leading;
+                    height += Math.Max(1, WrappedLines(ln, textWidth, bodySize, bold: false, ctx.Body)) * bodySize * leading;
             }
             else
             {
                 // Markdown is flattened to lines at draw time; counting the source as wrapped body text is a
                 // slight over-estimate (marks add no height), which prefers splitting over throwing.
-                height += Math.Max(1, WrappedLines(San(content), textWidth, bodySize, bold: false)) * bodySize * leading;
+                height += Math.Max(1, WrappedLines(San(content), textWidth, bodySize, bold: false, ctx.Body)) * bodySize * leading;
             }
             return height < ctx.ContentHeight - 2;
         }
@@ -1156,8 +1182,8 @@ namespace CIPP.Reporting
             var body = CalloutBodyRuns(ctx, content, lines, ReportStyles.InfoText, ctx.Theme.Palette["subtitle"]);
             var firstSize = string.IsNullOrEmpty(title) ? ReportStyles.InfoText : ReportStyles.InfoTitle;
             var keep = CalloutFitsOnPage(ctx, title, content, lines, ReportStyles.InfoTitle, ReportStyles.InfoText, 4, 1);
-            item.AddTable(CalloutRows(title, titleColour, ReportStyles.InfoTitle, body, ReportStyles.InfoText), OfficeAlignment.Left,
-                CalloutStyle(bg, accent, 4, ReportColours.Line, 1, ReportStyles.InfoText, firstSize, keep));
+            item.AddTable(CalloutRows(ctx.Body, title, titleColour, ReportStyles.InfoTitle, body, ReportStyles.InfoText, 1), OfficeAlignment.Left,
+                CalloutStyle(bg, accent, 4, ReportColours.Line, 1, ReportStyles.InfoText, firstSize, ctx.Body, keep));
             item.Spacer(Points(CalloutGap));
         }
 
@@ -1184,8 +1210,8 @@ namespace CIPP.Reporting
             var firstSize = string.IsNullOrEmpty(title) ? ReportStyles.AlertText : ReportStyles.AlertTitle;
             // AlertBox has no left stripe: left chrome is the 2pt border (same as CalloutStyle).
             var keep = CalloutFitsOnPage(ctx, title, content, lines, ReportStyles.AlertTitle, ReportStyles.AlertText, 2, 2);
-            item.AddTable(CalloutRows(title, accent, ReportStyles.AlertTitle, body, ReportStyles.AlertText), OfficeAlignment.Left,
-                CalloutStyle(ReportColours.AlertBg, null, 0, accent, 2, ReportStyles.AlertText, firstSize, keep));
+            item.AddTable(CalloutRows(ctx.Body, title, accent, ReportStyles.AlertTitle, body, ReportStyles.AlertText, 2), OfficeAlignment.Left,
+                CalloutStyle(ReportColours.AlertBg, null, 0, accent, 2, ReportStyles.AlertText, firstSize, ctx.Body, keep));
             item.Spacer(Points(AlertGap));
         }
 
@@ -1199,14 +1225,14 @@ namespace CIPP.Reporting
         {
             item.Spacer(Points(4));
             var body = ctx.Theme.Palette["body"];
-            item.AddParagraph(b => { b.RunDefaults.FontSize = Points(ReportStyles.Body); EmitToBuilder(b, San(text), body, ReportStyles.Body); },
+            item.AddParagraph(b => { b.RunDefaults.FontSize = Points(ReportStyles.Body); EmitToBuilder(b, ctx.Body, San(text), body, ReportStyles.Body); },
                 OfficeAlignment.Left, null, new PdfParagraphStyle { LeftIndent = Points(12), LineSpacing = Leading(1.3, ReportStyles.Body), SpacingAfter = Points(0) });
         }
 
         // Write text into a paragraph builder: emoji as inline colour images (or a monochrome glyph), the
         // rest as coloured text - the paragraph equivalent of EmitRuns, for contexts that compose directly
         // on a PdfParagraph.
-        private static void EmitToBuilder(PdfParagraph b, string text, string colour, double size, bool bold = false)
+        private static void EmitToBuilder(PdfParagraph b, ReportFace? face, string text, string colour, double size, bool bold = false)
         {
             foreach (var seg in SegmentEmoji(text))
             {
@@ -1216,10 +1242,10 @@ namespace CIPP.Reporting
                         b.AddInlineImage(seg.Image!, Points(size), Points(size), seg.Text, OfficeImageFit.Contain, Points(EmojiOffset(size)));
                         break;
                     case EmojiSegKind.Mono:
-                        b.RunDefaults.Bold = false; b.RunDefaults.Color = Pdf(seg.Tint ?? colour); b.AddText(seg.Text);
+                        b.RunDefaults.Bold = false; b.RunDefaults.Color = Pdf(seg.Tint ?? colour); Text(b, null, seg.Text);
                         break;
                     default:
-                        b.RunDefaults.Bold = bold; b.RunDefaults.Color = Pdf(colour); b.AddText(seg.Text);
+                        b.RunDefaults.Bold = bold; b.RunDefaults.Color = Pdf(colour); Text(b, face, seg.Text);
                         break;
                 }
             }
@@ -1261,8 +1287,8 @@ namespace CIPP.Reporting
             var firstSize = string.IsNullOrEmpty(title) ? ReportStyles.InfoText : ReportStyles.InfoTitle;
             // Column width is unknown here; short column callouts keep together (client). A rare oversized
             // one still hits the full-width InfoBox path in practice - column items are captions.
-            col.AddTable(CalloutRows(title, titleColour, ReportStyles.InfoTitle, body, ReportStyles.InfoText), OfficeAlignment.Left,
-                CalloutStyle(bg, accent, 4, ReportColours.Line, 1, ReportStyles.InfoText, firstSize));
+            col.AddTable(CalloutRows(ctx.Body, title, titleColour, ReportStyles.InfoTitle, body, ReportStyles.InfoText, 1), OfficeAlignment.Left,
+                CalloutStyle(bg, accent, 4, ReportColours.Line, 1, ReportStyles.InfoText, firstSize, ctx.Body));
         }
 
         // Series colour for a chart entry: its own colour, else the theme series cycled by index.
@@ -1294,8 +1320,8 @@ namespace CIPP.Reporting
             {
                 var label = San((ReportNode.RowStr(s, "label") ?? string.Empty).ToUpperInvariant());
                 var caption = ReportNode.RowStr(s, "caption");
-                var h = StatLine * WrappedLines(label, valueWidth, ReportStyles.StatLabel, bold: true);
-                return string.IsNullOrEmpty(caption) ? h : h + 4 + StatLine * WrappedLines(San(caption), valueWidth, ReportStyles.StatCaption, bold: false);
+                var h = StatLine * WrappedLines(label, valueWidth, StatLabelSize(label, valueWidth, ctx.Body), bold: true, ctx.Body);
+                return string.IsNullOrEmpty(caption) ? h : h + 4 + StatLine * WrappedLines(San(caption), valueWidth, ReportStyles.StatCaption, bold: false, ctx.Body);
             }).ToList();
             var tallest = textHeights.Max();
             item.Row(r =>
@@ -1324,17 +1350,26 @@ namespace CIPP.Reporting
         // a table size of StatLine / StatLeading makes every other line (a label, a wrapped label line, a
         // caption) the 14pt page line.
         private const double StatLine = 14;
-        private const double StatLeading = (ReportStyles.StatNumber * 1.15 + 7 + 0.9 * (ReportStyles.StatLabel - ReportStyles.StatNumber)
-            + CellAscent * (ReportStyles.StatNumber - ReportStyles.StatLabel)) / ReportStyles.StatNumber;
+        private static double StatLeading(double ascent) => (ReportStyles.StatNumber * 1.15 + 7 + 0.9 * (ReportStyles.StatLabel - ReportStyles.StatNumber)
+            + ascent * (ReportStyles.StatNumber - ReportStyles.StatLabel)) / ReportStyles.StatNumber;
         // A caption's line is sized, by the line break that ends it, to sit 4pt under the label's 14pt line.
-        private const double StatCaptionLine = ReportStyles.StatLabel + 4 / CellAscent;
+        private static double StatCaptionLine(double ascent) => ReportStyles.StatLabel + 4 / ascent;
+
+        // The stat label's font size: 7pt, or smaller when its longest word would not fit the card, which
+        // OfficeIMO would otherwise break inside the word.
+        private static double StatLabelSize(string label, double width, ReportFace? face)
+        {
+            var widest = 0.0;
+            foreach (var word in label.Split(' ')) widest = Math.Max(widest, TextEm(word, bold: true, face));
+            return widest * ReportStyles.StatLabel <= width ? ReportStyles.StatLabel : width / widest;
+        }
 
         // Helvetica and Helvetica-Bold advance widths (per 1000 em) for the WinAnsi code points ' '..U+00FF, the
         // metrics OfficeIMO lays the standard font out with (the oblique faces share them): ASCII, then 0x7F-0x9F
         // (the cp1252 specials, which TextEm reaches through WinAnsiSpecials), then Latin-1. The accented
         // capitals are as wide as their base letters (up to 778), so pricing them at a flat 556 let a cover line
         // be packed past its box and cut off mid-word. Anything outside WinAnsi still counts as a digit-wide 556.
-        private static readonly int[] HelveticaWidths =
+        private static readonly double[] HelveticaWidths =
         {
             278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556,
             556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778,
@@ -1349,7 +1384,7 @@ namespace CIPP.Reporting
             556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278, 556, 556, 556, 556, 556, 556, 556,
             584, 611, 556, 556, 556, 556, 500, 556, 500,
         };
-        private static readonly int[] HelveticaBoldWidths =
+        private static readonly double[] HelveticaBoldWidths =
         {
             278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556,
             556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778,
@@ -1367,7 +1402,7 @@ namespace CIPP.Reporting
 
         // What cp1252 puts at 0x80..0x9F (its five unassigned bytes kept as themselves), so a curly quote, dash
         // or bullet finds its WinAnsi width.
-        private const string WinAnsiSpecials = "\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178";
+        internal const string WinAnsiSpecials = "\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178";
 
         // A character's code in WinAnsi, the standard fonts' encoding (the cp1252 specials at 0x80..0x9F, anything
         // else its Latin-1 byte), or -1 when WinAnsi has no code for it.
@@ -1377,10 +1412,10 @@ namespace CIPP.Reporting
             return special >= 0 ? 0x80 + special : ch <= 0xFF ? ch : -1;
         }
 
-        // A run of text's advance in em.
-        internal static double TextEm(string s, bool bold)
+        // A run of text's advance in em, in the face it is drawn in (null: Helvetica). Faux bold advances as regular.
+        internal static double TextEm(string s, bool bold, ReportFace? face)
         {
-            var widths = bold ? HelveticaBoldWidths : HelveticaWidths;
+            var widths = face is null ? (bold ? HelveticaBoldWidths : HelveticaWidths) : bold ? face.Bold : face.Regular;
             var em = 0.0;
             foreach (var ch in s)
             {
@@ -1392,17 +1427,17 @@ namespace CIPP.Reporting
 
         // How many lines `text` takes in a column `width` points wide: each '\n' line word-wrapped greedily,
         // a word wider than the column broken across as many lines as it fills.
-        internal static int WrappedLines(string text, double width, double size, bool bold)
+        internal static int WrappedLines(string text, double width, double size, bool bold, ReportFace? face)
         {
             var lines = 0;
-            var space = 0.278 * size;
+            var space = TextEm(" ", bold, face) * size;
             foreach (var line in text.Replace("\r", "").Split('\n'))
             {
                 lines++;
                 var x = 0.0;
                 foreach (var word in line.Split(' '))
                 {
-                    var w = TextEm(word, bold) * size;
+                    var w = TextEm(word, bold, face) * size;
                     if (x > 0 && x + space + w > width) { lines++; x = 0; }
                     else if (x > 0) x += space;
                     var extra = Math.Max(0, (int)Math.Ceiling(w / width) - 1);
@@ -1416,10 +1451,10 @@ namespace CIPP.Reporting
         // `text` broken into the lines WrappedLines counts: greedy word wrap, with a word wider than the
         // column cut where it fills a line (never inside a surrogate pair). `tracking` is the client's
         // letterSpacing, which react-pdf adds after every character when it decides where a line breaks.
-        internal static List<string> WrapLines(string text, double width, double size, bool bold, double tracking = 0)
+        internal static List<string> WrapLines(string text, double width, double size, bool bold, ReportFace? face, double tracking = 0)
         {
             var lines = new List<string>();
-            double Em(string s) => TextEm(s, bold) * size + tracking * s.Length;
+            double Em(string s) => TextEm(s, bold, face) * size + tracking * s.Length;
             foreach (var para in text.Replace("\r", "").Split('\n'))
             {
                 var line = string.Empty;
@@ -1446,15 +1481,15 @@ namespace CIPP.Reporting
         // The client lets a long figure run into the card's padding; the kit would break it inside the
         // digits ("SEK 105,62" / "6"), so it scales the figure down to fit instead. A shrunk figure keeps
         // one 20pt space (StatCard's strut), so that space is left out of the scaling. An emoji is 0.55em.
-        private const double SpaceEm = 0.278;
-        private static double StatValueSize(string value, double maxWidth)
+        private static double StatValueSize(string value, double maxWidth, ReportFace? face)
         {
             var em = 0.0;
             foreach (var seg in SegmentEmoji(San(value)))
-                em += seg.Kind == EmojiSegKind.Text ? TextEm(seg.Text, bold: true) : 0.55;
+                em += seg.Kind == EmojiSegKind.Text ? TextEm(seg.Text, bold: true, face) : 0.55;
             if (em * ReportStyles.StatNumber <= maxWidth) return ReportStyles.StatNumber;
-            var scaled = StatStrutAt(value) >= 0 ? em - SpaceEm : em;
-            return Math.Max(ReportStyles.StatLabel, (maxWidth - SpaceEm * ReportStyles.StatNumber) / scaled);
+            var spaceEm = TextEm(" ", bold: true, face);
+            var scaled = StatStrutAt(value) >= 0 ? em - spaceEm : em;
+            return Math.Max(ReportStyles.StatLabel, (maxWidth - spaceEm * ReportStyles.StatNumber) / scaled);
         }
 
         // Where a shrunk figure's 20pt strut goes: its first space ("KRW 13,580,460"), else -1 (appended).
@@ -1472,35 +1507,38 @@ namespace CIPP.Reporting
             // a line by its text runs, so the strut keeps the 20pt line - the card keeps its height, the label
             // stays level with the sibling cards' and the figure sits on their baseline. A figure with no
             // space gets the strut after it.
-            var size = StatValueSize(value, valueWidth);
+            var face = ctx.Body;
+            var ascent = Ascent(face);
+            var leading = StatLeading(ascent);
+            var size = StatValueSize(value, valueWidth, face);
             if (size < ReportStyles.StatNumber)
             {
                 var at = StatStrutAt(value);
                 var head = at < 0 ? value : value[..at];
-                EmitRuns(runs, head, colour, size, bold: true, emojiSize: size * 0.55, emojiOffset: size * -0.18);
-                runs.Add(new PdfTextRun("\u00A0", true, false, Pdf(colour), false, false, Points(ReportStyles.StatNumber)));
-                if (at >= 0) EmitRuns(runs, value[(at + 1)..], colour, size, bold: true, emojiSize: size * 0.55, emojiOffset: size * -0.18);
+                EmitRuns(runs, face, head, colour, size, bold: true, emojiSize: size * 0.55, emojiOffset: size * -0.18);
+                runs.Add(NewRun(face, "\u00A0", true, false, Pdf(colour), false, false, ReportStyles.StatNumber));
+                if (at >= 0) EmitRuns(runs, face, value[(at + 1)..], colour, size, bold: true, emojiSize: size * 0.55, emojiOffset: size * -0.18);
             }
             else
             {
-                EmitRuns(runs, value, colour, size, bold: true, emojiSize: size * 0.55, emojiOffset: size * -0.18);
+                EmitRuns(runs, face, value, colour, size, bold: true, emojiSize: size * 0.55, emojiOffset: size * -0.18);
             }
-            runs.Add(Run("\n", colour, ReportStyles.StatNumber));
-            EmitRuns(runs, label, ReportColours.Muted, ReportStyles.StatLabel, bold: true);
+            runs.Add(Run(face, "\n", colour, ReportStyles.StatNumber));
+            EmitRuns(runs, face, label, ReportColours.Muted, StatLabelSize(San(label), valueWidth, face), bold: true);
             var lastLine = ReportStyles.StatLabel;
             if (!string.IsNullOrEmpty(caption))
             {
-                runs.Add(Run("\n", ctx.Theme.Palette["subtitle"], ReportStyles.StatCaption));
-                EmitRuns(runs, caption!, ctx.Theme.Palette["subtitle"], ReportStyles.StatCaption);
-                runs.Add(Run("\n", ctx.Theme.Palette["subtitle"], StatCaptionLine));
-                lastLine = StatCaptionLine;
+                runs.Add(Run(face, "\n", ctx.Theme.Palette["subtitle"], ReportStyles.StatCaption));
+                EmitRuns(runs, face, caption!, ctx.Theme.Palette["subtitle"], ReportStyles.StatCaption);
+                runs.Add(Run(face, "\n", ctx.Theme.Palette["subtitle"], StatCaptionLine(ascent)));
+                lastLine = StatCaptionLine(ascent);
             }
             var rows = new List<PdfTableCell[]> { new[] { new PdfTableCell(runs) } };
             var style = new PdfTableStyle
             {
                 HeaderRowCount = 0,
-                FontSize = Points(StatLine / StatLeading),
-                LineHeight = StatLeading,
+                FontSize = Points(StatLine / leading),
+                LineHeight = leading,
                 BorderColor = Pdf(ReportColours.Line),
                 BorderWidth = Points(1),
                 CornerRadius = Points(CardCornerRadius),  // softly rounded card; top accent bar is clipped to the rounded corners
@@ -1515,9 +1553,9 @@ namespace CIPP.Reporting
                     [(0, 0)] = new PdfCellPadding
                     {
                         Left = Points(StatPadX), Right = Points(StatPadX),
-                        Top = Points(3 + 10 + 0.9 * ReportStyles.StatNumber - CellAscent * ReportStyles.StatNumber),
+                        Top = Points(Math.Max(0, 3 + 10 + 0.9 * ReportStyles.StatNumber - ascent * ReportStyles.StatNumber)),
                         Bottom = Points(10 + 1 + StatLine - 0.9 * ReportStyles.StatLabel
-                            - (StatLeading * Math.Max(StatLine / StatLeading, lastLine) - CellAscent * lastLine) + stretch),
+                            - (leading * Math.Max(StatLine / leading, lastLine) - ascent * lastLine) + stretch),
                     },
                 },
                 Alignments = new List<OfficeAlignment> { OfficeAlignment.Center },
@@ -1552,9 +1590,9 @@ namespace CIPP.Reporting
                 {
                     new[]
                     {
-                        CellRuns(label, ctx.Theme.Palette["body"], bold: true),
+                        CellRuns(ctx.Body, label, ctx.Theme.Palette["body"], bold: true),
                         new PdfTableCell(string.Empty),
-                        CellRuns(display!, ReportColours.Body, bold: true),
+                        CellRuns(ctx.Body, display!, ReportColours.Body, bold: true),
                     },
                 };
                 var style = new PdfTableStyle
@@ -1570,8 +1608,8 @@ namespace CIPP.Reporting
                     VerticalAlignments = new List<PdfCellVerticalAlign> { PdfCellVerticalAlign.Middle, PdfCellVerticalAlign.Middle, PdfCellVerticalAlign.Middle },
                     CellFills = new Dictionary<(int, int), OfficeColor> { [(0, 1)] = Pdf(ReportColours.Line) },
                     CellDataBars = new Dictionary<(int, int), PdfCellDataBar> { [(0, 1)] = new PdfCellDataBar { Color = Pdf(colour), Ratio = pct, StartRatio = 0 } },
-                    // The row is laid out on the document's 11pt line with the 8pt runs seated where an 11pt one is.
-                    RowBaselineOffset = Points(-CellAscent * (FlowBaseSize - ReportStyles.TableCell)),
+                    // The row is laid out on the document's 11pt line with the 8pt runs seated where an 11pt Helvetica one is.
+                    RowBaselineOffset = Points(-CellAscent * (FlowBaseSize - ReportStyles.TableCell) + (Ascent(ctx.Body) - CellAscent) * ReportStyles.TableCell),
                 };
                 item.AddTable(rows, OfficeAlignment.Left, style);
                 item.Spacer(Points(6));
@@ -1599,14 +1637,14 @@ namespace CIPP.Reporting
             => v == Math.Floor(v) ? ((long)v).ToString(CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture);
 
         // Positioned text into an OfficeDrawing at an explicit size/colour/alignment (AddText takes the
-        // size via the font, so every label supplies a Helvetica OfficeFontInfo).
-        private static void AddT(OfficeDrawing dw, string text, double x, double y, double w, double h,
+        // size via the font; an uploaded family is found by name among the document's named families).
+        private static void AddT(OfficeDrawing dw, ReportFace? face, string text, double x, double y, double w, double h,
             double size, string colourHex, OfficeTextAlignment align, bool bold = false, bool wrap = false, double? lineHeight = null)
             // The extended overload's wrapText makes a long block (the cover subtitle) fold inside its box
             // instead of overrunning the page; the short overload leaves WrapText off (read-only afterwards).
             // `lineHeight` is the line pitch in points (null: 1.2x the size).
-            => dw.AddText(text, x, y, w, h,
-                new OfficeFontInfo("Helvetica", size, bold ? OfficeFontStyle.Bold : OfficeFontStyle.Regular),
+            => dw.AddText(face is null ? text : face.Drawable(text), x, y, w, h,
+                new OfficeFontInfo(face?.Family ?? "Helvetica", size, bold ? OfficeFontStyle.Bold : OfficeFontStyle.Regular),
                 OC(colourHex), align, lineHeight: lineHeight, wrapText: wrap);
 
         public static void Chart(ReportContext ctx, PdfContentBuilder item, string? kind, List<object?> data,
@@ -1632,7 +1670,7 @@ namespace CIPP.Reporting
                 colour: SeriesColour(ctx, ReportNode.RowStr(d, "colour"), i))).ToList();
 
             // A donut grows past the 200pt canvas only when its legend packs into more rows than fit it.
-            var viewH = k == "donut" && entries.Count > 0 ? DonutViewHeight(entries, vw) : ChartViewH;
+            var viewH = k == "donut" && entries.Count > 0 ? DonutViewHeight(entries, vw, ctx.Body) : ChartViewH;
             var captionTop = plotTop + viewH + ChartCanvasGap + captionGap;
             var totalH = (hasCaption ? captionTop + captionH : plotTop + viewH + ChartCanvasGap) + pad + border;
 
@@ -1641,16 +1679,16 @@ namespace CIPP.Reporting
             frame.FillColor = OC(ReportColours.White); frame.StrokeColor = OC(ReportColours.Line); frame.StrokeWidth = 1;
             dw.AddShape(frame, 0, 0);
             if (hasTitle)
-                AddT(dw, San(title!), 0, border + pad, w, titleH, ChartTitleSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Center, true);
+                AddT(dw, ctx.Body, San(title!), 0, border + pad, w, titleH, ChartTitleSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Center, true);
 
             if (entries.Count == 0)
-                AddT(dw, "No data available for this chart.", 0, plotTop + viewH / 2 - 6, w, 12, ReportStyles.Body, ReportColours.Faint, OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, "No data available for this chart.", 0, plotTop + viewH / 2 - 6, w, 12, ReportStyles.Body, ReportColours.Faint, OfficeTextAlignment.Center);
             else if (k == "donut") DrawDonut(ctx, dw, entries, leftPad, plotTop, centreLabel, vw);
             else if (k == "trend") DrawTrend(ctx, dw, entries, leftPad, plotTop, max, vw);
             else DrawBar(ctx, dw, entries, leftPad, plotTop, vw);
 
             if (hasCaption)
-                AddT(dw, San(caption!), 0, captionTop, w, captionH, ChartCaptionSize, ctx.Theme.Palette["chart"], OfficeTextAlignment.Center, true);
+                AddT(dw, ctx.Body, San(caption!), 0, captionTop, w, captionH, ChartCaptionSize, ctx.Theme.Palette["chart"], OfficeTextAlignment.Center, true);
 
             item.Drawing(dw, OfficeAlignment.Left);
             item.Spacer(Points(20));                           // client chartContainer marginBottom
@@ -1729,9 +1767,9 @@ namespace CIPP.Reporting
                 var barRadius = Math.Min(2, Math.Min(barWidth, height) / 2);
                 var bar = OfficeShape.RoundedRectangle(barWidth, height, barRadius);
                 bar.FillColor = OC(e.colour); dw.AddShape(bar, ox + x, oy + y);
-                AddT(dw, FmtNum(e.value), ox + plotLeft + i * slot, oy + y - 11, slot, 9, ChartLabelSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, FmtNum(e.value), ox + plotLeft + i * slot, oy + y - 11, slot, 9, ChartLabelSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Center);
                 var label = e.label.Length > 14 ? e.label.Substring(0, 13) + "…" : e.label;
-                AddT(dw, San(label), ox + plotLeft + i * slot, oy + plotBottom + 5, slot, 9, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, San(label), ox + plotLeft + i * slot, oy + plotBottom + 5, slot, 9, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Center);
             }
         }
 
@@ -1739,12 +1777,16 @@ namespace CIPP.Reporting
         private const double DonutCy = 85, DonutOuterR = 60, DonutInnerR = 25, DonutLegendY = 172, LegendRowH = 14;
         private const double LegendSwatch = 8, LegendSwatchGap = 4, LegendEntryGap = 18, LegendCharW = 3.6;
 
+        // A legend label's width: the client's flat 3.6pt a character, or an uploaded font's own measure.
+        private static double LegendTextWidth(string text, ReportFace? face)
+            => face is null ? text.Length * LegendCharW : TextEm(text, bold: false, face) * ChartLabelSize;
+
         // Legend entries packed into rows that fit the given width: they flow left to right and wrap when
         // the next entry would overrun, so a narrow (half-width) donut stacks its legend rather than
         // running its labels off the edge (which OfficeIMO rejects). Shared by the height reservation and
         // the drawing so both agree on the row count.
         private static List<List<(string label, double value, string colour)>> PackLegend(
-            List<(string label, double value, string colour)> entries, double viewW)
+            List<(string label, double value, string colour)> entries, double viewW, ReportFace? face)
         {
             var budget = Math.Max(60, viewW - 20);
             var rows = new List<List<(string label, double value, string colour)>>();
@@ -1753,7 +1795,7 @@ namespace CIPP.Reporting
             foreach (var e in entries)
             {
                 var text = San($"{e.label} ({FmtNum(e.value)})");
-                var entryW = LegendSwatch + LegendSwatchGap + text.Length * LegendCharW;
+                var entryW = LegendSwatch + LegendSwatchGap + LegendTextWidth(text, face);
                 var add = (current.Count == 0 ? 0 : LegendEntryGap) + entryW;
                 if (current.Count > 0 && used + add > budget) { rows.Add(current); current = new List<(string, double, string)>(); used = 0; add = entryW; }
                 current.Add(e); used += add;
@@ -1764,9 +1806,9 @@ namespace CIPP.Reporting
 
         /// <summary>The height a donut needs: the client's 200pt canvas, which holds the ring and three legend
         /// rows (the third runs into the 8pt under it), and a row more for each legend row past that.</summary>
-        private static double DonutViewHeight(List<(string label, double value, string colour)> entries, double viewW = ChartViewW)
+        private static double DonutViewHeight(List<(string label, double value, string colour)> entries, double viewW, ReportFace? face)
         {
-            var rows = Math.Max(1, PackLegend(entries.Where(e => e.value > 0).ToList(), viewW).Count);
+            var rows = Math.Max(1, PackLegend(entries.Where(e => e.value > 0).ToList(), viewW, face).Count);
             return Math.Max(ChartViewH, DonutLegendY + (rows - 1) * LegendRowH + 4 - ChartCanvasGap);
         }
 
@@ -1776,10 +1818,10 @@ namespace CIPP.Reporting
         {
             var visible = entries.Where(e => e.value > 0).ToList();
             var total = visible.Sum(e => e.value);
-            var viewH = DonutViewHeight(entries, viewW);
+            var viewH = DonutViewHeight(entries, viewW, ctx.Body);
             if (total <= 0)
             {
-                AddT(dw, "No data available for this chart.", ox, oy + viewH / 2 - 6, viewW, 12, ReportStyles.Body, ReportColours.Faint, OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, "No data available for this chart.", ox, oy + viewH / 2 - 6, viewW, 12, ReportStyles.Body, ReportColours.Faint, OfficeTextAlignment.Center);
                 return;
             }
             // Local chart coords (0..viewW, 0..viewH); all slices share one path box placed at the chart
@@ -1805,9 +1847,9 @@ namespace CIPP.Reporting
             }
             // Total in the middle, with an optional caption under it (client centreLabel): baselines 2pt above
             // and 10pt below the centre, a text box's baseline sitting its font size under its top.
-            AddT(dw, FmtNum(total), ox + viewW / 2 - 40, oy + cy - 2 - 14, 80, 16, 14, ReportColours.Ink, OfficeTextAlignment.Center);
+            AddT(dw, ctx.Body, FmtNum(total), ox + viewW / 2 - 40, oy + cy - 2 - 14, 80, 16, 14, ReportColours.Ink, OfficeTextAlignment.Center);
             if (!string.IsNullOrEmpty(centreLabel))
-                AddT(dw, San(centreLabel!), ox + viewW / 2 - 40, oy + cy + 10 - 7, 80, 10, 7, ReportColours.Muted, OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, San(centreLabel!), ox + viewW / 2 - 40, oy + cy + 10 - 7, 80, 10, 7, ReportColours.Muted, OfficeTextAlignment.Center);
             DrawLegend(ctx, dw, visible, ox, oy, DonutLegendY, viewW);
         }
 
@@ -1816,20 +1858,20 @@ namespace CIPP.Reporting
         {
             // Rows are packed to the width (see PackLegend), each centred; a text box is clamped to what
             // is left inside the drawing so a long label never runs past the edge.
-            var packed = PackLegend(entries, viewW);
+            var packed = PackLegend(entries, viewW, ctx.Body);
             for (var row = 0; row < packed.Count; row++)
             {
                 var rowEntries = packed[row];
                 var texts = rowEntries.Select(e => San($"{e.label} ({FmtNum(e.value)})")).ToList();
-                var widths = texts.Select(t => LegendSwatch + LegendSwatchGap + t.Length * LegendCharW).ToList();
+                var widths = texts.Select(t => LegendSwatch + LegendSwatchGap + LegendTextWidth(t, ctx.Body)).ToList();
                 var x = Math.Max(6, (viewW - (widths.Sum() + LegendEntryGap * (rowEntries.Count - 1))) / 2);
                 var rowY = baseY + row * LegendRowH;
                 for (var i = 0; i < rowEntries.Count; i++)
                 {
                     var sw = OfficeShape.Rectangle(LegendSwatch, LegendSwatch); sw.FillColor = OC(rowEntries[i].colour); dw.AddShape(sw, ox + x, oy + rowY - 6);
                     var textX = x + LegendSwatch + LegendSwatchGap;
-                    var textW = Math.Max(4, Math.Min(texts[i].Length * LegendCharW + 8, viewW - textX - 2));
-                    AddT(dw, texts[i], ox + textX, oy + rowY - 6, textW, 10, ChartLabelSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Left);
+                    var textW = Math.Max(4, Math.Min(LegendTextWidth(texts[i], ctx.Body) + 8, viewW - textX - 2));
+                    AddT(dw, ctx.Body, texts[i], ox + textX, oy + rowY - 6, textW, 10, ChartLabelSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Left);
                     x += widths[i] + LegendEntryGap;
                 }
             }
@@ -1879,9 +1921,9 @@ namespace CIPP.Reporting
             var stride = (int)Math.Ceiling(entries.Count / 7.0);
             for (var i = 0; i < entries.Count; i++)
                 if (i % stride == 0)
-                    AddT(dw, San(entries[i].label), ox + pts[i].x - 20, oy + plotBottom + 8, 40, 9, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Center);
+                    AddT(dw, ctx.Body, San(entries[i].label), ox + pts[i].x - 20, oy + plotBottom + 8, 40, 9, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Center);
             foreach (var frac in new[] { 0, 0.25, 0.5, 0.75, 1.0 })
-                AddT(dw, FmtNum(Math.Round(scaleMax * frac)), ox, oy + plotBottom - frac * plotHeight - 4, plotLeft - 5, 9, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Right);
+                AddT(dw, ctx.Body, FmtNum(Math.Round(scaleMax * frac)), ox, oy + plotBottom - frac * plotHeight - 4, plotLeft - 5, 9, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Right);
         }
 
         // -- sankey (the dashboard CippSankey / nivo flow diagram) --
@@ -1926,16 +1968,16 @@ namespace CIPP.Reporting
             frame.FillColor = OC(ReportColours.White); frame.StrokeColor = OC(ReportColours.Line); frame.StrokeWidth = 1;
             dw.AddShape(frame, 0, 0);
             if (hasTitle)
-                AddT(dw, San(title!), 0, pad, w, titleH, ChartTitleSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Center, true);
+                AddT(dw, ctx.Body, San(title!), 0, pad, w, titleH, ChartTitleSize, ctx.Theme.Palette["body"], OfficeTextAlignment.Center, true);
 
             var model = BuildSankey(ctx, nodes, links, w - 2 * SankeyLabelGutter, plotH);
             if (model.Count == 0)
-                AddT(dw, "No data available for this chart.", 0, plotTop + plotH / 2 - 6, w, 12, ReportStyles.Body, ReportColours.Faint, OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, "No data available for this chart.", 0, plotTop + plotH / 2 - 6, w, 12, ReportStyles.Body, ReportColours.Faint, OfficeTextAlignment.Center);
             else
-                DrawSankey(dw, model, SankeyLabelGutter, plotTop, w - 2 * SankeyLabelGutter, w, totalH);
+                DrawSankey(dw, ctx.Body, model, SankeyLabelGutter, plotTop, w - 2 * SankeyLabelGutter, w, totalH);
 
             if (hasCaption)
-                AddT(dw, San(caption!), 0, plotTop + plotH + captionGap, w, captionH, ChartLabelSize, ctx.Theme.Palette["chart"], OfficeTextAlignment.Center);
+                AddT(dw, ctx.Body, San(caption!), 0, plotTop + plotH + captionGap, w, captionH, ChartLabelSize, ctx.Theme.Palette["chart"], OfficeTextAlignment.Center);
 
             item.Drawing(dw, OfficeAlignment.Left);
             item.Spacer(Points(12));
@@ -2071,7 +2113,7 @@ namespace CIPP.Reporting
             foreach (var n in col) n.Y = Math.Max(0, Math.Min(n.Y, plotH - n.H));
         }
 
-        private static void DrawSankey(OfficeDrawing dw, List<SankeyNode> nodes, double ox, double oy, double plotW,
+        private static void DrawSankey(OfficeDrawing dw, ReportFace? face, List<SankeyNode> nodes, double ox, double oy, double plotW,
             double boxW, double boxH)
         {
             // Ribbons first (under the node bars): a horizontal cubic band from the source's right face to the
@@ -2105,11 +2147,11 @@ namespace CIPP.Reporting
                 var label = n.Label.Length > 22 ? n.Label.Substring(0, 21) + "…" : n.Label;
                 var midY = oy + n.Y + n.H / 2 - 4;
                 if (n.X <= 0.01)
-                    AddT(dw, San(label), ox - SankeyLabelGutter, midY, SankeyLabelGutter - 5, 12, ChartLabelSize, ReportColours.Body, OfficeTextAlignment.Right);
+                    AddT(dw, face, San(label), ox - SankeyLabelGutter, midY, SankeyLabelGutter - 5, 12, ChartLabelSize, ReportColours.Body, OfficeTextAlignment.Right);
                 else if (n.X >= plotW - SankeyNodeThickness - 0.01)
-                    AddT(dw, San(label), ox + n.X + SankeyNodeThickness + 5, midY, SankeyLabelGutter - 5, 12, ChartLabelSize, ReportColours.Body, OfficeTextAlignment.Left);
+                    AddT(dw, face, San(label), ox + n.X + SankeyNodeThickness + 5, midY, SankeyLabelGutter - 5, 12, ChartLabelSize, ReportColours.Body, OfficeTextAlignment.Left);
                 else
-                    AddT(dw, San(label), ox + n.X + SankeyNodeThickness + 4, midY, 100, 12, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Left);
+                    AddT(dw, face, San(label), ox + n.X + SankeyNodeThickness + 4, midY, 100, 12, ChartLabelSize, ReportColours.Muted, OfficeTextAlignment.Left);
             }
         }
 
