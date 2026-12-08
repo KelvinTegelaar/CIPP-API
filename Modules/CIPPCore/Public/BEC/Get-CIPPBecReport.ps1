@@ -35,24 +35,46 @@ function Get-CIPPBecReport {
 
     $TablePrefix = if ($Kind -eq 'NHI') { 'Nhi' } else { 'Bec' }
     $Table = Get-CIPPTable -TableName "$($TablePrefix)Reports"
-    $Clauses = [System.Collections.Generic.List[string]]::new()
-    if ($TenantFilter -ne 'AllTenants') {
-        $Clauses.Add("PartitionKey eq '$($TenantFilter -replace "'", "''")'")
-    }
+    $Lookup = Get-CIPPTenantLookup
+
+    $ExtraClauses = [System.Collections.Generic.List[string]]::new()
     if ($CaseId) {
-        $Clauses.Add("RowKey eq '$($CaseId -replace "'", "''")'")
+        $ExtraClauses.Add("RowKey eq '$($CaseId -replace "'", "''")'")
     }
     if ($UserId) {
-        $Clauses.Add("UserId eq '$($UserId -replace "'", "''")'")
+        $ExtraClauses.Add("UserId eq '$($UserId -replace "'", "''")'")
     }
     if ($ServicePrincipalId) {
-        $Clauses.Add("ServicePrincipalId eq '$($ServicePrincipalId -replace "'", "''")'")
+        $ExtraClauses.Add("ServicePrincipalId eq '$($ServicePrincipalId -replace "'", "''")'")
     }
-    $Rows = if ($Clauses.Count -gt 0) {
-        Get-CIPPAzDataTableEntity @Table -Filter ($Clauses -join ' and ')
+
+    if ($TenantFilter -eq 'AllTenants') {
+        $Rows = if ($ExtraClauses.Count -gt 0) {
+            Get-CIPPAzDataTableEntity @Table -Filter ($ExtraClauses -join ' and ')
+        } else {
+            Get-CIPPAzDataTableEntity @Table
+        }
     } else {
-        Get-CIPPAzDataTableEntity @Table
+        $Tenant = $Lookup["$TenantFilter"]
+        $PartitionKeys = [System.Collections.Generic.List[string]]::new()
+        $SeenKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($Candidate in @($Tenant.customerId, $Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter)) {
+            if ($Candidate -and $SeenKeys.Add([string]$Candidate)) { $PartitionKeys.Add([string]$Candidate) }
+        }
+        $Found = [System.Collections.Generic.List[object]]::new()
+        $SeenCases = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($Key in $PartitionKeys) {
+            $Clauses = [System.Collections.Generic.List[string]]::new()
+            $Clauses.Add("PartitionKey eq '$($Key -replace "'", "''")'")
+            foreach ($Extra in $ExtraClauses) { $Clauses.Add($Extra) }
+            foreach ($Item in @(Get-CIPPAzDataTableEntity @Table -Filter ($Clauses -join ' and '))) {
+                if ($Item -and $SeenCases.Add([string]$Item.RowKey)) { $Found.Add($Item) }
+            }
+            if ($CaseId -and $Found.Count -gt 0) { break }
+        }
+        $Rows = $Found
     }
+
     $Rows = @($Rows | Where-Object { $_ } | Sort-Object -Property RowKey -Descending)
     foreach ($Row in $Rows) {
         foreach ($JsonProp in @('Containment')) {
@@ -61,8 +83,10 @@ function Get-CIPPBecReport {
                 try { $Row.$JsonProp = @($Row.$JsonProp | ConvertFrom-Json -ErrorAction Stop) } catch { Write-Verbose "BEC run $($Row.RowKey): $JsonProp is not valid JSON, leaving it as text" }
             }
         }
+        $RowTenant = $Lookup["$($Row.PartitionKey)"]
+        $TenantDisplay = if ($RowTenant.defaultDomainName) { [string]$RowTenant.defaultDomainName } else { [string]$Row.PartitionKey }
         $Row | Add-Member -NotePropertyName 'CaseId' -NotePropertyValue $Row.RowKey -Force
-        $Row | Add-Member -NotePropertyName 'Tenant' -NotePropertyValue $Row.PartitionKey -Force
+        $Row | Add-Member -NotePropertyName 'Tenant' -NotePropertyValue $TenantDisplay -Force
     }
     if ($CaseId) {
         $Row = $Rows | Select-Object -First 1

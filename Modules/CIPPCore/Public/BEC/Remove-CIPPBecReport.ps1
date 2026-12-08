@@ -23,16 +23,28 @@ function Remove-CIPPBecReport {
         [ValidateSet('BEC', 'NHI')][string]$Kind = 'BEC'
     )
     $TablePrefix = if ($Kind -eq 'NHI') { 'Nhi' } else { 'Bec' }
+    $Lookup = Get-CIPPTenantLookup
+    $Tenant = $Lookup["$TenantFilter"]
+    $PartitionKeys = [System.Collections.Generic.List[string]]::new()
+    $SeenKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($Candidate in @($Tenant.customerId, $Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter)) {
+        if ($Candidate -and $SeenKeys.Add([string]$Candidate)) { $PartitionKeys.Add([string]$Candidate) }
+    }
 
-    $Filter = "PartitionKey eq '$($TenantFilter -replace "'", "''")' and RowKey eq '$($CaseId -replace "'", "''")'"
+    $SafeCaseId = $CaseId -replace "'", "''"
     $Table = Get-CIPPTable -TableName "$($TablePrefix)Reports"
-    $Row = Get-CIPPAzDataTableEntity @Table -Filter $Filter | Select-Object -First 1
+    $Row = $null
+    foreach ($Key in $PartitionKeys) {
+        $Row = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($Key -replace "'", "''")' and RowKey eq '$SafeCaseId'" | Select-Object -First 1
+        if ($Row) { break }
+    }
     if (-not $Row) {
         throw [System.Management.Automation.ItemNotFoundException]::new("$Kind run $CaseId was not found for $TenantFilter")
     }
 
+    $ResultsFilter = "PartitionKey eq '$($Row.PartitionKey -replace "'", "''")' and RowKey eq '$SafeCaseId'"
     $ResultsTable = Get-CIPPTable -TableName "$($TablePrefix)Results"
-    $ResultsRow = Get-CIPPAzDataTableEntity @ResultsTable -Filter $Filter | Select-Object -First 1
+    $ResultsRow = Get-CIPPAzDataTableEntity @ResultsTable -Filter $ResultsFilter | Select-Object -First 1
     if ($ResultsRow -and $PSCmdlet.ShouldProcess("$TenantFilter/$CaseId", 'Delete BEC results row')) {
         $null = Remove-CIPPAzDataTableEntity -Force @ResultsTable -Entity $ResultsRow
     }

@@ -4,6 +4,7 @@ BeforeAll {
     function Add-CIPPAzDataTableEntity { param($Context, $Entity, [switch]$Force, [string]$OperationType, [switch]$CreateTableIfNotExists) }
     function Get-CIPPAzDataTableEntity { param($Context, $Filter, $Property, $First) }
     function Remove-CIPPAzDataTableEntity { param($Context, $Entity, [switch]$Force) }
+    function Get-CIPPTenantLookup { @{} }
     function New-CIPPAzStorageRequest { param($Service, $Resource, $Method, $Body, $ContentType) throw 'blob storage must not be touched' }
     Add-Type -Path (Join-Path $RepoRoot 'Shared/CIPPSharp/bin/CIPPSharp.dll')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Set-CIPPBecReport.ps1')
@@ -47,6 +48,28 @@ Describe 'Set-CIPPBecReport' {
         $Entity = Set-CIPPBecReport -TenantFilter 'contoso.com' -CaseId 'BEC-1' -Properties @{ Containment = @([pscustomobject]@{ At = 'x'; Actions = @('ResetPassword') }) }
         $Entity.Containment | Should -BeOfType [string]
         $Entity.Containment | Should -Match '"Actions":\["ResetPassword"\]'
+    }
+
+    It 'keys new runs by customerId when the tenant resolves' {
+        $Tenant = [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' }
+        Mock Get-CIPPTenantLookup { @{ 'contoso.com' = $Tenant; 'contoso.onmicrosoft.com' = $Tenant; '11111111-1111-1111-1111-111111111111' = $Tenant } }
+        $null = Set-CIPPBecReport -TenantFilter 'contoso.com' -CaseId 'BEC-2' -Replace -Properties @{ Status = 'Waiting' } -Results ([pscustomobject]@{ CaseId = 'BEC-2' })
+        ($script:Writes | Where-Object { $_.Table -eq 'BecReports' }).Entity.PartitionKey | Should -Be '11111111-1111-1111-1111-111111111111'
+        ($script:Writes | Where-Object { $_.Table -eq 'BecResults' }).Entity.PartitionKey | Should -Be '11111111-1111-1111-1111-111111111111'
+    }
+
+    It 'updates an existing legacy domain-keyed run in place rather than duplicating it under customerId' {
+        $Tenant = [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' }
+        Mock Get-CIPPTenantLookup { @{ 'contoso.com' = $Tenant; 'contoso.onmicrosoft.com' = $Tenant; '11111111-1111-1111-1111-111111111111' = $Tenant } }
+        Mock Get-CIPPAzDataTableEntity {
+            if ($Filter -like "*PartitionKey eq 'contoso.onmicrosoft.com'*") {
+                return [pscustomobject]@{ PartitionKey = 'contoso.onmicrosoft.com'; RowKey = 'BEC-LEGACY' }
+            }
+            $null
+        }
+        $null = Set-CIPPBecReport -TenantFilter 'contoso.com' -CaseId 'BEC-LEGACY' -Properties @{ Status = 'Completed' } -Results ([pscustomobject]@{ CaseId = 'BEC-LEGACY' })
+        ($script:Writes | Where-Object { $_.Table -eq 'BecReports' }).Entity.PartitionKey | Should -Be 'contoso.onmicrosoft.com'
+        ($script:Writes | Where-Object { $_.Table -eq 'BecResults' }).Entity.PartitionKey | Should -Be 'contoso.onmicrosoft.com'
     }
 }
 
@@ -109,6 +132,21 @@ Describe 'Get-CIPPBecReport' {
         $Run.PSObject.Properties['Results'] | Should -BeNullOrEmpty
         Should -Invoke Get-CIPPAzDataTableEntity -Times 0 -ParameterFilter { $Context.TableName -eq 'BecResults' }
     }
+
+    It 'reads both customerId-keyed and legacy initial-domain rows after a domain change and exposes the current defaultDomainName' {
+        $Tenant = [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' }
+        Mock Get-CIPPTenantLookup { @{ 'contoso.com' = $Tenant; 'contoso.onmicrosoft.com' = $Tenant; '11111111-1111-1111-1111-111111111111' = $Tenant } }
+        $script:RunRows = @(
+            [pscustomobject]@{ PartitionKey = '11111111-1111-1111-1111-111111111111'; RowKey = 'BEC-20261208000000-new111'; UserId = 'u1'; Status = 'Completed'; ETag = 'e1' }
+            [pscustomobject]@{ PartitionKey = 'contoso.onmicrosoft.com'; RowKey = 'BEC-20260825000000-old111'; UserId = 'u1'; Status = 'Completed'; ETag = 'e2' }
+        )
+        $Rows = @(Get-CIPPBecReport -TenantFilter 'contoso.com')
+        $Rows.Count | Should -Be 2
+        $Rows[0].CaseId | Should -Be 'BEC-20261208000000-new111'
+        $Rows[0].Tenant | Should -Be 'contoso.com'
+        $Rows[1].CaseId | Should -Be 'BEC-20260825000000-old111'
+        $Rows[1].Tenant | Should -Be 'contoso.com'
+    }
 }
 
 Describe 'Remove-CIPPBecReport' {
@@ -139,5 +177,20 @@ Describe 'Remove-CIPPBecReport' {
         $script:Removed[0].Table | Should -Be 'BecReports'
         Mock Get-CIPPAzDataTableEntity { $null }
         { Remove-CIPPBecReport -TenantFilter 'contoso.com' -CaseId 'BEC-x' } | Should -Throw '*was not found*'
+    }
+
+    It 'deletes a legacy domain-keyed run when called with the tenant current domain' {
+        $Tenant = [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' }
+        Mock Get-CIPPTenantLookup { @{ 'contoso.com' = $Tenant; 'contoso.onmicrosoft.com' = $Tenant; '11111111-1111-1111-1111-111111111111' = $Tenant } }
+        Mock Get-CIPPAzDataTableEntity {
+            if ($Filter -like "*PartitionKey eq 'contoso.onmicrosoft.com'*") {
+                return [pscustomobject]@{ PartitionKey = 'contoso.onmicrosoft.com'; RowKey = 'BEC-OLD'; ETag = 'e1' }
+            }
+            $null
+        }
+        Remove-CIPPBecReport -TenantFilter 'contoso.com' -CaseId 'BEC-OLD' | Should -Match 'Deleted BEC run BEC-OLD'
+        $script:Removed.Count | Should -Be 2
+        $script:Removed[0].Entity.PartitionKey | Should -Be 'contoso.onmicrosoft.com'
+        $script:Removed[1].Entity.PartitionKey | Should -Be 'contoso.onmicrosoft.com'
     }
 }

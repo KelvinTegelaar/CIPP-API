@@ -37,9 +37,27 @@ function Set-CIPPBecReport {
         [ValidateSet('BEC', 'NHI')][string]$Kind = 'BEC'
     )
     $TablePrefix = if ($Kind -eq 'NHI') { 'Nhi' } else { 'Bec' }
+    $Lookup = Get-CIPPTenantLookup
+    $Tenant = $Lookup["$TenantFilter"]
+    $PartitionKey = if ($Tenant.customerId) { [string]$Tenant.customerId } else { [string]$TenantFilter }
+
+    $Table = Get-CIPPTable -TableName "$($TablePrefix)Reports"
+    if (-not $Replace -and $Tenant.customerId) {
+        $SafeCaseId = $CaseId -replace "'", "''"
+        $Existing = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($PartitionKey -replace "'", "''")' and RowKey eq '$SafeCaseId'" -Property PartitionKey, RowKey | Select-Object -First 1
+        if (-not $Existing) {
+            $Seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            [void]$Seen.Add($PartitionKey)
+            foreach ($Candidate in @($Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter)) {
+                if (-not $Candidate -or -not $Seen.Add([string]$Candidate)) { continue }
+                $Legacy = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$(([string]$Candidate) -replace "'", "''")' and RowKey eq '$SafeCaseId'" -Property PartitionKey, RowKey | Select-Object -First 1
+                if ($Legacy) { $PartitionKey = [string]$Legacy.PartitionKey; break }
+            }
+        }
+    }
 
     $Entity = @{
-        PartitionKey = [string]$TenantFilter
+        PartitionKey = $PartitionKey
         RowKey       = [string]$CaseId
     }
     foreach ($Key in $Properties.Keys) {
@@ -59,14 +77,13 @@ function Set-CIPPBecReport {
         $ResultsTable = Get-CIPPTable -TableName "$($TablePrefix)Results"
         if ($PSCmdlet.ShouldProcess("$TenantFilter/$CaseId", 'Write BEC results row')) {
             Add-CIPPAzDataTableEntity @ResultsTable -Entity @{
-                PartitionKey = [string]$TenantFilter
+                PartitionKey = $PartitionKey
                 RowKey       = [string]$CaseId
                 Results      = $Json
             } -Force
         }
     }
 
-    $Table = Get-CIPPTable -TableName "$($TablePrefix)Reports"
     if ($PSCmdlet.ShouldProcess("$TenantFilter/$CaseId", 'Write BEC run row')) {
         if ($Replace) {
             Add-CIPPAzDataTableEntity @Table -Entity $Entity -Force
