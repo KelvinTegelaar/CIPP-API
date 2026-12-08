@@ -156,6 +156,11 @@
     "description": "All active directory role assignments with their principal, including custom roles and administrative unit scopes"
   },
   {
+    "type": "GDAPAccessAssignments",
+    "friendlyName": "GDAP Access Assignments",
+    "description": "For a partner tenant: the roles each of its security groups holds in customer tenants through active GDAP relationships, and in how many customers"
+  },
+  {
     "type": "AdministrativeUnits",
     "friendlyName": "Administrative Units",
     "description": "Administrative unit ids and names"

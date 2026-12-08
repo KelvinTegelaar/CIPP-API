@@ -32,6 +32,7 @@ function Get-CIPPDBCacheSchedule {
                 'Roles'
                 'RoleDefinitions'
                 'RoleAssignments'
+                'GDAPAccessAssignments'
                 'AdministrativeUnits'
                 'AdminConsentRequestPolicy'
                 'AuthorizationPolicy'
