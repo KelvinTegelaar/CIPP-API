@@ -17,7 +17,8 @@ BeforeAll {
     function New-GraphGetRequest { param($uri, $tenantid, $NoAuthCheck, [switch]$ComplexFilter) }
     function New-GraphBulkRequest { param($Requests, $tenantid) }
     function New-GraphPostRequest { param($type, $body, $uri, $tenantid) }
-    function Write-LogMessage { param($headers, $API, $message, $Sev, $tenant) }
+    function Write-LogMessage { param($headers, $API, $message, $Sev, $tenant, $LogData) }
+    function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippBulkStatusCode.ps1')
 
     . $FunctionPath

@@ -257,6 +257,7 @@ function Invoke-ExecOffboardTenant {
                         Add-CIPPAzDataTableEntity @TenantsTable -Entity $TenantRow -Force | Out-Null
                         $null = Clear-CippTokenCache -TenantFilter $TenantId
                         $Results.Add("$($Tenant.displayName) is still managed via partner $($RemainingPartners[0]) and now uses that partner's credentials")
+                        Write-LogMessage -headers $Headers -API $APIName -message "Tenant $($Tenant.displayName) ($TenantId) handed over to partner $($RemainingPartners[0])" -Sev 'Info' -tenant $TenantFilter
                     } else {
                         Remove-CIPPAzDataTableEntity -Force @TenantsTable -Entity $TenantRow
                         $Results.Add("$($Tenant.displayName) ($TenantId) has been deleted from CIPP")
@@ -270,13 +271,20 @@ function Invoke-ExecOffboardTenant {
             }
         }
 
-        Write-LogMessage -headers $Headers -API $APIName -message 'Offboarding completed' -Sev 'Info' -tenant $TenantFilter
+        if ($Errors.Count -gt 0 -and $Results.Count -eq 0) {
+            Write-LogMessage -headers $Headers -API $APIName -message "Offboarding failed: $($Errors -join '; ')" -Sev 'Error' -tenant $TenantFilter
+        } elseif ($Errors.Count -gt 0) {
+            Write-LogMessage -headers $Headers -API $APIName -message "Offboarding completed with $($Errors.Count) error(s): $($Errors -join '; ')" -Sev 'Warning' -tenant $TenantFilter
+        } else {
+            Write-LogMessage -headers $Headers -API $APIName -message 'Offboarding completed' -Sev 'Info' -tenant $TenantFilter
+        }
         $StatusCode = if ($Tenant -and $TenantId -eq $env:TenantID) { [HttpStatusCode]::BadRequest } else { Get-CippBulkStatusCode -Total ($Results.Count + $Errors.Count) -Failed $Errors.Count }
         $body = [pscustomobject]@{
             'Results' = @($Results)
             'Errors'  = @($Errors)
         }
     } catch {
+        Write-LogMessage -headers $Headers -API $APIName -message "Offboarding failed: $($_.Exception.Message)" -Sev 'Error' -tenant $TenantFilter -LogData (Get-CippException -Exception $_)
         $StatusCode = [HttpStatusCode]::InternalServerError
         $body = $_.Exception.message
     }

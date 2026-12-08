@@ -776,11 +776,13 @@ function New-CIPPRestoreTask {
             try {
                 Add-CIPPAzDataTableEntity @WebhookTable -Entity $Backup -Force
                 $restorationStats['WebhookAlerts'].success++
+                Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message 'Restored Webhook Alerts from backup' -Sev 'Info'
                 $RestoreData.Add('Restored Webhook Alerts from backup')
             } catch {
                 $restorationStats['WebhookAlerts'].failed++
-                $ErrorMessage = Get-NormalizedError -Message $_.Exception.Message
-                $RestoreData.Add("Could not restore Webhook Alerts $ErrorMessage")
+                $ErrorMessage = Get-CippException -Exception $_
+                Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message "Could not restore Webhook Alerts: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
+                $RestoreData.Add("Could not restore Webhook Alerts $($ErrorMessage.NormalizedError)")
             }
         }
         'CippScriptedAlerts' {
@@ -790,11 +792,13 @@ function New-CIPPRestoreTask {
             try {
                 Add-CIPPAzDataTableEntity @ScheduledTasks -Entity $Backup -Force
                 $restorationStats['ScriptedAlerts'].success++
+                Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message 'Restored Scripted Alerts from backup' -Sev 'Info'
                 $RestoreData.Add('Restored Scripted Alerts from backup')
             } catch {
                 $restorationStats['ScriptedAlerts'].failed++
-                $ErrorMessage = Get-NormalizedError -Message $_.Exception.Message
-                $RestoreData.Add("Could not restore Scripted Alerts $ErrorMessage ")
+                $ErrorMessage = Get-CippException -Exception $_
+                Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message "Could not restore Scripted Alerts: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
+                $RestoreData.Add("Could not restore Scripted Alerts $($ErrorMessage.NormalizedError) ")
             }
         }
     }
