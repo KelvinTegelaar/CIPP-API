@@ -25,6 +25,7 @@ function Set-CIPPGDAPAutoExtend {
             } catch {
                 $ErrorMessage = $_.Exception.Message
                 $CleanError = Get-NormalizedError -message $ErrorMessage
+                Write-LogMessage -headers $Headers -API $APIName -message "Could not set auto renewal for $($Relation.id): $CleanError" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 "Could not set auto renewal for $($Relation.id): $CleanError"
             }
         }
@@ -41,6 +42,7 @@ function Set-CIPPGDAPAutoExtend {
         } catch {
             $ErrorMessage = $_.Exception.Message
             $CleanError = Get-NormalizedError -message $ErrorMessage
+            Write-LogMessage -headers $Headers -API $APIName -message "Could not set auto renewal for $($RelationShipid): $CleanError" -Sev 'Error' -LogData (Get-CippException -Exception $_)
             "Could not set auto renewal for $($RelationShipid): $CleanError"
         }
     }

@@ -40,6 +40,7 @@ function Invoke-ExecAppPermissionTemplate {
                 Write-LogMessage -headers $Headers -API 'ExecAppPermissionTemplate' -message "Permissions Saved for template: $($Request.Body.TemplateName)" -Sev 'Info' -LogData $Permissions
             } catch {
                 Write-Information "Failed to save template: $($_.Exception.Message) - $($_.InvocationInfo.PositionMessage)"
+                Write-LogMessage -headers $Headers -API 'ExecAppPermissionTemplate' -tenant 'Global' -message "Failed to save template: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 $Body = @{
                     'Results' = $_.Exception.Message
                 }
@@ -65,6 +66,7 @@ function Invoke-ExecAppPermissionTemplate {
                     $StatusCode = [HttpStatusCode]::BadRequest
                 }
             } catch {
+                Write-LogMessage -headers $Headers -API 'ExecAppPermissionTemplate' -tenant 'Global' -message "Failed to delete template: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 $Body = @{
                     'Results' = "Failed to delete template: $($_.Exception.Message)"
                 }

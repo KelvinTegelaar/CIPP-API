@@ -40,6 +40,7 @@ BeforeAll {
     $script:AllowedGroups = @('AllGroups')
     function Test-CippAccess { param($Request, [switch]$GroupList) , @($script:AllowedGroups) }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
+    function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite')
     function Get-CippRequestAllowedPermissions { , @($script:CallerPermissions) }
 

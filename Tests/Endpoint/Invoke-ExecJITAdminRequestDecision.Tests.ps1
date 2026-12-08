@@ -10,6 +10,7 @@ BeforeAll {
     function Update-AzDataTableEntity { param($TableName, $Entity) }
     function Get-CIPPAccessRole { param($Request, $Headers) }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
+    function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     function Send-CIPPJITAdminApprovalNotification { param($ApprovalRequest, $Status, $Note, $Results) }
     function Invoke-ExecJITAdmin { param($Request, $TriggerMetadata) }
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecJITAdminRequestDecision.ps1' | Select-Object -First 1).FullName

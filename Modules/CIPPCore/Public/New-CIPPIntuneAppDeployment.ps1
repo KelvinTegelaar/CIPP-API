@@ -16,9 +16,7 @@ function New-CIPPIntuneAppDeployment {
         [Parameter(Mandatory = $true)]
         [string]$TenantFilter,
 
-        [string]$APIName = 'AppUpload',
-
-        $Headers
+        [string]$APIName = 'AppUpload'
     )
 
     $IntuneBody = $AppConfig.IntuneBody
@@ -397,7 +395,7 @@ function New-CIPPIntuneAppDeployment {
                 $null = New-GraphPostRequest -Uri "$BaseUri/$($NewApp.id)/updateRelationships" -tenantid $TenantFilter -Type POST -Body (ConvertTo-Json -InputObject $Relationship -Depth 5)
                 # The superseding app takes over targeting; leaving the old assignments would keep installing it.
                 $null = New-GraphPostRequest -Uri "$BaseUri/$($Previous.id)/assign" -tenantid $TenantFilter -Type POST -Body '{"mobileAppAssignments":[]}'
-                Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) package $PackageId supersedes app $($Previous.id) ($($Relationship.relationships[0].supersedenceType))" -Sev 'Info'
+                Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) package $PackageId supersedes app $($Previous.id) ($($Relationship.relationships[0].supersedenceType))" -Sev 'Info'
             }
         }
         default {
@@ -406,7 +404,7 @@ function New-CIPPIntuneAppDeployment {
     }
 
     # Log success and assign app if requested
-    if (-not $UnassignedApp) { Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) Successfully created" -Sev 'Info' }
+    if ($NewApp) { Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) Successfully created" -Sev 'Info' }
     $AppToAssign = $NewApp ?? $UnassignedApp
     if ($AppToAssign) {
         if ($AssignTo -and $AssignTo -ne 'On') {

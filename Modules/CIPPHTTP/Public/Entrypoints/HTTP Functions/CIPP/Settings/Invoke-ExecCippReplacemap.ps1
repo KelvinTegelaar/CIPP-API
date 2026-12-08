@@ -346,9 +346,12 @@ function Invoke-ExecCippReplacemap {
                 Body       = $Body
             })
     } catch {
+        $ErrorMsg = "Failed to process the variables request: $($_.Exception.Message)"
+        $ErrorStatus = Get-CippErrorStatusCode -ErrorRecord $_
+        Write-LogMessage -headers $Headers -API $APIName -tenant ($customerId ?? 'Global') -message $ErrorMsg -Sev ([int]$ErrorStatus -ge 500 ? 'Error' : 'Warning') -LogData (Get-CippException -Exception $_)
         return ([HttpResponseContext]@{
-                StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
-                Body       = @{ Results = "Failed to process the variables request: $($_.Exception.Message)" }
+                StatusCode = $ErrorStatus
+                Body       = @{ Results = $ErrorMsg }
             })
     }
 }

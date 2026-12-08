@@ -16,7 +16,7 @@ Function Invoke-ExecAutoExtendGDAP {
     if (!$PartnerTenantId -or -not (Get-CIPPPartnerTenantList | Where-Object { $_.partnerTenantId -eq $PartnerTenantId })) {
         $PartnerTenantId = $env:TenantID
     }
-    $Results = Set-CIPPGDAPAutoExtend -RelationShipid $Id -PartnerTenantId $PartnerTenantId
+    $Results = Set-CIPPGDAPAutoExtend -RelationShipid $Id -PartnerTenantId $PartnerTenantId -Headers $Request.Headers
 
     return ([HttpResponseContext]@{
             StatusCode = [HttpStatusCode]::OK

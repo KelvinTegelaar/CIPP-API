@@ -234,6 +234,7 @@ function Invoke-ExecCustomRole {
             } catch {
                 Write-Warning "Failed to save custom role $($Request.Body.RoleName): $($_.Exception.Message)"
                 Write-Warning $_.InvocationInfo.PositionMessage
+                Write-LogMessage -headers $Request.Headers -API 'ExecCustomRole' -tenant 'Global' -message "Failed to save custom role $($Request.Body.RoleName): $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 $Body = @{Results = "Failed to save custom role $($Request.Body.RoleName)" }
             }
         }
@@ -284,6 +285,7 @@ function Invoke-ExecCustomRole {
             } catch {
                 Write-Warning "Failed to clone custom role $($Request.Body.RoleName): $($_.Exception.Message)"
                 Write-Warning $_.InvocationInfo.PositionMessage
+                Write-LogMessage -headers $Request.Headers -API 'ExecCustomRole' -tenant 'Global' -message "Failed to clone custom role $($Request.Body.RoleName): $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 $Body = @{Results = "Failed to clone custom role $($Request.Body.RoleName)" }
             }
         }
@@ -338,6 +340,7 @@ function Invoke-ExecCustomRole {
                         Write-LogMessage -headers $Request.Headers -API 'ExecCustomRole' -message "Migrated custom role $($Role.RowKey) to permission rules format" -Sev 'Info'
                     } catch {
                         Write-Warning "Failed to migrate custom role $($Role.RowKey) to permission rules: $($_.Exception.Message)"
+                        Write-LogMessage -headers $Request.Headers -API 'ExecCustomRole' -tenant 'Global' -message "Failed to migrate custom role $($Role.RowKey) to permission rules: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                     }
                 }
             }

@@ -93,6 +93,7 @@ function Invoke-ExecJITAdminRequestDecision {
     } catch {
         $StatusCode = $FailCode ?? [HttpStatusCode]::InternalServerError
         $Results = $_.Exception.Message
+        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Failed to process JIT Admin request decision: $($_.Exception.Message)" -Sev ($FailCode ? 'Warning' : 'Error') -LogData (Get-CippException -Exception $_)
     }
 
     return ([HttpResponseContext]@{

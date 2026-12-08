@@ -24,6 +24,7 @@ Function Invoke-ExecDeleteGDAPRoleMapping {
         $StatusCode = [HttpStatusCode]::OK
 
     } catch {
+        Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message "Failed to delete GDAP relationship mapping for $($GroupId): $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
         $Results = [pscustomobject]@{'Results' = "Failed. $($_.Exception.Message)" }
         $StatusCode = [HttpStatusCode]::InternalServerError
     }
