@@ -44,7 +44,7 @@ function Get-CIPPSharingLinksScanStatus {
         if ([string]$Site.ScanId -ne $ScanId -or -not $Site.DrivesJson) { continue }
         $SiteKey = ([string]$Site.RowKey).Substring('drives-'.Length)
         foreach ($Drive in @(ConvertFrom-Json -InputObject ([string]$Site.DrivesJson))) {
-            $Key = "$SiteKey~$([string]$Drive.id -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', '')"
+            $Key = "$SiteKey~$(ConvertTo-CIPPTableKey -Value ([string]$Drive.id))"
             $Progress = $Scanning[$Key]
             [PSCustomObject]@{
                 site      = [string]($Site.SiteName ? $Site.SiteName : $Site.SiteUrl)

@@ -175,7 +175,7 @@ function Get-CIPPBaselineAlignment {
         $Exhausted = $true
         $Rows = if ($Standard) {
             foreach ($Name in $Standard) {
-                $SafeHistoryPk = ConvertTo-CIPPODataFilterValue -Value ('{0}_{1}' -f $TenantFilter, ($Name -replace '#', '~'))
+                $SafeHistoryPk = ConvertTo-CIPPODataFilterValue -Value (ConvertTo-CIPPTableKey -Value ('{0}_{1}' -f $TenantFilter, ($Name -replace '#', '~')))
                 $PartitionRows = @(& $Read "PartitionKey eq '$SafeHistoryPk'" $After $SinceKey $PageSize)
                 if ($PageSize -and $PartitionRows.Count -ge $PageSize) { $Exhausted = $false }
                 $PartitionRows
@@ -246,8 +246,8 @@ function Get-CIPPBaselineAlignment {
             if ($Suffix) { $ManualLabels[$Resolved.StandardName] = '{0} - {1}' -f ($ResolvedDefinition.label ?? $ResolvedBase), $Suffix }
         }
         $Events = foreach ($Row in $Rows) {
-            # Reverse the '#'->'~' key sanitization to recover the instance key.
-            $StandardName = "$($Row.PartitionKey)".Substring($TenantFilter.Length + 1) -replace '~', '#'
+            # Reverse the '#'->'~' key sanitization to recover the instance key on older rows without StandardName.
+            $StandardName = if ($Row.StandardName) { "$($Row.StandardName)" } else { "$($Row.PartitionKey)".Substring($TenantFilter.Length + 1) -replace '~', '#' }
             $Definition = $DefinitionByName[($StandardName -split '#')[0]]
             # The RowKey holds when the row was written; Timestamp moves when a later identical run extends it.
             $Written = if ("$($Row.RowKey)" -match '^\d{19}') { [DateTimeOffset]::new($MaxTicks - [long]$Matches[0], [TimeSpan]::Zero).ToUnixTimeSeconds() }

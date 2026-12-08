@@ -104,7 +104,7 @@
 
         foreach ($cap in $ConditionalAccessPolicyOutput) {
             # Deterministic key so overlapping fan-outs upsert instead of appending duplicates.
-            $RowKey = ('{0}-{1}' -f $domainName, $cap.id) -replace '[\\/#?]', '_' -replace '[\x00-\x1F\x7F]', ''
+            $RowKey = ConvertTo-CIPPTableKey -Value ('{0}-{1}' -f $domainName, $cap.id)
             $PolicyData = @{
                 id                                          = $cap.id
                 displayName                                 = $cap.displayName
@@ -156,7 +156,7 @@
         } -Compress
         $Entity = @{
             Policy       = [string]$ErrorPolicy
-            RowKey       = [string]('{0}-Error' -f $domainName) -replace '[\\/#?]', '_'
+            RowKey       = ConvertTo-CIPPTableKey -Value ('{0}-Error' -f $domainName)
             PartitionKey = 'CAPolicy'
             Tenant       = [string]$domainName
         }

@@ -2,6 +2,7 @@
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPTableKey.ps1')
 
     function Get-CippTable { param($tablename) @{ TableName = $tablename } }
 

@@ -16,13 +16,13 @@ function Remove-CIPPSharingLink {
     $TenantFilter = @(Get-Tenants -TenantFilter $TenantFilter -IncludeErrors)[0].defaultDomainName ?? $TenantFilter
     $SafeTenant = ConvertTo-CIPPODataFilterValue -Value $TenantFilter -Type String
     $Table = Get-CippTable -tablename 'CippSharingLinks'
-    $RowKey = ConvertTo-CIPPODataFilterValue -Value ([string]$Id -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', '') -Type String
+    $RowKey = ConvertTo-CIPPODataFilterValue -Value (ConvertTo-CIPPTableKey -Value ([string]$Id)) -Type String
     $Row = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and RowKey eq '$RowKey'" -Property @('PartitionKey', 'RowKey', 'ETag', 'driveId')
     if (-not $Row) { return }
     Remove-CIPPAzDataTableEntity @Table -Entity $Row -Force
 
     $StateTable = Get-CippTable -tablename 'CippSharingLinksState'
-    $DriveKey = ConvertTo-CIPPODataFilterValue -Value "delta-$([string]$Row.driveId -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', '')" -Type String
+    $DriveKey = ConvertTo-CIPPODataFilterValue -Value ("delta-$(ConvertTo-CIPPTableKey -Value ([string]$Row.driveId))") -Type String
     $DriveState = Get-CIPPAzDataTableEntity @StateTable -Filter "PartitionKey eq '$SafeTenant' and RowKey eq '$DriveKey'"
     if ([int]$DriveState.RowCount -gt 0) {
         $DriveState.RowCount = [int]$DriveState.RowCount - 1

@@ -15,6 +15,7 @@ BeforeAll {
     function Add-CIPPAzDataTableEntity { param($Context, $Entity, [switch]$Force) }
     function New-GraphBulkRequest { param($Requests, $tenantid, $asapp) }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPTableKey.ps1')
     . $FunctionPath
 
     function New-BulkResult {

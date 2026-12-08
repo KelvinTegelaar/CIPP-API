@@ -57,9 +57,7 @@ function Update-CIPPVersionHistory {
 
         $Now = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
         if (-not [string]::IsNullOrWhiteSpace($Pointer.Version)) {
-            # Table keys cannot contain / \ # ? or control characters; versions are semver so
-            # this is belt-and-braces against a malformed APP_VERSION.
-            $RowKey = ('{0}_to_{1}' -f $Pointer.Version, $RunningVersion) -replace '[/\\#?\u0000-\u001f\u007f-\u009f]', '-'
+            $RowKey = ConvertTo-CIPPTableKey -Value ('{0}_to_{1}' -f $Pointer.Version, $RunningVersion) -Replacement '-'
             Add-CIPPAzDataTableEntity @Table -Entity @{
                 PartitionKey     = 'History'
                 RowKey           = $RowKey

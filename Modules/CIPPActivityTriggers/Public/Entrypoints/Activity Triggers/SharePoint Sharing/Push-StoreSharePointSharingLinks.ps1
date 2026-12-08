@@ -68,8 +68,8 @@ function Push-StoreSharePointSharingLinks {
                 # Marker keys carry the sanitised site id; sanitise this row's SiteId the same
                 # way before membership testing.
                 $DriveSiteKey = [string]$DriveState.SiteId
-                if ($DriveSiteKey -and $FailedSites.Contains(([string]$DriveSiteKey -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', ''))) { continue }
-                $DriveKeySegment = ([string]$DriveState.DriveId -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', '')
+                if ($DriveSiteKey -and $FailedSites.Contains((ConvertTo-CIPPTableKey -Value $DriveSiteKey))) { continue }
+                $DriveKeySegment = ConvertTo-CIPPTableKey -Value ([string]$DriveState.DriveId)
                 $PrunedRows += Remove-CIPPSharingLinksRowsByPrefix -TenantFilter $TenantFilter -Prefix "${DriveKeySegment}_"
                 Remove-CIPPAzDataTableEntity @StateTable -Entity $DriveState -Force
                 $PrunedDrives++

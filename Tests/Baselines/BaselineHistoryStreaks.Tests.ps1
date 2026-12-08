@@ -5,6 +5,7 @@ BeforeAll {
     function Get-AzDataTableEntity { param($TableName, $Filter, $Property, $First) }
     function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Update-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPTableKey.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Baselines/Add-CIPPBaselineHistoryEvent.ps1')
 
     $script:Print = {
@@ -74,5 +75,12 @@ Describe 'Add-CIPPBaselineHistoryEvent streaks' {
         Add-CIPPBaselineHistoryEvent -TenantFilter 't.com' -Standard 'Std#abc' -Mode 'run' -TriggeredBy 'schedule' -Outcome 'Compliant' -RunId 'r5'
         Should -Invoke Get-AzDataTableEntity -ParameterFilter { $Filter -eq "PartitionKey eq 't.com_Std~abc'" -and $First -eq 1 }
         Should -Invoke Add-CIPPAzDataTableEntity -ParameterFilter { $Entity.PartitionKey -eq 't.com_Std~abc' }
+    }
+
+    It 'sanitizes forbidden table key characters in free-text baseline names while preserving StandardName' {
+        Add-CIPPBaselineHistoryEvent -TenantFilter 't.com' -Standard "CIS / CISA\2026?`t" -Mode 'stage' -TriggeredBy 'tech@msp.com' -Outcome 'Stage Advanced' -RunId 'r6'
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter {
+            $Entity.PartitionKey -eq 't.com_CIS _ CISA_2026_' -and $Entity.StandardName -eq "CIS / CISA\2026?`t"
+        }
     }
 }

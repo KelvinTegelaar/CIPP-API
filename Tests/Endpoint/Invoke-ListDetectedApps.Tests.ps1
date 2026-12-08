@@ -19,7 +19,7 @@ BeforeAll {
     function New-GraphGetRequest { param($uri, $Tenantid) }
     function Get-NormalizedError { param($Message) $Message }
     function Write-LogMessage { param($API, $tenant, $message, $sev) }
-    foreach ($Helper in 'Get-CippErrorStatusCode.ps1', 'ConvertTo-CIPPODataFilterValue.ps1', 'Get-CippBulkStatusCode.ps1') {
+    foreach ($Helper in 'Get-CippErrorStatusCode.ps1', 'ConvertTo-CIPPODataFilterValue.ps1', 'ConvertTo-CIPPTableKey.ps1', 'Get-CippBulkStatusCode.ps1') {
         . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter $Helper -File | Select-Object -First 1 -ExpandProperty FullName)
     }
 

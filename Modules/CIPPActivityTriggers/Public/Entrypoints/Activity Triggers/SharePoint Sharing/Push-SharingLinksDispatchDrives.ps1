@@ -45,7 +45,7 @@ function Push-SharingLinksDispatchDrives {
             if ([string]$Site.ScanId -ne $ScanId -or -not $Site.DrivesJson) { continue }
             $SiteKey = ([string]$Site.RowKey).Substring('drives-'.Length)
             foreach ($Drive in @(ConvertFrom-Json -InputObject ([string]$Site.DrivesJson))) {
-                $DriveKey = "$SiteKey~$([string]$Drive.id -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', '')"
+                $DriveKey = "$SiteKey~$(ConvertTo-CIPPTableKey -Value ([string]$Drive.id))"
                 if ($Done.Contains("ddone-$DriveKey")) { continue }
                 $Checkpoint = $Checkpoints["chk-$DriveKey"]
                 $State = $DriveStates[[string]$Drive.id]
