@@ -117,5 +117,28 @@ Describe 'Get-AuthorisedRequest without a tenant' {
             Mock Get-Tenants { [pscustomobject]@{ defaultDomainName = 'contoso.com'; customerId = $script:InScope; Excluded = $false } } -ParameterFilter { $TenantFilter -eq 'contoso.com' }
             Get-AuthorisedRequest -Uri 'https://graph.microsoft.com/beta/users' -TenantID 'contoso.com' | Should -BeTrue
         }
+
+        It 'refuses <Uri> when the partner tenant id is passed as the tenant' -ForEach @(
+            @{ Uri = 'https://graph.microsoft.com/beta/users' }
+            @{ Uri = 'https://graph.microsoft.com/beta/organization' }
+            @{ Uri = 'https://graph.microsoft.com/beta/contracts?$top=999' }
+            @{ Uri = 'https://graph.microsoft.com/beta/tenantRelationships/delegatedAdminRelationships' }
+            @{ Uri = 'https://graph.microsoft.com/beta/security/partner/securityAlerts' }
+            @{ Uri = 'https://api.partnercenter.microsoft.com/v1/customers/99999999-9999-9999-9999-999999999999/DeviceBatches' }
+        ) {
+            Get-AuthorisedRequest -Uri $Uri -TenantID 'partner-tenant-id' | Should -BeFalse
+            Should -Invoke Get-Tenants -Times 0 -Exactly
+        }
+
+        It 'keeps the partner tenant for a caller whose roles include it' {
+            $script:CippAllowedTenantsStorage.Value = @($script:InScope, 'partner-tenant-id')
+            Get-AuthorisedRequest -Uri 'https://graph.microsoft.com/beta/tenantRelationships/delegatedAdminRelationships' -TenantID 'partner-tenant-id' | Should -BeTrue
+            Get-AuthorisedRequest -Uri 'https://graph.microsoft.com/beta/users' -TenantID 'partner-tenant-id' | Should -BeTrue
+        }
+    }
+
+    It 'keeps the partner tenant id for an unrestricted caller' {
+        Get-AuthorisedRequest -Uri 'https://graph.microsoft.com/beta/tenantRelationships/delegatedAdminRelationships' -TenantID 'partner-tenant-id' | Should -BeTrue
+        Get-AuthorisedRequest -Uri 'https://graph.microsoft.com/beta/users' -TenantID 'partner-tenant-id' | Should -BeTrue
     }
 }

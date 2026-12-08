@@ -76,6 +76,12 @@ function Invoke-ListGraphRequest {
 
     if ($Request.Query.TenantFilter) {
         $GraphRequestParams.TenantFilter = $Request.Query.TenantFilter
+    } elseif (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        # No tenant means the partner tenant, and this proxy returns partner-level results unfiltered.
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = @{ Results = 'Select a tenant: your role is limited to specific tenants, so this request cannot run against the partner tenant.' }
+            })
     }
 
     if ($Request.Query.QueueId) {

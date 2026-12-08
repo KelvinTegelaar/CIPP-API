@@ -22,10 +22,13 @@ function Get-AuthorisedRequest {
                 default { $false }
             })
     }
+    $Restricted = $script:CippAllowedTenantsStorage -and $null -ne $script:CippAllowedTenantsStorage.Value
+    # Callers that default the tenant pass the partner tenant's id: for a restricted caller without it, that is no tenant.
+    if ($Restricted -and $TenantID -eq $env:TenantID -and $script:CippAllowedTenantsStorage.Value -notcontains $TenantID) { $TenantID = $null }
     if (!$TenantID) {
         # A tenant-restricted caller never acts as the partner tenant, except for Lighthouse reads (the caller filters
         # them to its tenants) and Partner Center calls for a customer in its scope.
-        if ($script:CippAllowedTenantsStorage -and $null -ne $script:CippAllowedTenantsStorage.Value) {
+        if ($Restricted) {
             return [bool]($Exempt -and ($Path -match '^/(v1\.0|beta)/tenantRelationships/managedTenants/' -or ($Parsed.Authority -eq 'api.partnercenter.microsoft.com' -and $script:CippAllowedTenantsStorage.Value -contains $Matches[1])))
         }
         $TenantID = $env:TenantID
