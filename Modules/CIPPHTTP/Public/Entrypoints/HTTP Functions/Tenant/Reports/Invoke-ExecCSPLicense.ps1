@@ -8,12 +8,14 @@ function Invoke-ExecCSPLicense {
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
     $Headers = $Request.Headers
+    $APIName = $Request.Params.CIPPEndpoint ?? 'ExecCSPLicense'
 
 
     # Interact with query parameters or the body of the request.
     $TenantFilter = $Request.Body.tenantFilter
     $Action = $Request.Body.Action
     $SKU = $Request.Body.SKU.value ?? $Request.Body.SKU
+    $LogTarget = if ($SKU) { "SKU '$SKU'" } else { "subscription(s) '$(@($Request.Body.SubscriptionIds) -join ', ')'" }
 
     if ((Get-CIPPCSPProvider) -eq 'ExternalCSP') {
         try {
@@ -25,9 +27,11 @@ function Invoke-ExecCSPLicense {
                 default { throw "The '$Action' action is not supported by the External CSP integration." }
             }
             $Result = 'License change executed successfully.'
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Executed External CSP license action '$Action' for $LogTarget" -Sev 'Info'
             $StatusCode = [HttpStatusCode]::OK
         } catch {
             $Result = "Failed to execute license change. Error: $_"
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev 'Error' -LogData (Get-CippException -Exception $_)
             $StatusCode = [HttpStatusCode]::InternalServerError
         }
         return [HttpResponseContext]@{
@@ -93,11 +97,13 @@ function Invoke-ExecCSPLicense {
             $null = Add-CIPPScheduledTask -Task $TaskBody -hidden $false -Headers $Headers
             $Result = "Scheduled a decrease of $RemoveCount license(s) for '$($Subscription.productName)' on $($RunAt.ToString('yyyy-MM-dd HH:mm')) UTC, $DaysAfter day(s) after the renewal date of $($RenewalDay.ToString('yyyy-MM-dd')). Committed subscriptions can only be decreased in the first seven days of a new term, so the task runs just after renewal rather than before it. The decrease only executes if at least $RemoveCount license(s) are unassigned at that time."
         } else {
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Executed Sherweb license action '$Action' for $LogTarget" -Sev 'Info'
             $Result = 'License change executed successfully.'
         }
         $StatusCode = [HttpStatusCode]::OK
     } catch {
         $Result = "Failed to execute license change. Error: $_"
+        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev 'Error' -LogData (Get-CippException -Exception $_)
         $StatusCode = [HttpStatusCode]::InternalServerError
     }
     # If $GraphRequest is a GUID, the subscription was edited successfully, and return that it's done.

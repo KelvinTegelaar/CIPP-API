@@ -28,6 +28,8 @@ BeforeAll {
     function Get-CIPPCSPProvider { 'Sherweb' }
     function Set-ExternalCSPSubscription { param($Headers, $TenantFilter, $SKU, $Add, $Remove, $Quantity) }
     function Invoke-ExternalCSPRequest { param($Action, $Headers, $TenantFilter, $Body) }
+    function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
+    function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
 
     . $FunctionPath
 
@@ -131,6 +133,7 @@ Describe 'Invoke-ExecCSPLicense with External CSP enabled' {
         Mock Invoke-ExternalCSPRequest { }
         Mock Set-SherwebSubscription { }
         Mock Remove-SherwebSubscription { }
+        Mock Write-LogMessage { }
     }
 
     It 'routes a quantity increase to the External CSP setter and never to Sherweb' {
@@ -139,6 +142,7 @@ Describe 'Invoke-ExecCSPLicense with External CSP enabled' {
         $Response.StatusCode | Should -Be 200
         Should -Invoke Set-ExternalCSPSubscription -Times 1 -Exactly -ParameterFilter { $SKU -eq 'SW-P-O365-15-M1M' -and $Add -eq 2 }
         Should -Invoke Set-SherwebSubscription -Times 0
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Info' -and $tenant -eq 'contoso.onmicrosoft.com' -and $message -like "*External CSP*Add*" }
     }
 
     It 'routes a cancel to the vendor cancel call with the subscription ids' {
@@ -147,12 +151,38 @@ Describe 'Invoke-ExecCSPLicense with External CSP enabled' {
         $Response.StatusCode | Should -Be 200
         Should -Invoke Invoke-ExternalCSPRequest -Times 1 -Exactly -ParameterFilter { $Action -eq 'Cancel' -and $Body.subscriptionIds -contains 'sub-1' }
         Should -Invoke Remove-SherwebSubscription -Times 0
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Info' -and $tenant -eq 'contoso.onmicrosoft.com' -and $message -like "*External CSP*Cancel*" }
     }
 
-    It 'rejects the Sherweb-only scheduled decrease' {
+    It 'rejects the Sherweb-only scheduled decrease and logs the error' {
         $Response = Invoke-ExecCSPLicense -Request (New-ScheduleRequest) -TriggerMetadata @{}
 
         $Response.StatusCode | Should -Be 500
         $Response.Body | Should -BeLike "*'ScheduleRemoval' action is not supported*"
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Error' -and $tenant -eq 'contoso.onmicrosoft.com' }
+    }
+}
+
+Describe 'Invoke-ExecCSPLicense Sherweb logbook writes' {
+    BeforeEach {
+        Mock Get-CIPPCSPProvider { 'Sherweb' }
+        Mock Set-SherwebSubscription { }
+        Mock Write-LogMessage { }
+    }
+
+    It 'logs Info when a live Sherweb license action succeeds' {
+        $Response = Invoke-ExecCSPLicense -Request (New-ScheduleRequest -Body @{ Action = 'Add'; Add = 3 }) -TriggerMetadata @{}
+
+        $Response.StatusCode | Should -Be 200
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Info' -and $tenant -eq 'contoso.onmicrosoft.com' -and $message -like "*Sherweb*Add*" }
+    }
+
+    It 'logs Error when a Sherweb license action throws' {
+        Mock Set-SherwebSubscription { throw 'Vendor rejected quantity' }
+
+        $Response = Invoke-ExecCSPLicense -Request (New-ScheduleRequest -Body @{ Action = 'Add'; Add = 3 }) -TriggerMetadata @{}
+
+        $Response.StatusCode | Should -Be 500
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Error' -and $tenant -eq 'contoso.onmicrosoft.com' }
     }
 }
