@@ -11,7 +11,7 @@ function Invoke-CIPPBaselineSensitiveInfoTypeTemplate {
 
         Set-CIPPSensitiveInfoType reports its outcome in its return string rather than by
         throwing, which is why the result is matched rather than trusted. Anything that is not
-        Created or Updated is a failure and is logged as one - the classic did the same.
+        Created or Updated is a failure and fails the run once every template has been tried.
     .FUNCTIONALITY
         Internal
     #>
@@ -25,12 +25,13 @@ function Invoke-CIPPBaselineSensitiveInfoTypeTemplate {
     $Templates = @(@($Current.remediableTemplates).Where({ $_ }))
     if ($Templates.Count -eq 0) { return }
 
-    foreach ($Template in $Templates) {
+    $Failures = foreach ($Template in $Templates) {
         $Result = Set-CIPPSensitiveInfoType -TenantFilter $TenantFilter -Template $Template -APIName 'Baselines'
         if ("$Result" -match '^(Created|Updated)') {
             Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Remediated Sensitive Information Type '$($Template.Name)': $Result" -Sev 'Info'
         } else {
-            Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "$Result" -Sev 'Error'
+            "$Result"
         }
     }
+    if ($Failures) { throw (@($Failures) -join ' ') }
 }

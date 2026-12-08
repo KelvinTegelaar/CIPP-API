@@ -365,14 +365,14 @@ Describe 'Template family executors' {
         Should -Invoke Set-CIPPSensitiveInfoType -Times 0 -Exactly
     }
 
-    It 'logs a SIT deploy that did not report Created or Updated as an error' {
+    It 'deploys every SIT template and then fails the run when one did not report Created or Updated' {
         # Set-CIPPSensitiveInfoType reports failure in its return string rather than by
         # throwing, so a failed deploy is silent unless the result is inspected.
-        Mock Set-CIPPSensitiveInfoType { 'Failed to deploy Employee ID: rule pack rejected' }
+        Mock Set-CIPPSensitiveInfoType { if ($Template.Name -eq 'Employee ID') { 'Could not deploy SIT ''Employee ID'': rule pack rejected' } else { "Created SIT '$($Template.Name)'" } }
         Mock Write-LogMessage { }
-        $Current = [PSCustomObject]@{ remediableTemplates = @([PSCustomObject]@{ Name = 'Employee ID' }) }
-        Invoke-CIPPBaselineSensitiveInfoTypeTemplate -Remediate $null -TenantFilter $script:Tenant -Current $Current
-        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Error' }
+        $Current = [PSCustomObject]@{ remediableTemplates = @([PSCustomObject]@{ Name = 'Employee ID' }, [PSCustomObject]@{ Name = 'Badge' }) }
+        { Invoke-CIPPBaselineSensitiveInfoTypeTemplate -Remediate $null -TenantFilter $script:Tenant -Current $Current } | Should -Throw "Could not deploy SIT 'Employee ID'*"
+        Should -Invoke Set-CIPPSensitiveInfoType -Times 2 -Exactly
     }
 
     It 'does nothing at all when there is nothing to deploy' {
