@@ -15,6 +15,7 @@ BeforeAll {
     function Write-LogMessage { param($API, $tenant, $message, $sev, $LogData) }
     function Get-CippException { param($Exception) [pscustomobject]@{ NormalizedError = "$Exception" } }
     function Test-CIPPStandardLicense { param($StandardName, $TenantFilter, $Preset, [switch]$SkipLog) }
+    function Get-CIPPHostname { 'cipp.contoso.com' }
 
     # Build a cache row the way Add-CIPPDbItem stores it: RowKey "<Type>-<id>", Data = compressed JSON.
     function New-DbItem {
@@ -56,7 +57,7 @@ Describe 'Get-CIPPAlertIntunePolicyConflicts' {
                 'IntuneDeviceCompliancePolicies_comp-1' { New-DbItem $Type 'd1' @{ id = 'd1'; status = 'conflict'; deviceDisplayName = 'PC-01'; userPrincipalName = 'user1@contoso.com' } }
                 'IntuneDeviceConfigurations' { New-DbItem $Type 'cfg-1' @{ id = 'cfg-1'; displayName = 'Config A' } }
                 'IntuneDeviceConfigurations_cfg-1' { New-DbItem $Type 'd2' @{ id = 'd2'; status = 'error'; deviceDisplayName = 'PC-02'; userPrincipalName = 'user2@contoso.com' } }
-                'IntuneAppInstallStatusAggregate' { New-DbItem $Type 'app-1' @{ displayName = 'App A'; failedDeviceCount = 3; failedUserCount = 2; failedDevicePercentage = 12; platform = 'Windows' } }
+                'IntuneAppInstallStatusAggregate' { New-DbItem $Type 'app-1' @{ id = 'app-1'; displayName = 'App A'; appVersion = '1.2'; failedDeviceCount = 3; failedUserCount = 2; failedDevicePercentage = 12; platform = 'Windows' } }
                 default { @() }
             }
         }
@@ -211,7 +212,74 @@ Describe 'Get-CIPPAlertIntunePolicyConflicts' {
 
         $AppIssue = $CapturedData | Where-Object { $_.Type -eq 'Application' }
         $AppIssue.FailedDeviceCount | Should -Be 3
-        $AppIssue.Message | Should -Match 'failed to install on 3 device'
+        $AppIssue.Message | Should -Be "App 'App A' version 1.2 failed to install on 3 device(s) (12%)."
+        $AppIssue.AppId | Should -Be 'app-1'
+        $AppIssue.AppDetailUrl | Should -Be 'https://cipp.contoso.com/endpoint/applications/list/app?appId=app-1&tenantFilter=contoso.onmicrosoft.com'
+    }
+
+    It 'keeps an app issue the same alert when its failure count changes, and same-named apps apart' {
+        $script:Failed = 3
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            if ($Type -eq 'IntuneAppInstallStatusAggregate') {
+                New-DbItem $Type 'app-1' @{ id = 'app-1'; displayName = 'Reader'; appVersion = '1.0'; failedDeviceCount = $script:Failed; failedDevicePercentage = 10 }
+                New-DbItem $Type 'app-2' @{ id = 'app-2'; displayName = 'Reader'; failedDeviceCount = 1; failedDevicePercentage = 5 }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+        $Before = @($CapturedData | ForEach-Object { Get-AlertContentHash -AlertItem $_ })
+        $CapturedData[1].Message | Should -Be "App 'Reader' failed to install on 1 device(s) (5%)."
+        $CapturedData[0].PSObject.Properties.Name | Should -Not -Contain 'UserPrincipalName'
+
+        $script:Failed = 7
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+        $After = @($CapturedData | ForEach-Object { Get-AlertContentHash -AlertItem $_ })
+
+        $Before.KeyField | Select-Object -Unique | Should -Be 'Id'
+        $After.ContentHash | Should -Be $Before.ContentHash
+        @($Before.ContentHash | Select-Object -Unique) | Should -HaveCount 2
+    }
+
+    It 'names the cached failed devices and their error, up to five' {
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            if ($Type -eq 'IntuneAppInstallStatusAggregate') {
+                New-DbItem $Type 'app-1' @{ id = 'app-1'; displayName = 'Two'; failedDeviceCount = 2; failedDevicePercentage = 10; failedDevices = @(
+                        @{ deviceName = 'PC-01'; errorText = 'Fatal error during installation'; errorCode = '0x80070643' }
+                        @{ deviceName = 'PC-02'; errorText = ''; errorCode = '' }
+                    )
+                }
+                New-DbItem $Type 'app-2' @{ id = 'app-2'; displayName = 'Many'; failedDeviceCount = 8; failedDevicePercentage = 40; failedDevices = @(1..6 | ForEach-Object { @{ deviceName = "PC-$_"; errorCode = '0x1' } }) }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue @{ AlertEachIssue = $true }
+
+        $CapturedData[0].Message | Should -Be "App 'Two' failed to install on 2 device(s) (10%): PC-01 (Fatal error during installation 0x80070643), PC-02."
+        $CapturedData[1].Message | Should -Be "App 'Many' failed to install on 8 device(s) (40%): PC-1 (0x1), PC-2 (0x1), PC-3 (0x1), PC-4 (0x1), PC-5 (0x1) and 3 more."
+    }
+
+    It 'reports only apps that reach both failure minimums' -ForEach @(
+        @{ InputValue = @{}; Expected = @('one', 'few', 'many') }
+        @{ InputValue = @{ MinFailedDevices = ''; MinFailedPercentage = '' }; Expected = @('one', 'few', 'many') }
+        @{ InputValue = @{ MinFailedDevices = 2 }; Expected = @('few', 'many') }
+        @{ InputValue = @{ MinFailedPercentage = '5' }; Expected = @('one', 'many') }
+        @{ InputValue = @{ MinFailedDevices = 2; MinFailedPercentage = 5 }; Expected = @('many') }
+    ) {
+        Mock -CommandName Get-CIPPDbItem -MockWith {
+            param($TenantFilter, $Type, [switch]$CountsOnly)
+            if ($Type -eq 'IntuneAppInstallStatusAggregate') {
+                New-DbItem $Type 'one' @{ id = 'one'; displayName = 'One'; failedDeviceCount = 1; failedDevicePercentage = 50 }
+                New-DbItem $Type 'few' @{ id = 'few'; displayName = 'Few'; failedDeviceCount = 2; failedDevicePercentage = 1.5 }
+                New-DbItem $Type 'many' @{ id = 'many'; displayName = 'Many'; failedDeviceCount = 9; failedDevicePercentage = 5 }
+                New-DbItem $Type 'ok' @{ id = 'ok'; displayName = 'Ok'; failedDeviceCount = 0; failedDevicePercentage = 0 }
+            }
+        }
+
+        Get-CIPPAlertIntunePolicyConflicts -TenantFilter 'contoso.onmicrosoft.com' -InputValue ($InputValue + @{ AlertEachIssue = $true })
+
+        @($CapturedData.AppId) | Should -Be $Expected
     }
 
     It 'skips processing when license check fails' {

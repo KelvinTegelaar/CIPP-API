@@ -17,6 +17,7 @@ BeforeAll {
     function New-CIPPIntuneReportExportJob { param($TenantFilter, $ReportName) }
     function New-GraphGetRequest { param($uri, $tenantid) }
     function Get-CIPPIntuneReportExportRows { param($Url) }
+    function Get-CIPPIntuneReportRows { param($TenantFilter, $Uri, $Filter, $OrderBy, $MaxRows) }
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
     function Write-LogMessage { param($API, $tenant, $message, $sev, $LogData) }
     # Static stub rather than a Mock: it must bind pipeline input the way the real one does.
@@ -143,6 +144,72 @@ Describe 'Intune report-export collectors' {
             $Rows[0].failedDeviceCount | Should -Be 2
             $Rows[0].failedDeviceCount | Should -BeOfType [int]
             $Rows[0].failedDevicePercentage | Should -Be 20.5
+        }
+
+        It 'stores one row per failed device, keeping the row that names the user' {
+            Mock Get-CIPPIntuneReportRows {
+                [pscustomobject]@{ DeviceId = 'd1'; DeviceName = 'PC-01'; UserPrincipalName = ''; AppInstallStateDetails_loc = 'Fatal error during installation'; HexErrorCode = '0x80070643' }
+                [pscustomobject]@{ DeviceId = 'd1'; DeviceName = 'PC-01'; UserPrincipalName = 'user1@contoso.com'; AppInstallStateDetails_loc = 'Fatal error during installation'; HexErrorCode = '0x80070643' }
+                [pscustomobject]@{ DeviceId = 'd2'; DeviceName = 'PC-02'; UserPrincipalName = 'user2@contoso.com'; AppInstallStateDetails_loc = $null; HexErrorCode = '0x87D1041C' }
+                [pscustomobject]@{ DeviceId = 'd2'; DeviceName = 'PC-02'; UserPrincipalName = ''; AppInstallStateDetails_loc = $null; HexErrorCode = '0x87D1041C' }
+            }
+
+            Set-CIPPDBCacheIntuneAppInstallStatus -TenantFilter 'contoso.com'
+            $Row = @($script:Written | Where-Object Type -EQ 'IntuneAppInstallStatusAggregate' | ForEach-Object Item)[0]
+
+            Should -Invoke Get-CIPPIntuneReportRows -Times 1 -Exactly -ParameterFilter { $Filter -eq "(ApplicationId eq 'app-1') and (InstallState eq '2')" -and $MaxRows -eq 50 }
+            $Row.failedDevices.deviceId | Should -Be @('d1', 'd2')
+            $Row.failedDevices.userPrincipalName | Should -Be @('user1@contoso.com', 'user2@contoso.com')
+            $Row.failedDevices.errorCode | Should -Be @('0x80070643', '0x87D1041C')
+            $Row.failedDevices.errorText | Should -Be @('Fatal error during installation', $null)
+        }
+
+        It 'still caches the counts when the failed device report cannot be read' {
+            Mock Get-CIPPIntuneReportRows { throw 'report down' }
+
+            Set-CIPPDBCacheIntuneAppInstallStatus -TenantFilter 'contoso.com'
+            $Rows = @($script:Written | Where-Object Type -EQ 'IntuneAppInstallStatusAggregate' | ForEach-Object Item)
+
+            $Rows[0].failedDeviceCount | Should -Be 2
+            $Rows[0].failedDevices | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Set-CIPPDBCacheIntuneAppInstallStatus on-demand sync' {
+        BeforeEach { Mock Start-Sleep {}; Mock New-CIPPIntuneReportExportJob {}; Mock Get-CIPPIntuneReportRows {} }
+
+        It 'waits for the export it just submitted when asked to, and caches it in the same run' {
+            Mock Get-CIPPIntuneReportExportRows { [pscustomobject]@{ ApplicationId = 'app-1'; DisplayName = 'Reader'; FailedDeviceCount = 0 } }
+            $script:Polls = 0
+            # no job row -> submitted; then running; then completed
+            Mock Get-CIPPAzDataTableEntity {
+                $script:Polls++
+                if ($script:Polls -gt 1) { [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'x'; JobId = 'job-1' } }
+            }
+            Mock New-GraphGetRequest {
+                if ($script:Polls -lt 3) { [pscustomobject]@{ status = 'inProgress' } }
+                else { [pscustomobject]@{ status = 'completed'; url = 'https://blob/export.zip' } }
+            }
+
+            Set-CIPPDBCacheIntuneAppInstallStatus -TenantFilter 'contoso.com' -WaitForExport -PollSeconds 0
+
+            Should -Invoke New-CIPPIntuneReportExportJob -Times 1 -Exactly
+            @($script:Written | Where-Object Type -EQ 'IntuneAppInstallStatusAggregate').Count | Should -Be 1
+        }
+
+        It 'fails the sync at the deadline, leaving the job for a later run' {
+            Mock New-GraphGetRequest { [pscustomobject]@{ status = 'inProgress' } }
+            { Set-CIPPDBCacheIntuneAppInstallStatus -TenantFilter 'contoso.com' -WaitForExport -WaitSeconds 0 -PollSeconds 0 } |
+                Should -Throw '*had not finished the export*'
+            $script:Written.Count | Should -Be 0
+            Should -Invoke Remove-CIPPAzDataTableEntity -Times 0 -Exactly
+        }
+
+        It 'clears the previous apps when the export has no rows' {
+            Mock Get-CIPPIntuneReportExportRows {}
+            Set-CIPPDBCacheIntuneAppInstallStatus -TenantFilter 'contoso.com'
+            $script:Cleared | Should -Contain 'IntuneAppInstallStatusAggregate'
+            $script:Written.Count | Should -Be 0
         }
     }
 
