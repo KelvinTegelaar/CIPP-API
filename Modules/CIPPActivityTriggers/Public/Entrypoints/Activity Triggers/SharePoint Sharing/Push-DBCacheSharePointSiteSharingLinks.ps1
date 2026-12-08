@@ -88,7 +88,8 @@ function Push-DBCacheSharePointSiteSharingLinks {
     function Test-CIPPExternalIdentity {
         param($Identity, $InternalDomains)
         $LoginName = [string]($Identity.siteUser.loginName ?? $Identity.user.loginName ?? '')
-        if ($LoginName -match '#ext#' -or $LoginName -match 'urn%3aspo%3aguest' -or $LoginName -match 'urn:spo:guest') { return $true }
+        # Same as Test-CIPPSharePointGuestUser -LoginName, inlined because it runs per recipient
+        if ($LoginName -match '#ext#|urn%3aspo%3aguest|urn:spo:guest') { return $true }
         $Email = [string]($Identity.user.email ?? $Identity.user.userPrincipalName ?? $Identity.siteUser.email ?? '')
         if ($Email -match '#EXT#') { return $true }
         if ($Email -and $Email.Contains('@') -and $InternalDomains.Count -gt 0) {

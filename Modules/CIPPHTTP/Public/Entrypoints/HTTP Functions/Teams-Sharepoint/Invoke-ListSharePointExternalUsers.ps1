@@ -66,7 +66,7 @@ function Invoke-ListSharePointExternalUsers {
                 continue # sites the app cannot reach (locked etc.) are skipped
             }
 
-            $SiteGuestUsers = @($Users | Where-Object { [bool]$_.IsShareByEmailGuestUser -or [bool]$_.IsEmailAuthenticationGuestUser -or $_.LoginName -match '(?i)#ext#|urn%3aspo%3aguest' })
+            $SiteGuestUsers = @(foreach ($User in $Users) { if (Test-CIPPSharePointGuestUser -User $User) { $User } })
             if ($SiteGuestUsers.Count -eq 0) { continue }
 
             # Per-site guest expiration, only fetched for sites that actually have guests.

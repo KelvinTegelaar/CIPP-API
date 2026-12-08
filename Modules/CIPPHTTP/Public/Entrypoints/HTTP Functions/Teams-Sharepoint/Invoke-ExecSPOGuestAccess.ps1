@@ -55,11 +55,11 @@ function Invoke-ExecSPOGuestAccess {
         $VerboseHeaders = @{ Accept = 'application/json;odata=verbose' }
 
         # Resolve the user first: confirms they exist on this site and are a guest.
-        $SpUser = New-GraphGetRequest -uri "$SiteUrl/_api/web/SiteUsers/GetById(@a)?@a=$SiteUserId&`$select=Id,Title,Email,LoginName,Expiration" -tenantid $TenantFilter -scope $Scope -extraHeaders @{ Accept = 'application/json;odata=nometadata' } -UseCertificate -AsApp $true
+        $SpUser = New-GraphGetRequest -uri "$SiteUrl/_api/web/SiteUsers/GetById(@a)?@a=$SiteUserId&`$select=Id,Title,Email,LoginName,Expiration,IsShareByEmailGuestUser,IsEmailAuthenticationGuestUser" -tenantid $TenantFilter -scope $Scope -extraHeaders @{ Accept = 'application/json;odata=nometadata' } -UseCertificate -AsApp $true
         if (-not $SpUser) {
             throw [System.Management.Automation.ItemNotFoundException]::new("User $SiteUserId was not found on $SiteUrl.")
         }
-        if ($SpUser.LoginName -notmatch '(?i)#ext#|urn%3aspo%3aguest') {
+        if (-not (Test-CIPPSharePointGuestUser -User $SpUser)) {
             throw [System.ArgumentException]::new("$($SpUser.Title) is not a guest on $SiteUrl.")
         }
         $Who = "$($SpUser.Title) ($($SpUser.Email))"

@@ -24,12 +24,6 @@ Function Invoke-ListSiteMembers {
         return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'SiteId or SiteUrl is required' } })
     }
 
-    # A SharePoint user entity is a guest/external identity when either guest flag is set or
-    # the claims login carries the external-user or spo-guest marker.
-    function Test-SPGuestUser($User) {
-        [bool]$User.IsShareByEmailGuestUser -or [bool]$User.IsEmailAuthenticationGuestUser -or $User.LoginName -match '(?i)#ext#|urn%3aspo%3aguest'
-    }
-
     try {
         if (-not $SiteUrl) {
             $SiteUrl = (New-GraphGetRequest -uri "https://graph.microsoft.com/v1.0/sites/$($SiteId)?`$select=webUrl" -tenantid $TenantFilter -AsApp $true).webUrl
@@ -96,7 +90,7 @@ Function Invoke-ListSiteMembers {
                                 UserPrincipalName = if ($User.PrincipalType -eq 1) { ($User.LoginName -split '\|')[-1] } else { $null }
                                 Group             = $Role
                                 Type              = $Type
-                                IsGuest           = (Test-SPGuestUser $User)
+                                IsGuest           = (Test-CIPPSharePointGuestUser -User $User)
                                 IsSiteAdmin       = $false
                             })
                     }
@@ -117,7 +111,7 @@ Function Invoke-ListSiteMembers {
                             LoginName         = $Admin.LoginName
                             UserPrincipalName = if ($Admin.PrincipalType -eq 1) { ($Admin.LoginName -split '\|')[-1] } else { $null }
                             Group             = 'Site Admins'
-                            IsGuest           = (Test-SPGuestUser $Admin)
+                            IsGuest           = (Test-CIPPSharePointGuestUser -User $Admin)
                             Type              = if ($Admin.PrincipalType -eq 1) { 'User' } elseif ($Admin.LoginName -match 'federateddirectoryclaimprovider') { 'M365 Group' } else { 'Other' }
                             IsSiteAdmin       = $true
                         })
