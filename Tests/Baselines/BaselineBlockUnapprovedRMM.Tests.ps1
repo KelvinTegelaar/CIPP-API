@@ -52,6 +52,13 @@ Describe 'Get-CIPPBaselineRmmBlockPolicy on Windows' {
         @($Xml.SiPolicy.FileRules.Deny | Where-Object { $_.ID -eq $Shared.ID }).Count | Should -Be 0
     }
 
+    It 'leaves Datto Web Remote running when Datto RMM is allowed' {
+        $Xml = Get-PolicyXml (Get-CIPPBaselineRmmBlockPolicy -Platform Windows -AllowedTools 'Datto RMM / Autotask')
+        @($Xml.SiPolicy.FileRules.Deny | Where-Object { $_.FilePath -match 'RMM\.(WebRemote|RTC\.Proxy)' }).Count | Should -Be 0
+        $Full = Get-PolicyXml (Get-CIPPBaselineRmmBlockPolicy -Platform Windows)
+        @($Full.SiPolicy.FileRules.Deny | Where-Object { $_.FilePath -match 'RMM\.(WebRemote|RTC\.Proxy)' }).Count | Should -Be 2
+    }
+
     It 'refuses a tool that is not in the list' {
         { Get-CIPPBaselineRmmBlockPolicy -Platform Windows -AllowedTools 'Not A Real Tool' } | Should -Throw '*not in the RMM block list*'
     }

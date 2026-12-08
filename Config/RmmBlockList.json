@@ -1,7 +1,7 @@
 {
   "source": "https://github.com/Lewis-Barry/RMM-Blocker (products.json)",
   "credits": "Tool list and blocking approach from RMM Guard (https://rmmguard.com) by Lewis Barry and Roy Klooster. Much of the path and network data comes from LOLRMM (https://github.com/magicsword-io/LOLRMM) by magicsword-io and its contributors.",
-  "license": "Apache-2.0. The data was regrouped and changed by RMM Guard; CIPP uses it unchanged and builds its own policies from it.",
+  "license": "Apache-2.0. The data was regrouped and changed by RMM Guard; CIPP builds its own policies from it, with corrections where a path was listed under the wrong product.",
   "version": "1.0.0.22",
   "products": {
     "Absolute / Computrace": {
@@ -563,7 +563,9 @@
       "paths": [
         "*\\centrastage\\*",
         "*\\AEMAgent*.exe",
-        "*\\CagService*.exe"
+        "*\\CagService*.exe",
+        "*\\RMM.WebRemote*.exe",
+        "*\\RMM.RTC.Proxy*.exe"
       ],
       "domains": [
         "01cc.centrastage.net",
