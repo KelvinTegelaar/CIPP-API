@@ -50310,6 +50310,90 @@
         "x-cipp-role": "Endpoint.Application.Read"
       }
     },
+    "/api/ListAppInstallFailures": {
+      "get": {
+        "summary": "Lists failed Intune app installs with the error Intune reported.",
+        "operationId": "ListAppInstallFailures",
+        "tags": [
+          "Endpoint > Applications"
+        ],
+        "description": "Lists failed Intune app installs, one row per app and device, with the error code and text Intune reported. Reads the app install status report data that is synced nightly, which holds up to 50 failed devices per app. Supports AllTenants.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the fields the endpoint selects onto each record, and the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "properties": {
+                      "appFailedDevices": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "appFailedPercentage": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "appId": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "appName": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "appVersion": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "deviceName": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "errorCode": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "errorReported": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "errorText": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "id": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "platform": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "Tenant": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "userPrincipalName": {
+                        "x-cipp-field-source": "backend,frontend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Endpoint.Application.Read"
+      }
+    },
     "/api/ListAppleEnrollmentProfiles": {
       "get": {
         "summary": "ListAppleEnrollmentProfiles",

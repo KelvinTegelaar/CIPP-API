@@ -214,7 +214,7 @@ Describe 'Get-CIPPAlertIntunePolicyConflicts' {
         $AppIssue.FailedDeviceCount | Should -Be 3
         $AppIssue.Message | Should -Be "App 'App A' version 1.2 failed to install on 3 device(s) (12%)."
         $AppIssue.AppId | Should -Be 'app-1'
-        $AppIssue.AppDetailUrl | Should -Be 'https://cipp.contoso.com/endpoint/applications/list/app?appId=app-1&tenantFilter=contoso.onmicrosoft.com'
+        $AppIssue.AppDetailUrl | Should -Be 'https://cipp.contoso.com/endpoint/applications/list/app/install-failures?appId=app-1&tenantFilter=contoso.onmicrosoft.com'
     }
 
     It 'keeps an app issue the same alert when its failure count changes, and same-named apps apart' {

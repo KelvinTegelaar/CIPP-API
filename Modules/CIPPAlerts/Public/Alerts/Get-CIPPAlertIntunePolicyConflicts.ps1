@@ -157,7 +157,7 @@ function Get-CIPPAlertIntunePolicyConflicts {
                         AppName           = $App.displayName
                         AppVersion        = $App.appVersion
                         AppId             = $App.id
-                        AppDetailUrl      = if ($CIPPHost) { "https://$CIPPHost/endpoint/applications/list/app?appId=$($App.id)&tenantFilter=$TenantFilter" }
+                        AppDetailUrl      = if ($CIPPHost) { "https://$CIPPHost/endpoint/applications/list/app/install-failures?appId=$($App.id)&tenantFilter=$TenantFilter" }
                         IssueStatus       = 'failed'
                         FailedDeviceCount = [int]$App.failedDeviceCount
                         FailedUserCount   = [int]$App.failedUserCount
