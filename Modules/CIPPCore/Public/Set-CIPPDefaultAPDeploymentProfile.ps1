@@ -88,6 +88,7 @@ function Set-CIPPDefaultAPDeploymentProfile {
         } else {
             $Type = 'Edit'
             $null = New-GraphPostRequest -uri "https://graph.microsoft.com/beta/deviceManagement/windowsAutopilotDeploymentProfiles/$($Profiles.id)" -tenantid $TenantFilter -body $Body -type PATCH
+            Write-LogMessage -Headers $Headers -API $APIName -tenant $($TenantFilter) -message "Updated Autopilot profile $($DisplayName)" -Sev 'Info'
             $GraphRequest = $Profiles | Select-Object -Last 1
         }
 

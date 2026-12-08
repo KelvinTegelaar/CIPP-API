@@ -187,6 +187,7 @@ function Invoke-ExecGDAPInvite {
                 }
 
                 Add-CIPPAzDataTableEntity @Table -Entity $InviteEntity -OperationType 'UpsertMerge'
+                Write-LogMessage -headers $Request.Headers -API $APINAME -tenant 'Global' -message "Updated GDAP invite $InviteId" -Sev 'Info'
                 $Message = 'Invite updated'
             } else {
                 $Message = 'Invite not found'
@@ -200,6 +201,7 @@ function Invoke-ExecGDAPInvite {
             $Invite = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'invite' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $InviteId)'"
             if ($Invite) {
                 Remove-CIPPAzDataTableEntity @Table -Entity $Invite
+                Write-LogMessage -headers $Request.Headers -API $APINAME -tenant 'Global' -message "Deleted GDAP invite $InviteId" -Sev 'Info'
                 $Message = 'Invite deleted'
             } else {
                 $Message = 'Invite not found'

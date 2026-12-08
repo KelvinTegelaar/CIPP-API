@@ -47,6 +47,7 @@ function Remove-CIPPGraphSubscription {
                 $GraphRequest = New-GraphPostRequest -uri "https://graph.microsoft.com/beta/subscriptions/$($oldId.ID)" -tenantid $TenantFilter -type DELETE -body {} -Verbose
                 $null = Remove-CIPPAzDataTableEntity -Force @WebhookTable -Entity $Entity
             }
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Removed webhook subscription to $($WebhookRow.resource) for $($TenantFilter)" -Sev 'Info'
             return "Removed webhook subscription to $($WebhookRow.resource) for $($TenantFilter)"
         }
     } catch {
