@@ -890,5 +890,28 @@
     "type": "PlannerUserPolicies",
     "friendlyName": "Planner User Policies",
     "description": "Planner tenant-admin UserPolicy (block deleting tasks not created by self) for each enabled Planner-licensed member; collected on demand by the PlannerBlockTaskDelete baseline"
+  },
+  {
+    "type": "IntegratedApps",
+    "friendlyName": "Integrated Apps",
+    "description": "Microsoft 365 admin center Integrated apps: deployed apps, blocked store apps and org-wide app settings"
+  },
+  {
+    "type": "IntegratedAppsBlocked",
+    "collectedBy": "IntegratedApps",
+    "friendlyName": "Blocked Integrated Apps",
+    "description": "Store apps blocked for the whole organization in Integrated apps"
+  },
+  {
+    "type": "IntegratedAppSettings",
+    "collectedBy": "IntegratedApps",
+    "friendlyName": "Integrated Apps Settings",
+    "description": "Org-wide Integrated apps settings: Microsoft, third-party, certified-only and custom apps"
+  },
+  {
+    "type": "IntegratedAppsOutlook",
+    "collectedBy": "IntegratedApps",
+    "friendlyName": "Integrated Apps Outlook Add-ins",
+    "description": "Outlook add-ins installed for the organization through Exchange Online (Get-App -OrganizationApp)"
   }
 ]

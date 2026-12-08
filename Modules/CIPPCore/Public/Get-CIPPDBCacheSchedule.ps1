@@ -68,6 +68,7 @@ function Get-CIPPDBCacheSchedule {
                 'CopilotAdminSettings'
                 'CopilotPolicySettings'
                 'SelfServicePurchaseProducts'
+                'IntegratedApps'
                 'MoeraDmarc'
                 'DomainAnalyser'
                 'ServiceHealthOverviews'

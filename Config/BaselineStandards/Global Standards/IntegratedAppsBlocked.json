@@ -1,0 +1,53 @@
+{
+  "name": "IntegratedAppsBlocked",
+  "label": "Block Integrated Apps",
+  "cat": "Global Standards",
+  "tag": [],
+  "impact": "Medium Impact",
+  "helpText": "Blocks the chosen store apps in Integrated apps so no one in the organization can install or use them in Teams, Outlook or the Microsoft 365 app.",
+  "executiveText": "Prevents staff from installing third-party apps the business has not approved, keeping company data away from unvetted services in Teams, Outlook and Microsoft 365.",
+  "docsDescription": "Blocks each selected app in the Microsoft 365 admin center's Integrated apps list. A blocked app cannot be installed by anyone and existing deployments of it are turned off. The standard grades whether every selected app is blocked and blocks the ones that are not. Apps are picked from the Microsoft 365 app catalog of the tenant selected at the top of CIPP; type part of an app's name to search.",
+  "impactColour": "warning",
+  "addedDate": "2026-11-27",
+  "powershellEquivalent": "Microsoft 365 admin center > Settings > Integrated apps > Block app",
+  "recommendedBy": [],
+  "requiredCapabilities": [],
+  "disabledFeatures": {
+    "report": false,
+    "warn": false,
+    "remediate": false
+  },
+  "secureScoreImpact": 0,
+  "compare": "subset",
+  "variables": {
+    "blockedApps": {
+      "type": "autoComplete",
+      "multiple": true,
+      "creatable": false,
+      "required": true,
+      "label": "Apps to block (searches the app catalog of the tenant selected at the top of CIPP)",
+      "api": {
+        "url": "/api/ListIntegratedApps",
+        "data": {
+          "type": "available"
+        },
+        "dataKey": "Results",
+        "labelField": "title",
+        "valueField": "titleId",
+        "queryKey": "IntegratedAppsCatalogSearch",
+        "manualSearch": true,
+        "searchParam": "query"
+      }
+    }
+  },
+  "read": {
+    "cacheType": "IntegratedApps",
+    "requiredCaches": [
+      "IntegratedAppsBlocked"
+    ]
+  },
+  "prepare": "Get-CIPPBaselineIntegratedAppsBlockedState",
+  "remediate": {
+    "executor": "IntegratedAppsBlocked"
+  }
+}
