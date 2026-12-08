@@ -1,5 +1,5 @@
 # Tenant onboarding owns 'Excluded onboarded tenants' and finds it by name, and baselines and templates treat
-# the placeholder names specially, so the tenant groups API refuses to edit or delete the one and create the others.
+# the placeholder names specially, so the tenant groups API only lets the one's members change and refuses to create the others.
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -8,7 +8,7 @@ BeforeAll {
     if (-not $Accelerators::Get.ContainsKey('HttpStatusCode')) { $Accelerators::Add('HttpStatusCode', [System.Net.HttpStatusCode]) }
 
     function Get-CippTable { param($tablename) @{ TableName = $tablename } }
-    function Get-CIPPAzDataTableEntity { param($TableName, $Filter) if ($TableName -eq 'TenantGroups') { $script:Existing } }
+    function Get-CIPPAzDataTableEntity { param($TableName, $Filter) if ($TableName -eq 'TenantGroups') { $script:Existing } elseif ($TableName -eq 'TenantGroupMembers') { $script:Members } }
     function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Remove-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Test-CippAccess { param($Request, [switch]$GroupList) 'AllGroups' }
@@ -25,14 +25,22 @@ Describe 'Invoke-ExecTenantGroup reserved groups' {
     BeforeEach {
         Mock Add-CIPPAzDataTableEntity { }
         Mock Remove-CIPPAzDataTableEntity { }
+        $script:Members = $null
     }
 
-    It 'refuses to <Action> the onboarding exclusion group' -ForEach @(@{ Action = 'Delete' }, @{ Action = 'AddEdit' }) {
+    It 'refuses to delete the onboarding exclusion group' {
         Set-Existing 'Excluded onboarded tenants'
-        $Response = Send @{ Action = $Action; groupId = 'g1'; groupName = 'Excluded onboarded tenants'; members = @() }
-        $Response.StatusCode | Should -Be 400
-        Should -Invoke Add-CIPPAzDataTableEntity -Times 0
+        (Send @{ Action = 'Delete'; groupId = 'g1' }).StatusCode | Should -Be 400
         Should -Invoke Remove-CIPPAzDataTableEntity -Times 0
+    }
+
+    It 'changes only the members of the onboarding exclusion group' {
+        Set-Existing 'Excluded onboarded tenants'
+        $script:Members = @([pscustomobject]@{ PartitionKey = 'Member'; RowKey = 'g1-c1'; GroupId = 'g1'; customerId = 'c1' })
+        $Response = Send @{ Action = 'AddEdit'; groupId = 'g1'; groupName = 'Renamed'; groupType = 'dynamic'; dynamicRules = @(@{ property = 'mailProvider'; operator = 'eq'; value = 'x' }); members = @() }
+        $Response.StatusCode | Should -Be 200
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -ParameterFilter { $TableName -eq 'TenantGroups' -and $Entity.Name -eq 'Excluded onboarded tenants' -and $Entity.GroupType -eq 'static' -and -not $Entity.DynamicRules }
+        Should -Invoke Remove-CIPPAzDataTableEntity -Times 1 -ParameterFilter { $TableName -eq 'TenantGroupMembers' -and $Entity.customerId -eq 'c1' }
     }
 
     It 'refuses to create a group named <Name>' -ForEach @(

@@ -57,9 +57,10 @@ function Invoke-ExecTenantGroup {
     $ReservedNames = @('AllTenants', 'Exported Template', 'Template Tenant', $OnboardingGroupName)
     if ($Action -in @('AddEdit', 'Delete')) {
         $ExistingGroup = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'TenantGroup' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $groupId)'"
-        $Refusal = if ($ExistingGroup.Name -eq $OnboardingGroupName) {
-            "'$OnboardingGroupName' is managed by tenant onboarding and can't be edited or deleted."
-        } elseif ($Action -eq 'AddEdit' -and $groupName -in $ReservedNames) {
+        $IsOnboardingGroup = $ExistingGroup.Name -eq $OnboardingGroupName
+        $Refusal = if ($IsOnboardingGroup -and $Action -eq 'Delete') {
+            "'$OnboardingGroupName' is managed by tenant onboarding and can't be deleted."
+        } elseif ($Action -eq 'AddEdit' -and -not $IsOnboardingGroup -and $groupName -in $ReservedNames) {
             "'$groupName' is a reserved name. Choose a different group name."
         }
         if ($Refusal) {
@@ -67,6 +68,13 @@ function Invoke-ExecTenantGroup {
                     StatusCode = [HttpStatusCode]::BadRequest
                     Body       = @{ Results = $Refusal }
                 })
+        }
+        # Only the members of the onboarding group can change: onboarding finds it by name and adds to it as a static group
+        if ($IsOnboardingGroup) {
+            $groupName = $ExistingGroup.Name
+            $groupDescription = $ExistingGroup.Description
+            $groupType = 'static'
+            $dynamicRules = $null
         }
     }
 
