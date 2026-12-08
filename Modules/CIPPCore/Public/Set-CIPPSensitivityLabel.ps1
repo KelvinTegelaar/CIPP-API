@@ -99,17 +99,23 @@ function Set-CIPPSensitivityLabel {
             }
         }
 
-        $ExistingLabels = try { New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Label' -Compliance | Select-Object Name, DisplayName, Guid, ImmutableId } catch { @() }
-        $ExistingLabelPolicies = try { New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-LabelPolicy' -Compliance | Select-Object Name } catch { @() }
+        $ExistingLabels = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Label' -Compliance -ErrorAction Stop | Select-Object Name, DisplayName, Guid, ImmutableId, DistinguishedName)
+        $ExistingLabelPolicies = if ($PolicySource) { New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-LabelPolicy' -Compliance -ErrorAction Stop | Select-Object Name, Labels }
 
-        $LabelExists = [bool]($ExistingLabels | Where-Object { $_.Name -eq $LabelName -or $_.DisplayName -eq $LabelName })
+        $ExistingLabel = $ExistingLabels.Where({ $_.Name -eq $LabelName }, 'First')[0]
+        if (-not $ExistingLabel) {
+            $DisplayNameMatches = $ExistingLabels.Where({ $_.DisplayName -eq $LabelName })
+            if ($DisplayNameMatches.Count -gt 1) { throw "More than one sensitivity label in $TenantFilter has the display name '$LabelName'. Use the label's unique Name in the template." }
+            $ExistingLabel = $DisplayNameMatches[0]
+        }
+        $LabelIdentity = $ExistingLabel.Name ?? $LabelName
 
         # ParentId identifies the parent of a sublabel by GUID, which is tenant-scoped in exactly the way an
         # RMS template id is: the source tenant's value addresses nothing here. Re-resolve it against this
         # tenant's labels, and if the parent has not been deployed yet create the label at the top level so
         # one missing parent does not fail the whole deploy. Only the create path needs this - an existing
         # label keeps whatever parent it already has.
-        if (-not $LabelExists -and $LabelParams.ContainsKey('ParentId')) {
+        if (-not $ExistingLabel -and $LabelParams.ContainsKey('ParentId')) {
             $ParentId = "$($LabelParams['ParentId'])"
             $ParentInTenant = $ExistingLabels | Where-Object { "$($_.Guid)" -eq $ParentId -or "$($_.ImmutableId)" -eq $ParentId }
 
@@ -130,14 +136,14 @@ function Set-CIPPSensitivityLabel {
             }
         }
 
-        if ($LabelExists) {
+        if ($ExistingLabel) {
             # ParentId is a New-Label parameter only - an existing label cannot be reparented in place.
             $UpdateParams = @{}
             foreach ($Key in $LabelParams.Keys) {
                 if ($Key -eq 'ParentId') { continue }
                 $UpdateParams[$Key] = $LabelParams[$Key]
             }
-            $SetParams = ConvertTo-CIPPComplianceSetParams -Params $UpdateParams -Identity $LabelName
+            $SetParams = ConvertTo-CIPPComplianceSetParams -Params $UpdateParams -Identity $LabelIdentity
             $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-Label' -cmdParams $SetParams -Compliance -useSystemMailbox $true
             $LabelAction = "Updated sensitivity label '$LabelName' in $TenantFilter."
         } else {
@@ -151,7 +157,7 @@ function Set-CIPPSensitivityLabel {
         # masks an otherwise successful label deployment.
         if ($null -ne $LabelPriority) {
             try {
-                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-Label' -cmdParams @{ Identity = $LabelName; Priority = $LabelPriority } -Compliance -useSystemMailbox $true
+                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-Label' -cmdParams @{ Identity = $LabelIdentity; Priority = $LabelPriority } -Compliance -useSystemMailbox $true
             } catch {
                 Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Deployed sensitivity label '$LabelName' but could not set priority $LabelPriority in $($TenantFilter): $($_.Exception.Message)" -sev Warning
             }
@@ -167,7 +173,7 @@ function Set-CIPPSensitivityLabel {
                 }
             }
             if (-not $PolicyHash.ContainsKey('Labels') -or -not $PolicyHash['Labels']) {
-                $PolicyHash['Labels'] = @($LabelName)
+                $PolicyHash['Labels'] = @($LabelIdentity)
             }
             $PolicyName = if ($PolicyHash.ContainsKey('Name') -and -not [string]::IsNullOrWhiteSpace([string]$PolicyHash['Name'])) {
                 $PolicyHash['Name']
@@ -176,11 +182,38 @@ function Set-CIPPSensitivityLabel {
             }
             $PolicyHash['Name'] = $PolicyName
 
-            $LabelPolicyExists = [bool]($ExistingLabelPolicies | Where-Object { $_.Name -eq $PolicyName })
-
-            if ($LabelPolicyExists) {
+            $ExistingPolicy = @($ExistingLabelPolicies).Where({ $_.Name -eq $PolicyName }, 'First')[0]
+            if ($ExistingPolicy) {
+                # Resolve aliases to the Name Purview stores, using display names only when unique.
+                $PublishedNames = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                foreach ($PublishedName in $ExistingPolicy.Labels) {
+                    $null = $PublishedNames.Add($PublishedName)
+                }
+                $NamesByIdentity = @{}
+                $NamesByDisplayName = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::InvariantCultureIgnoreCase)
+                foreach ($Label in $ExistingLabels) {
+                    if (-not $Label.Name) { continue }
+                    foreach ($Identity in @($Label.Name, $Label.Guid, $Label.ImmutableId, $Label.DistinguishedName)) {
+                        if ($Identity) { $NamesByIdentity["$Identity"] = $Label.Name }
+                    }
+                    if ($Label.DisplayName -and -not $NamesByDisplayName.TryAdd($Label.DisplayName, $Label.Name)) {
+                        $NamesByDisplayName[$Label.DisplayName] = $null
+                    }
+                }
+                $PolicyHash['Labels'] = @(foreach ($RequestedLabel in @($PolicyHash['Labels'])) {
+                        if ($PublishedNames.Contains("$RequestedLabel")) { continue }
+                        $Name = $NamesByIdentity["$RequestedLabel"] ?? $NamesByDisplayName["$RequestedLabel"]
+                        if (-not $PublishedNames.Contains($Name)) { $RequestedLabel }
+                    })
+                if ($PolicyHash['Labels'].Count -eq 0) { $PolicyHash.Remove('Labels') }
                 $SetPolicyHash = ConvertTo-CIPPComplianceSetParams -Params $PolicyHash -Identity $PolicyName -AddPrefixFields $LabelPolicyAddPrefixed
-                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-LabelPolicy' -cmdParams $SetPolicyHash -Compliance -useSystemMailbox $true
+                if ($SetPolicyHash.Count -gt 1) {
+                    $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-LabelPolicy' -cmdParams $SetPolicyHash -Compliance -useSystemMailbox $true
+                }
+            } elseif (-not @($PolicyLocationFields).Where({ $_ -notlike '*Exception' -and $PolicyHash.ContainsKey($_) })) {
+                $LabelAction = "$LabelAction It is not published yet: label policy '$PolicyName' does not exist in $TenantFilter and this template names no location to create it with. Deploy the template that creates '$PolicyName' (or create the policy), and the next deploy of this template adds the label to it."
+                Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $LabelAction -sev Warning
+                return $LabelAction
             } else {
                 $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-LabelPolicy' -cmdParams $PolicyHash -Compliance -useSystemMailbox $true
             }

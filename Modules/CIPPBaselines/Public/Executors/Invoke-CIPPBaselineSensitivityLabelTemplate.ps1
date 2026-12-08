@@ -24,7 +24,9 @@ function Invoke-CIPPBaselineSensitivityLabelTemplate {
     $Templates = @(@($Current.templateBodies).Where({ $_ }))
     if ($Templates.Count -eq 0) { return }
 
-    foreach ($Template in $Templates) {
-        $null = Set-CIPPSensitivityLabel -TenantFilter $TenantFilter -Template $Template -APIName 'Baselines'
+    $Failures = foreach ($Template in $Templates) {
+        $DeployResult = Set-CIPPSensitivityLabel -TenantFilter $TenantFilter -Template $Template -APIName 'Baselines'
+        if ("$DeployResult" -match '^Could not deploy') { "$DeployResult" }
     }
+    if ($Failures) { throw (@($Failures) -join ' ') }
 }

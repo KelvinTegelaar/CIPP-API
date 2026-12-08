@@ -326,6 +326,21 @@ Describe 'Template family executors' {
         Should -Invoke Set-CIPPSensitivityLabel -Times 1 -Exactly
     }
 
+    It 'deploys every label template and then fails the run when one was refused' {
+        Mock Set-CIPPSensitivityLabel {
+            if ($Template.Name -eq 'A') { "Could not deploy sensitivity label 'A' to $($TenantFilter): Cannot convert value" } else { "Created sensitivity label '$($Template.Name)' in $TenantFilter." }
+        }
+        $Current = [PSCustomObject]@{ missingLabels = @('A', 'B'); templateBodies = @([PSCustomObject]@{ Name = 'A' }, [PSCustomObject]@{ Name = 'B' }) }
+        { Invoke-CIPPBaselineSensitivityLabelTemplate -Remediate $null -TenantFilter $script:Tenant -Current $Current } | Should -Throw "Could not deploy sensitivity label 'A'*"
+        Should -Invoke Set-CIPPSensitivityLabel -Times 2 -Exactly
+    }
+
+    It 'does not fail the run for a label whose policy does not exist yet' {
+        Mock Set-CIPPSensitivityLabel { "Created sensitivity label 'B' in $TenantFilter. It is not published yet: label policy 'P' does not exist in $TenantFilter and this template names no location to create it with." }
+        $Current = [PSCustomObject]@{ missingLabels = @('B'); templateBodies = @([PSCustomObject]@{ Name = 'B' }) }
+        { Invoke-CIPPBaselineSensitivityLabelTemplate -Remediate $null -TenantFilter $script:Tenant -Current $Current } | Should -Not -Throw
+    }
+
     It 'rewrites the selected retention policy even when it is already present' {
         Mock Set-CIPPRetentionCompliancePolicy { }
         $Current = [PSCustomObject]@{ missingPolicies = @(); templateBodies = @([PSCustomObject]@{ Name = 'A' }) }
