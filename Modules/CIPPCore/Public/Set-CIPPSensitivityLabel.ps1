@@ -73,6 +73,7 @@ function Set-CIPPSensitivityLabel {
     $IsLabelGroup = "$($LabelParams['ContentType'])" -eq 'None'
     if ($IsLabelGroup) { $LabelParams.Remove('ContentType') }
 
+    $ParentLinkError = $null
     try {
         # A custom label color travels as the 'color' advanced setting. Validate the hex format up front
         # so a bad value fails with a clear message instead of an opaque compliance-endpoint error.
@@ -99,7 +100,7 @@ function Set-CIPPSensitivityLabel {
             }
         }
 
-        $ExistingLabels = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Label' -Compliance -ErrorAction Stop | Select-Object Name, DisplayName, Guid, ImmutableId, DistinguishedName)
+        $ExistingLabels = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Label' -Compliance -ErrorAction Stop | Select-Object Name, DisplayName, Guid, ImmutableId, DistinguishedName, ParentId)
         $ExistingLabelPolicies = if ($PolicySource) { New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-LabelPolicy' -Compliance -ErrorAction Stop | Select-Object Name, Labels }
 
         $ExistingLabel = $ExistingLabels.Where({ $_.Name -eq $LabelName }, 'First')[0]
@@ -113,31 +114,32 @@ function Set-CIPPSensitivityLabel {
         # ParentId identifies the parent of a sublabel by GUID, which is tenant-scoped in exactly the way an
         # RMS template id is: the source tenant's value addresses nothing here. Re-resolve it against this
         # tenant's labels, and if the parent has not been deployed yet create the label at the top level so
-        # one missing parent does not fail the whole deploy. Only the create path needs this - an existing
-        # label keeps whatever parent it already has.
-        if (-not $ExistingLabel -and $LabelParams.ContainsKey('ParentId')) {
-            $ParentId = "$($LabelParams['ParentId'])"
-            $ParentInTenant = $ExistingLabels | Where-Object { "$($_.Guid)" -eq $ParentId -or "$($_.ImmutableId)" -eq $ParentId }
+        # one missing parent does not fail the whole deploy.
+        if ($LabelParams.ContainsKey('ParentId')) {
+            $ParentReference = $LabelParams['ParentId']
+            $ParentId = "$($ParentReference.Guid ?? $ParentReference)"
+            # Purview migration can give the old parent's GUID to a sublabel.
+            $TopLevelLabels = $ExistingLabels.Where({ -not $_.ParentId })
+            $ParentInTenant = $TopLevelLabels.Where({ "$($_.Guid)" -eq $ParentId -or "$($_.ImmutableId)" -eq $ParentId }, 'First')[0]
 
             if (-not $ParentInTenant) {
                 # Only usable when the capture recorded a parent name alongside the GUID; Get-Label does not
                 # always supply one, hence the fallback below.
                 $ParentName = "$($NormalizedLabel.ParentLabelDisplayName ?? $NormalizedLabel.ParentLabelName)".Trim()
-                $ParentByName = if ($ParentName) {
-                    $ExistingLabels | Where-Object { $_.Name -eq $ParentName -or $_.DisplayName -eq $ParentName } | Select-Object -First 1
+                if ($ParentName) {
+                    $ParentInTenant = $TopLevelLabels.Where({ $_.Name -eq $ParentName -or $_.DisplayName -eq $ParentName }, 'First')[0]
                 }
+            }
 
-                if ($ParentByName) {
-                    $LabelParams['ParentId'] = $ParentByName.Guid ?? $ParentByName.ImmutableId
-                } else {
-                    $LabelParams.Remove('ParentId')
-                    Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "The parent label for '$LabelName' does not exist in $TenantFilter, so it was deployed as a top-level label. Deploy the parent label first to keep the hierarchy." -sev Warning
-                }
+            if ($ParentInTenant) {
+                $LabelParams['ParentId'] = $ParentInTenant.Guid ?? $ParentInTenant.ImmutableId
+            } else {
+                $LabelParams.Remove('ParentId')
+                Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "The parent label for '$LabelName' does not exist in $TenantFilter. Deploy the parent label first to apply the hierarchy." -sev Warning
             }
         }
 
         if ($ExistingLabel) {
-            # ParentId is a New-Label parameter only - an existing label cannot be reparented in place.
             $UpdateParams = @{}
             foreach ($Key in $LabelParams.Keys) {
                 if ($Key -eq 'ParentId') { continue }
@@ -145,6 +147,14 @@ function Set-CIPPSensitivityLabel {
             }
             $SetParams = ConvertTo-CIPPComplianceSetParams -Params $UpdateParams -Identity $LabelIdentity
             $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-Label' -cmdParams $SetParams -Compliance -useSystemMailbox $true
+            $ExistingParent = $ExistingLabel.ParentId
+            if ($LabelParams.ContainsKey('ParentId') -and "$($ExistingParent.Guid ?? $ExistingParent)" -ne "$($LabelParams['ParentId'])") {
+                try {
+                    $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-Label' -cmdParams @{ Identity = $LabelIdentity; ParentId = $LabelParams['ParentId'] } -Compliance -useSystemMailbox $true
+                } catch {
+                    $ParentLinkError = $_
+                }
+            }
             $LabelAction = "Updated sensitivity label '$LabelName' in $TenantFilter."
         } else {
             if ($IsLabelGroup) { $LabelParams['IsLabelGroup'] = $true }
@@ -213,17 +223,22 @@ function Set-CIPPSensitivityLabel {
             } elseif (-not @($PolicyLocationFields).Where({ $_ -notlike '*Exception' -and $PolicyHash.ContainsKey($_) })) {
                 $LabelAction = "$LabelAction It is not published yet: label policy '$PolicyName' does not exist in $TenantFilter and this template names no location to create it with. Deploy the template that creates '$PolicyName' (or create the policy), and the next deploy of this template adds the label to it."
                 Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $LabelAction -sev Warning
+                if ($ParentLinkError) { throw $ParentLinkError }
                 return $LabelAction
             } else {
                 $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-LabelPolicy' -cmdParams $PolicyHash -Compliance -useSystemMailbox $true
             }
         }
 
+        if ($ParentLinkError) { throw $ParentLinkError }
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $LabelAction -sev Info
         return $LabelAction
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
         $msg = "Could not deploy sensitivity label '$LabelName' to $($TenantFilter): $($ErrorMessage.NormalizedError)"
+        if ($ParentLinkError -and $_.Exception -ne $ParentLinkError.Exception) {
+            $msg = "$msg The parent link also failed: $($ParentLinkError.Exception.Message)"
+        }
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $msg -sev Error -LogData $ErrorMessage
         return $msg
     }

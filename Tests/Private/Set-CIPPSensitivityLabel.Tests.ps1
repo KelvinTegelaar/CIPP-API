@@ -348,3 +348,113 @@ Describe 'Set-CIPPSensitivityLabel label policy' {
         $Result | Should -BeLike 'Could not deploy sensitivity label*LabelAlreadyPublishedException'
     }
 }
+
+Describe 'Set-CIPPSensitivityLabel parent link on update' {
+    BeforeAll {
+        $script:ChildTemplate = [PSCustomObject]@{
+            Name                   = 'Child'
+            DisplayName            = 'Child'
+            ContentType            = 'File, Email'
+            ParentId               = '1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b'
+            ParentLabelDisplayName = 'Group'
+        }
+        $script:Group = [PSCustomObject]@{ Name = 'Group'; DisplayName = 'Group'; Guid = '8f9385cc-40a6-449a-802f-f0864324d80b'; ImmutableId = '8f9385cc-40a6-449a-802f-f0864324d80b'; ParentId = $null }
+    }
+
+    BeforeEach {
+        $script:Calls = [System.Collections.Generic.List[object]]::new()
+        $script:Labels = @()
+        Mock Write-LogMessage { }
+        Mock New-ExoRequest {
+            $script:Calls.Add(@{ Cmdlet = $cmdlet; Params = $cmdParams })
+            if ($cmdlet -eq 'Get-Label') { return $script:Labels }
+        }
+    }
+
+    It 'links an existing top-level label to its parent' {
+        $script:Labels = @($script:Group, [PSCustomObject]@{ Name = 'Child'; DisplayName = 'Child'; Guid = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ImmutableId = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ParentId = $null })
+
+        $Result = Set-CIPPSensitivityLabel -TenantFilter 'target.onmicrosoft.com' -Template $script:ChildTemplate -APIName 'Test'
+
+        $Result | Should -BeLike 'Updated sensitivity label*'
+        $SetLabel = @($script:Calls | Where-Object { $_.Cmdlet -eq 'Set-Label' })
+        $SetLabel.Count | Should -Be 2
+        $SetLabel[0].Params.ContainsKey('ParentId') | Should -BeFalse
+        $SetLabel[1].Params.Keys.Count | Should -Be 2
+        $SetLabel[1].Params['Identity'] | Should -Be 'Child'
+        $SetLabel[1].Params['ParentId'] | Should -Be '8f9385cc-40a6-449a-802f-f0864324d80b'
+    }
+
+    It 'does not send the parent when the label already sits under it' {
+        $script:Labels = @($script:Group, [PSCustomObject]@{ Name = 'Child'; DisplayName = 'Child'; Guid = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ImmutableId = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ParentId = '8f9385cc-40a6-449a-802f-f0864324d80b' })
+
+        $null = Set-CIPPSensitivityLabel -TenantFilter 'target.onmicrosoft.com' -Template $script:ChildTemplate -APIName 'Test'
+
+        $SetLabel = @($script:Calls | Where-Object { $_.Cmdlet -eq 'Set-Label' })
+        $SetLabel.Count | Should -Be 1
+        $SetLabel[0].Params.ContainsKey('ParentId') | Should -BeFalse
+    }
+
+    It 'finds the group when Purview migration reused the old parent GUID for a sublabel' {
+        $script:Labels = @(
+            [PSCustomObject]@{ Name = 'LegacyGroup'; DisplayName = 'Group'; Guid = $script:ChildTemplate.ParentId; ParentId = $script:Group.Guid }
+            $script:Group
+            [PSCustomObject]@{ Name = 'Child'; DisplayName = 'Child'; ParentId = $null }
+        )
+
+        $null = Set-CIPPSensitivityLabel -TenantFilter 'target.onmicrosoft.com' -Template $script:ChildTemplate -APIName 'Test'
+
+        $Link = @($script:Calls | Where-Object { $_.Cmdlet -eq 'Set-Label' -and $_.Params.ContainsKey('ParentId') })
+        $Link.Count | Should -Be 1
+        $Link[0].Params['ParentId'] | Should -Be $script:Group.Guid
+    }
+
+    It 'leaves an existing label where it is when the parent is not in the tenant' {
+        $script:Labels = @([PSCustomObject]@{ Name = 'Child'; DisplayName = 'Child'; Guid = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ImmutableId = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ParentId = $null })
+
+        $Result = Set-CIPPSensitivityLabel -TenantFilter 'target.onmicrosoft.com' -Template $script:ChildTemplate -APIName 'Test'
+
+        $Result | Should -BeLike 'Updated sensitivity label*'
+        @($script:Calls | Where-Object { $_.Cmdlet -eq 'Set-Label' })[0].Params.ContainsKey('ParentId') | Should -BeFalse
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like "The parent label for 'Child' does not exist*" }
+    }
+
+    It 'reports a refused parent link as a failed deploy' {
+        $script:Labels = @($script:Group, [PSCustomObject]@{ Name = 'Child'; DisplayName = 'Child'; Guid = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ImmutableId = 'ff6d3cab-5ced-4ee7-811b-28616a29f48a'; ParentId = $null })
+        Mock New-ExoRequest {
+            $script:Calls.Add(@{ Cmdlet = $cmdlet; Params = $cmdParams })
+            if ($cmdlet -eq 'Get-Label') { return $script:Labels }
+            if ($cmdlet -eq 'Set-Label' -and $cmdParams.ContainsKey('ParentId')) { throw "The label 'Group' is not a label group; a sub-label can only be created under a label group in the modern label scheme." }
+        }
+
+        $Result = Set-CIPPSensitivityLabel -TenantFilter 'target.onmicrosoft.com' -Template $script:ChildTemplate -APIName 'Test'
+
+        $Result | Should -BeLike "Could not deploy sensitivity label 'Child'*is not a label group*"
+        @($script:Calls | Where-Object { $_.Cmdlet -eq 'Set-Label' -and -not $_.Params.ContainsKey('ParentId') }).Count | Should -Be 1
+    }
+
+    It 'still applies priority and publishes the existing label when Purview refuses the parent link' {
+        $script:Labels = @($script:Group, [PSCustomObject]@{ Name = 'Child'; DisplayName = 'Child'; ParentId = $null })
+        Mock New-ExoRequest {
+            $script:Calls.Add(@{ Cmdlet = $cmdlet; Params = $cmdParams })
+            if ($cmdlet -eq 'Get-Label') { return $script:Labels }
+            if ($cmdlet -eq 'Get-LabelPolicy') { return [PSCustomObject]@{ Name = 'Company Labels'; Labels = $null } }
+            if ($cmdlet -eq 'Set-Label' -and $cmdParams.ContainsKey('ParentId')) { throw 'The parent is not a label group.' }
+        }
+        $Template = [PSCustomObject]@{
+            Name                   = 'Child'
+            DisplayName            = 'Child'
+            ContentType            = 'File, Email'
+            ParentId               = $script:ChildTemplate.ParentId
+            ParentLabelDisplayName = 'Group'
+            Priority               = 1
+            PolicyParams           = [PSCustomObject]@{ Name = 'Company Labels' }
+        }
+
+        $Result = Set-CIPPSensitivityLabel -TenantFilter 'target.onmicrosoft.com' -Template $Template -APIName 'Test'
+
+        $Result | Should -BeLike "Could not deploy sensitivity label 'Child'*The parent is not a label group."
+        Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'Set-Label' -and $cmdParams.ContainsKey('Priority') }
+        Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'Set-LabelPolicy' -and 'Child' -in $cmdParams['AddLabels'] }
+    }
+}
