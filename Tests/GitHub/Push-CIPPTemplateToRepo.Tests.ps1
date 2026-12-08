@@ -120,6 +120,22 @@ Describe 'Push-CIPPTemplateToRepo with linked templates' {
 }
 
 Describe 'Push-CIPPTemplateToRepo repo file contents' {
+    It 'leaves the completeness mark of a captured DLP template out of the pushed file and keeps it on the row' {
+        $script:Pushed = $null
+        $script:Stamped = $null
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith {
+            [pscustomobject]@{ RowKey = 'guid-1'; PartitionKey = 'DlpCompliancePolicyTemplate'; CompleteSnapshotHash = 'f00d'; JSON = '{"name":"Finance DLP"}' }
+        }
+        Mock -CommandName Push-GitHubContent -MockWith { $script:Pushed = $Content; @{ content = @{ sha = 'newsha123' } } }
+        Mock -CommandName Add-CIPPAzDataTableEntity -MockWith { $script:Stamped = $Entity }
+
+        $null = Push-CIPPTemplateToRepo -GUID 'guid-1' -FullName 'Org/repo' -Message 'push it' -Branch 'main'
+
+        ($script:Pushed | ConvertFrom-Json).PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshotHash'
+        $script:Stamped.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        $script:Stamped.Keys | Should -Not -Contain 'JSON'
+    }
+
     It 'leaves the local ManualImport marker out of the pushed file' {
         $script:Pushed = $null
         Mock -CommandName Get-CIPPAzDataTableEntity -MockWith {

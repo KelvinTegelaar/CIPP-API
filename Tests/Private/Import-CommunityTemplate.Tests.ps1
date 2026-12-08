@@ -19,6 +19,7 @@ BeforeAll {
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GitHub/Get-CIPPTemplateContentHash.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Import-CommunityTemplate.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertFrom-CIPPDlpTemplateEntity.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Baselines/Get-CIPPBaselineOutOfScopeAssignment.ps1')
     function Get-TenantGroups { @() }
     function Get-CIPPTenantLookup { @{ 'mine.onmicrosoft.com' = @{ customerId = 'tenant-1' }; 'victim.onmicrosoft.com' = @{ customerId = 'tenant-2' } } }
@@ -97,6 +98,61 @@ Describe 'Import-CommunityTemplate direct-write path' {
 
             $null = Import-CommunityTemplate -Template (Get-RepoTemplate) -SHA 'abc123' -Source 'owner/repo'
             Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly
+        }
+    }
+
+    Context 'a DLP policy template' {
+        It 'drops a completeness marker carried in the repo file, so a repository template is never deployed as a complete copy' {
+            Mock Get-CIPPAzDataTableEntity { $null }
+            Mock Add-CIPPAzDataTableEntity {}
+            $RepoDlp = [PSCustomObject]@{
+                RowKey       = '3c1d5e7f-9a2b-4c6d-8e0f-1a2b3c4d5e6f'
+                PartitionKey = 'DlpCompliancePolicyTemplate'
+                JSON         = '{"name":"Finance DLP","ExchangeLocation":"All","CompleteSnapshot":true,"RuleParams":[{"Name":"Finance Rule","BlockAccess":true}]}'
+            }
+            $null = Import-CommunityTemplate -Template $RepoDlp -SHA 'abc123' -Source 'owner/repo'
+            Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter {
+                $Stored = $Entity.JSON | ConvertFrom-Json
+                $Stored.name -eq 'Finance DLP' -and @($Stored.RuleParams).Count -eq 1 -and $null -eq $Stored.PSObject.Properties['CompleteSnapshot']
+            }
+        }
+
+        It 'drops a completeness marker from a repo file whose template arrives as a parsed object' {
+            Mock Get-CIPPAzDataTableEntity { $null }
+            $script:Stored = $null
+            Mock Add-CIPPAzDataTableEntity { $script:Stored = $Entity }
+            $RepoDlp = [PSCustomObject]@{
+                RowKey       = '3c1d5e7f-9a2b-4c6d-8e0f-1a2b3c4d5e6f'
+                PartitionKey = 'DlpCompliancePolicyTemplate'
+                JSON         = '{"name":"Finance DLP","ExchangeLocation":"All","completeSnapshot":true,"RuleParams":[{"Name":"Finance Rule","BlockAccess":true}]}' | ConvertFrom-Json -AsHashtable
+            }
+            $null = Import-CommunityTemplate -Template $RepoDlp -SHA 'abc123' -Source 'owner/repo'
+            $Stored = $script:Stored.JSON | ConvertFrom-Json
+            $Stored.name | Should -Be 'Finance DLP'
+            @($Stored.RuleParams).Count | Should -Be 1
+            $Stored.PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
+        }
+
+        It 'never carries a completeness mark from the repo file into a new or an updated row' -ForEach @(
+            @{ Case = 'new'; Existing = $null }
+            @{ Case = 'updated'; Existing = @{ SHA = 'old123'; CompleteSnapshotHash = 'f00d' } }
+        ) {
+            $script:Existing = if ($Existing) { [PSCustomObject]@{ RowKey = '3c1d5e7f-9a2b-4c6d-8e0f-1a2b3c4d5e6f'; PartitionKey = 'DlpCompliancePolicyTemplate'; SHA = $Existing.SHA; CompleteSnapshotHash = $Existing.CompleteSnapshotHash; JSON = '{"name":"Finance DLP"}' } }
+            Mock Get-CIPPAzDataTableEntity { $script:Existing }
+            $script:Stored = $null
+            Mock Add-CIPPAzDataTableEntity { $script:Stored = $Entity }
+            $Json = '{"name":"Finance DLP","ExchangeLocation":"All","RuleParams":[{"Name":"Finance Rule","BlockAccess":true}]}'
+            $StoredJson = [string]($Json | ConvertFrom-Json | ConvertTo-Json -Depth 100 -Compress)
+            $RepoDlp = [PSCustomObject]@{
+                RowKey               = '3c1d5e7f-9a2b-4c6d-8e0f-1a2b3c4d5e6f'
+                PartitionKey         = 'DlpCompliancePolicyTemplate'
+                JSON                 = $Json
+                CompleteSnapshotHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($StoredJson))).ToLowerInvariant()
+            }
+            $null = Import-CommunityTemplate -Template $RepoDlp -SHA 'abc123' -Source 'owner/repo'
+            $script:Stored.JSON | Should -BeExactly $StoredJson
+            $script:Stored.PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshotHash'
+            (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:Stored).PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
         }
     }
 

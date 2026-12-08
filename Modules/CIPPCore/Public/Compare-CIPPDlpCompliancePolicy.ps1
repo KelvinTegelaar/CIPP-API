@@ -193,23 +193,35 @@ function Compare-CIPPDlpCompliancePolicy {
     .OUTPUTS
         PSCustomObject: Name, State ('Missing' | 'PendingDeletion' | 'InSync' | 'Drift'), Differences
         (array of { Scope, Field, Expected, Current }) and Remediable (whether deploying the template changes any of
-        them: the deploy never clears a setting or removes a location the template does not state). A field outside
-        ComparedWhenStated is compared from both sides, with Microsoft's defaults filling the gaps; a
-        ComparedWhenStated field only when the template states it.
+        them). A field outside ComparedWhenStated is compared from both sides, with Microsoft's defaults filling the
+        gaps; a ComparedWhenStated field only when the template states it. A template marked CompleteSnapshot owns the
+        whole policy: every field is compared from both sides, the deploy clears and removes what the template lacks,
+        and a rule under the policy that the template lacks is reported as '(entire rule)' and never remediable. A
+        setting CIPP knows it cannot copy (CaptureUncopied) that is set on the live policy or one of the template's rules
+        is reported and never remediable. A setting whose parent (RuleClearing) is off or cleared is not compared. A
+        live rule Microsoft is still deleting is ignored, and a template rule in that state is reported as pending
+        deletion, never remediable.
+    .PARAMETER LivePolicy
+        The live policy, when the caller has already read it.
+    .PARAMETER LiveRules
+        The live policy's rules, when the caller has already read them.
     .FUNCTIONALITY
         Internal
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $TenantFilter,
-        [Parameter(Mandatory)] $Template
+        [Parameter(Mandatory)] $Template,
+        $LivePolicy,
+        $LiveRules
     )
 
     $PolicyName = $Template.Name ?? $Template.name
 
-    $LivePolicy = $null
-    foreach ($Candidate in New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -cmdParams @{ IncludeExtendedProperties = $true } -Compliance -ErrorAction Stop) {
-        if ($Candidate.Name -eq $PolicyName) { $LivePolicy = $Candidate; break }
+    if (-not $PSBoundParameters.ContainsKey('LivePolicy')) {
+        foreach ($Candidate in New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -cmdParams @{ IncludeExtendedProperties = $true } -Compliance -ErrorAction Stop) {
+            if ($Candidate.Name -eq $PolicyName) { $LivePolicy = $Candidate; break }
+        }
     }
 
     if (-not $LivePolicy) {
@@ -219,8 +231,17 @@ function Compare-CIPPDlpCompliancePolicy {
         return [pscustomobject]@{ Name = $PolicyName; State = 'PendingDeletion'; Differences = @(); Remediable = $false }
     }
 
-    $LiveRules = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -cmdParams @{ Policy = $PolicyName } -Compliance -ErrorAction Stop)
+    if (-not $PSBoundParameters.ContainsKey('LiveRules')) {
+        $LiveRules = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -cmdParams @{ Policy = $PolicyName } -Compliance -ErrorAction Stop)
+    }
+    $PendingDeletionRules = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $LiveRules = @(foreach ($Rule in @($LiveRules)) {
+            if (-not $Rule) { continue }
+            if ($Rule.Mode -eq 'PendingDeletion') { $null = $PendingDeletionRules.Add([string]$Rule.Name); continue }
+            $Rule
+        })
 
+    $Complete = $Template.CompleteSnapshot -is [bool] -and $Template.CompleteSnapshot
     $Fields = Get-CIPPDlpComplianceFieldList
     $Defaults = $Fields.RuleDefaults
     $Want = ConvertTo-CIPPDlpComparable -PolicySource $Template -RuleSource $Template.RuleParams -KeepDefaults
@@ -228,34 +249,61 @@ function Compare-CIPPDlpCompliancePolicy {
 
     $Differences = [System.Collections.Generic.List[object]]::new()
     $Remediable = $false
-    $CaseSensitiveRuleFields = @('NotifyEmailCustomSenderDisplayName', 'NotifyEmailCustomSubject', 'NotifyEmailCustomText', 'NotifyPolicyTipCustomText', 'NotifyPolicyTipCustomTextTranslations', 'PrependSubject', 'ModifySubject', 'ApplyHtmlDisclaimer', 'SetHeader')
+    $CaseSensitiveRuleFields = @('Comment', 'NotifyEmailCustomSenderDisplayName', 'NotifyEmailCustomSubject', 'NotifyEmailCustomText', 'NotifyPolicyTipCustomText', 'NotifyPolicyTipCustomTextTranslations', 'NotifyPolicyTipUrl', 'PrependSubject', 'ModifySubject', 'ApplyHtmlDisclaimer', 'SetHeader')
+    $LiveRulesByName = @{}
+    if ($Complete) { foreach ($Rule in @($LiveRules)) { if ($Rule) { $LiveRulesByName[[string]$Rule.Name] = $Rule } } }
 
     # Policy-level diff
     $PolicyKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Want.Policy.Keys), [System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($Key in $Have.Policy.Keys) { if (-not $Fields.ComparedWhenStated.Contains($Key)) { $null = $PolicyKeys.Add($Key) } }
+    foreach ($Key in $Have.Policy.Keys) { if ($Complete -or -not $Fields.ComparedWhenStated.Contains($Key)) { $null = $PolicyKeys.Add($Key) } }
     foreach ($Key in $PolicyKeys) {
+        if ($Complete -and $Fields.CaptureNotCarried.Contains($Key)) { continue }
         $Expected = $Want.Policy[$Key]
         $Current = $Have.Policy[$Key]
-        if ((ConvertTo-CIPPComparableString -Value $Expected) -ne (ConvertTo-CIPPComparableString -Value $Current)) {
+        $CaseSensitive = $Key -eq 'Comment'
+        $ExpectedString = ConvertTo-CIPPComparableString -Value $Expected -CaseSensitive:$CaseSensitive
+        $CurrentString = ConvertTo-CIPPComparableString -Value $Current -CaseSensitive:$CaseSensitive
+        $Different = if ($CaseSensitive) { -not [StringComparer]::Ordinal.Equals($ExpectedString, $CurrentString) } else { $ExpectedString -ne $CurrentString }
+        if ($Different) {
             $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = $Key; Expected = $Expected; Current = $Current })
             if ($Key -notin $Fields.Location) {
-                if ($Want.Policy.ContainsKey($Key)) { $Remediable = $true }
+                if ($Want.Policy.ContainsKey($Key) -or ($Complete -and $Key -ne 'Mode')) { $Remediable = $true }
             } else {
                 foreach ($Location in @($Expected)) { if ($Location -and $Location -notin @($Current)) { $Remediable = $true } }
+                if ($Complete) { foreach ($Location in @($Current)) { if ($Location -and $Location -notin @($Expected)) { $Remediable = $true } } }
             }
+        }
+    }
+    if ($Complete) {
+        foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $LivePolicy -Carried $Fields.PolicyLookup -KnownOnly) {
+            $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = $Name; Expected = $Fields.CaptureDefaults[$Name]; Current = $LivePolicy.$Name })
         }
     }
 
     # Rule-level diff (only rules the template defines; matched by name)
     foreach ($RuleName in @($Want.Rules.Keys)) {
         if (-not $Have.Rules.Contains($RuleName)) {
+            if ($PendingDeletionRules.Contains($RuleName)) {
+                $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = '(entire rule)'; Expected = 'present'; Current = 'PendingDeletion' })
+                continue
+            }
             $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = '(entire rule)'; Expected = 'present'; Current = 'missing' })
             $Remediable = $true
             continue
         }
         $WantRule = $Want.Rules[$RuleName]
         $HaveRule = $Have.Rules[$RuleName]
-        $BlockEnabled = [string]$WantRule['BlockAccess'] -eq 'True'
+        $LiveRule = $LiveRulesByName[$RuleName]
+        $UncopiedRuleFields = @(if ($LiveRule) { Get-CIPPDlpUncopiedSetting -Item $LiveRule -Carried $Fields.RuleLookup -KnownOnly })
+        $KeepAlert = $HaveRule['GenerateAlert'] -and -not $WantRule['GenerateAlert'] -and 'AlertProperties' -in $UncopiedRuleFields
+        $Dependents = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($Parent in $Fields.RuleClearing.Keys) {
+            if ((-not $Complete -and $Parent -ne 'BlockAccess') -or -not $Fields.RuleClearing[$Parent].Dependents) { continue }
+            $ParentValue = "$($WantRule[$Parent])"
+            $ParentEnabled = if ($Parent -eq 'BlockAccess') { $ParentValue -eq 'True' } else { $ParentValue -notin @('', 'False') }
+            if ($ParentEnabled) { continue }
+            foreach ($Dependent in $Fields.RuleClearing[$Parent].Dependents) { $null = $Dependents.Add($Dependent) }
+        }
         foreach ($SitField in @('ContentContainsSensitiveInformation', 'ExceptIfContentContainsSensitiveInformation')) {
             if (-not ($WantRule.ContainsKey($SitField) -and $HaveRule.ContainsKey($SitField))) { continue }
             $Sit = ConvertTo-CIPPDlpComparableSit -Want $WantRule[$SitField] -Have $HaveRule[$SitField]
@@ -263,9 +311,9 @@ function Compare-CIPPDlpCompliancePolicy {
             $HaveRule[$SitField] = $Sit.Have
         }
         $RuleKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@($WantRule.Keys), [System.StringComparer]::OrdinalIgnoreCase)
-        foreach ($Key in $HaveRule.Keys) { if (-not $Fields.ComparedWhenStated.Contains($Key)) { $null = $RuleKeys.Add($Key) } }
+        foreach ($Key in $HaveRule.Keys) { if ($Complete -or -not $Fields.ComparedWhenStated.Contains($Key)) { $null = $RuleKeys.Add($Key) } }
         foreach ($Key in $RuleKeys) {
-            if ($Key -eq 'BlockAccessScope' -and -not $BlockEnabled) { continue }
+            if ($Dependents.Contains($Key) -or ($Complete -and $Fields.CaptureNotCarried.Contains($Key))) { continue }
             $Expected = if ($WantRule.ContainsKey($Key)) { $WantRule[$Key] } else { $Defaults[$Key] }
             $Current = if ($HaveRule.ContainsKey($Key)) { $HaveRule[$Key] } else { $Defaults[$Key] }
             $CaseSensitive = $Key -like '*Patterns' -or $Key -in $CaseSensitiveRuleFields
@@ -274,7 +322,20 @@ function Compare-CIPPDlpCompliancePolicy {
             $Different = if ($CaseSensitive) { -not [StringComparer]::Ordinal.Equals($ExpectedString, $CurrentString) } else { $ExpectedString -ne $CurrentString }
             if ($Different) {
                 $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = $Key; Expected = $WantRule[$Key] ?? $Defaults[$Key]; Current = $HaveRule[$Key] ?? $Defaults[$Key] })
-                if ($WantRule.ContainsKey($Key) -or $Key -in $Fields.ResetWhenUnstated) { $Remediable = $true }
+                if ($KeepAlert -and $Key -eq 'GenerateAlert') { continue }
+                if ($WantRule.ContainsKey($Key) -or $Key -in $Fields.ResetWhenUnstated -or $Complete) { $Remediable = $true }
+            }
+        }
+        foreach ($Name in $UncopiedRuleFields) {
+            if ($Dependents.Contains($Name) -and -not ($KeepAlert -and $Name -eq 'AlertProperties')) { continue }
+            $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = $Name; Expected = $Fields.CaptureDefaults[$Name]; Current = $LiveRule.$Name })
+        }
+    }
+
+    if ($Complete) {
+        foreach ($RuleName in @($Have.Rules.Keys)) {
+            if (-not $Want.Rules.Contains($RuleName)) {
+                $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = '(entire rule)'; Expected = 'absent'; Current = 'present' })
             }
         }
     }

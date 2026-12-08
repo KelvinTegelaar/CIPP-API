@@ -25,13 +25,18 @@ function Import-CommunityTemplate {
             Write-Information "This is going to be a direct write to table, it's a CIPP template. We're writing $($Template.RowKey)"
             # LinkedTemplates is the repo file's manifest of the templates it links, not a table column
             # ManualImport is local state, never taken from the repo file
-            $Template = $Template | Select-Object * -ExcludeProperty Timestamp, LinkedTemplates, ManualImport
+            $Template = $Template | Select-Object * -ExcludeProperty Timestamp, LinkedTemplates, ManualImport, CompleteSnapshotHash
 
             # Support both objects and json string in repo (support pretty printed json in repo)
             if (Test-Json $Template.JSON -ErrorAction SilentlyContinue) {
                 $NewJSON = $Template.JSON | ConvertFrom-Json
             } else {
                 $NewJSON = $Template.JSON
+            }
+            if ($Template.PartitionKey -eq 'DlpCompliancePolicyTemplate' -and $NewJSON -is [System.Management.Automation.PSCustomObject]) {
+                $NewJSON.PSObject.Properties.Remove('CompleteSnapshot')
+            } elseif ($Template.PartitionKey -eq 'DlpCompliancePolicyTemplate' -and $NewJSON -is [System.Collections.IDictionary]) {
+                foreach ($Key in @($NewJSON.Keys)) { if ($Key -eq 'CompleteSnapshot') { $NewJSON.Remove($Key) } }
             }
 
             # Check for existing object

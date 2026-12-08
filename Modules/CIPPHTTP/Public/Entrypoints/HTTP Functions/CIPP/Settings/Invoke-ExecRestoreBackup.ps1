@@ -115,7 +115,7 @@ function Invoke-ExecRestoreBackup {
                 }
                 $Table = Get-CippTable -tablename $line.table
                 $ht2 = @{}
-                $line.psobject.properties | Where-Object { $_.Name -ne 'table' } | ForEach-Object {
+                $line.psobject.properties | Where-Object { $_.Name -notin 'table', 'CompleteSnapshotHash' } | ForEach-Object {
                     $val = $_.Value
                     $ht2[$_.Name] = if ($null -ne $val -and $AzureTableTypes -contains $val.GetType()) { $val } else { [string]$val }
                 }

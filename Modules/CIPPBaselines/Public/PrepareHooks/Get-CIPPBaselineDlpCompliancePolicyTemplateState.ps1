@@ -28,7 +28,7 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
     $Table = Get-CippTable -tablename 'templates'
     $SafeReference = ConvertTo-CIPPODataFilterValue -Value "$Reference"
     $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'DlpCompliancePolicyTemplate' and RowKey eq '$SafeReference'" | Select-Object -First 1
-    $Template = $(if ($Entity -and -not [string]::IsNullOrWhiteSpace($Entity.JSON)) { try { $Entity.JSON | ConvertFrom-Json -Depth 50 -ErrorAction Stop } catch { $null } })
+    $Template = $(if ($Entity -and -not [string]::IsNullOrWhiteSpace($Entity.JSON)) { try { ConvertFrom-CIPPDlpTemplateEntity -Entity $Entity -ErrorAction Stop } catch { $null } })
     if (-not $Template) { return @{ Current = $null; ConfigError = $true } }
 
     $Comparison = try {

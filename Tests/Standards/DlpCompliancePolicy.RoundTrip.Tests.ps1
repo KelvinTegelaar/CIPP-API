@@ -28,6 +28,11 @@ BeforeAll {
     $List = Join-Path $RepoRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Security/Compliance-DLP/Invoke-ListDlpCompliancePolicy.ps1'
     . ([ScriptBlock]::Create("using namespace System.Net`n" + (Get-Content -LiteralPath $List -Raw)))
     . (Join-Path $RepoRoot 'Modules/CIPPStandards/Public/Standards/Invoke-CIPPStandardDlpCompliancePolicyTemplate.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPBaselines/Public/PrepareHooks/Get-CIPPBaselineDlpCompliancePolicyTemplateState.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPBaselines/Public/Executors/Invoke-CIPPBaselineDlpCompliancePolicyTemplate.ps1')
+    $TemplateList = Join-Path $RepoRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Security/Compliance-DLP/Invoke-ListDlpCompliancePolicyTemplates.ps1'
+    . ([ScriptBlock]::Create("using namespace System.Net`n" + (Get-Content -LiteralPath $TemplateList -Raw)))
 
     $script:GroupJson = '{"PrimarySmtpAddress":"finance@contoso.com","Id":"6d1a","ExternalDirectoryObjectId":"6d1a","DisplayName":"Finance","RecipientType":3}'
     $script:SiteUrl = 'https://contoso.sharepoint.com/sites/Finance'
@@ -212,6 +217,7 @@ Describe 'DLP template deploy' {
     It 'sends the scope list and the rule settings to New, with the override split' {
         Set-LiveTenant -Policy $null -Rules @()
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyAllowOverride -NotePropertyValue 'FalsePositive, WithJustification'
         $Template.RuleParams[0] | Add-Member -NotePropertyName EncryptRMSTemplate -NotePropertyValue 'Encrypt'
         $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
@@ -224,7 +230,7 @@ Describe 'DLP template deploy' {
     }
 
     It 'does not re-add a SharePoint site the policy already has' {
-        Set-LiveTenant -Policy (New-LivePolicy @{ ExchangeLocation = @(); ExchangeSenderMemberOf = @(); SharePointLocation = @('Finance'); ExtendedProperties = $script:SiteBindings }) -Rules @(New-LiveRule)
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'Enable'; ExchangeLocation = @(); ExchangeSenderMemberOf = @(); SharePointLocation = @('Finance'); ExtendedProperties = $script:SiteBindings }) -Rules @(New-LiveRule)
         $Template = [pscustomobject]@{ Name = 'Finance DLP'; Mode = 'TestWithoutNotifications'; SharePointLocation = @("$script:SiteUrl/"); RuleParams = @() }
         $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
         $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
@@ -246,7 +252,7 @@ Describe 'DLP template deploy' {
     }
 
     It 'preserves an existing SharePoint site when a template saved before sites were stored by URL has only its title' {
-        Set-LiveTenant -Policy (New-LivePolicy @{ SharePointLocation = @('Finance'); ExtendedProperties = $script:SiteBindings }) -Rules @()
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'Enable'; SharePointLocation = @('Finance'); ExtendedProperties = $script:SiteBindings }) -Rules @()
         $Template = New-HandTemplate
         $Template | Add-Member -NotePropertyName SharePointLocation -NotePropertyValue @('Finance')
         $Template.RuleParams = @()
@@ -262,6 +268,7 @@ Describe 'DLP template deploy' {
         $Template = New-HandTemplate
         $Template | Add-Member -NotePropertyName SharePointLocation -NotePropertyValue @($script:SiteUrl, 'Finance')
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        $script:LivePolicy = New-LivePolicy @{ Mode = 'Enable'; SharePointLocation = @('Finance', 'Finance'); ExtendedProperties = $Bindings }
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
         $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
         $Set.Keys | Should -Not -Contain 'AddSharePointLocation'
@@ -348,8 +355,9 @@ Describe 'DLP template deploy' {
     }
 
     It 'leaves the policy tip text and its translations out of an update when they already match' {
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce'); ReportSeverityLevel = 'High' })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce'); ReportSeverityLevel = 'High' })
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomText -NotePropertyValue 'Tip'
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomTextTranslations -NotePropertyValue @('fr:Astuce')
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
@@ -360,21 +368,23 @@ Describe 'DLP template deploy' {
     }
 
     It 'sends a changed policy tip text when the rule has no translations, and fails when both changed' {
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyPolicyTipCustomText = 'TIP' })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'TIP' })
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomText -NotePropertyValue 'Tip'
         $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
         $Rule = Get-SentRule
         $Rule.NotifyPolicyTipCustomText | Should -Be 'Tip'
         $Rule.Keys | Should -Not -Contain 'NotifyPolicyTipCustomTextTranslations'
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyPolicyTipCustomText = 'TIP'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'TIP'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomTextTranslations -NotePropertyValue @('fr:Conseil')
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Failed*policy tip*'
     }
 
     It 'fails without clearing the translations when the tip text changed on a rule that has translations' {
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyPolicyTipCustomText = 'Old tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Old tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce'); ReportSeverityLevel = 'High' })
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomText -NotePropertyValue 'New tip'
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Failed*policy tip*'
         $Rule = Get-SentRule
@@ -382,10 +392,14 @@ Describe 'DLP template deploy' {
     }
 
     It 'updates a rule whose template states one unchanged tip translation as plain text' {
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce'); ReportSeverityLevel = 'High' })
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyMembers @{ NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = 'fr:Astuce' }
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
+        $Rule = Get-SentRule
+        $Rule.ReportSeverityLevel | Should -Be 'Low'
+        foreach ($Key in @('NotifyPolicyTipCustomText', 'NotifyPolicyTipCustomTextTranslations')) { $Rule.Keys | Should -Not -Contain $Key }
     }
 
     It 'keeps the id of a sensitive type or label entry that has no name, and drops it beside a name' {
@@ -421,8 +435,9 @@ Describe 'DLP template deploy' {
     }
 
     It 'keeps the policy tip translations of a rule whose template has only the unchanged tip text' {
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce'); ReportSeverityLevel = 'High' })
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomText -NotePropertyValue 'Tip'
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
         $Rule = Get-SentRule
@@ -464,10 +479,27 @@ Describe 'DLP template deploy' {
         $Rule.Keys | Should -Not -Contain 'StopPolicyProcessing'
     }
 
+    It 'sends a partial template notification action on create even when the template omits NotifyUser' {
+        Set-LiveTenant -Policy $null -Rules @()
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyAllowOverride -NotePropertyValue 'WithJustification'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        (Get-SentRule -Cmdlet 'New-DlpComplianceRule').NotifyAllowOverride | Should -Be @('WithJustification')
+    }
+
+    It 'compares and applies a partial template notification setting when neither side specifies NotifyUser' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyEmailCustomText -NotePropertyValue 'Contact IT'
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('NotifyEmailCustomText')
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
+        (Get-SentRule).NotifyEmailCustomText | Should -Be 'Contact IT'
+    }
+
     It 'never clears or removes anything the template does not state' {
         $Bindings = '{"DlpBindings":{"Inclusions":[{"Name":"https://contoso.sharepoint.com/sites/HR","DisplayName":"HR","Workload":2}],"Exclusions":[]}}'
-        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = @('All'); SharePointLocation = @('HR'); ExtendedProperties = $Bindings; Comment = 'by hand' }) -Rules @(
-            (New-LiveRule @{ SubjectContainsWords = @('quarterly'); NotifyUser = @('LastModifier'); RedirectMessageTo = @('alerts@contoso.com'); EncryptRMSTemplate = 'Encrypt'; ExceptIfFromAddressContainsWords = @('payroll'); ExceptIfSenderDomainIs = @('contoso.com') }), (New-LiveRule @{ Name = 'Added by hand' }))
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'Enable'; OneDriveLocation = @('All'); SharePointLocation = @('HR'); ExtendedProperties = $Bindings; Comment = 'by hand' }) -Rules @(
+            (New-LiveRule @{ ReportSeverityLevel = 'High'; SubjectContainsWords = @('quarterly'); NotifyUser = @('LastModifier'); RedirectMessageTo = @('alerts@contoso.com'); EncryptRMSTemplate = 'Encrypt'; ExceptIfFromAddressContainsWords = @('payroll'); ExceptIfSenderDomainIs = @('contoso.com') }), (New-LiveRule @{ Name = 'Added by hand' }))
         $Template = New-HandTemplate
         $Template.PSObject.Properties.Remove('ExchangeSenderMemberOf')
         $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
@@ -485,7 +517,7 @@ Describe 'DLP template deploy' {
 
     It 'omits joined rule settings that contain no options' {
         Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{
-                IncidentReportContent = 'Severity'; NotifyAllowOverride = 'FalsePositive'
+                IncidentReportContent = 'Severity'; NotifyAllowOverride = 'FalsePositive'; ReportSeverityLevel = 'High'
             })
         $Template = New-HandTemplate
         $Template.RuleParams[0] | Add-Member -NotePropertyName IncidentReportContent -NotePropertyValue ', '
@@ -775,8 +807,9 @@ Describe 'DLP drift compare' {
     }
 
     It 'reports a change of case in the notification email text' {
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyEmailCustomText = 'Contact IT' })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyEmailCustomText = 'Contact IT' })
         $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
         $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyEmailCustomText -NotePropertyValue 'Contact it'
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('NotifyEmailCustomText')
     }
@@ -846,5 +879,980 @@ Describe 'DLP classic standard' {
         Should -Invoke Compare-CIPPDlpCompliancePolicy -Times 2 -Exactly
         @($script:Reported.NonCompliantPolicies).Name | Should -Be @('Broken DLP')
         @($script:Reported.NonCompliantPolicies).State | Should -Be @('Error')
+    }
+}
+
+Describe 'DLP complete capture' {
+    BeforeAll {
+        function Invoke-ListedCapture {
+            $Listed = Invoke-ListDlpCompliancePolicy -Request ([pscustomobject]@{ Query = @{ tenantFilter = 'contoso.com' } }) -TriggerMetadata $null
+            $Body = $Listed.Body[0]
+            $Body | Add-Member -NotePropertyName tenantFilter -NotePropertyValue 'contoso.com'
+            $Response = Invoke-Capture -Body $Body
+            [pscustomobject]@{ Response = $Response; Saved = $script:LastEntity.JSON | ConvertFrom-Json }
+        }
+    }
+
+    It 'marks a template captured whole from a live policy as complete and says so' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ PolicyConstraints = '{"AdministrativeUnit":[]}'; Locations = '[]'; EnforcementPlanes = $null; TeamsLocation = @() }) -Rules @(New-LiveRule @{ EnforcePortalAccess = $true; StopPolicyProcessing = $false; AlertProperties = @() })
+        $Capture = Invoke-ListedCapture
+        $Capture.Response.StatusCode | Should -Be 200
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeTrue
+        $Capture.Response.Body.Results | Should -BeLike '*complete copy*clears settings and removes locations*'
+    }
+
+    It 'captures the current tenant policy and rules instead of stale values posted by the browser' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = 'All' }) -Rules @(New-LiveRule)
+        $Body = @{
+            tenantFilter = 'contoso.com'; Name = 'Finance DLP'; ExchangeLocation = 'All'; AssociatedRules = @()
+        }
+        (Invoke-Capture -Body $Body).Body.Results | Should -BeLike '*complete copy*'
+        $Saved = $script:LastEntity.JSON | ConvertFrom-Json
+        $Saved.OneDriveLocation | Should -Be 'All'
+        $Saved.RuleParams.Name | Should -Be 'Finance Rule'
+        Should -Invoke New-ExoRequest -Exactly -Times 1 -ParameterFilter {
+            $tenantid -eq 'contoso.com' -and $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Policy -eq 'Finance DLP'
+        }
+    }
+
+    It 'stores a posted list row without a source tenant as partial' {
+        (Invoke-Capture -Body @{ Name = 'Finance DLP'; ExchangeLocation = 'All'; AssociatedRules = @() }).Body.Results | Should -BeLike '*partial copy*'
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+    }
+
+    It 'fails the capture if the tenant rule read fails' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @()
+        Mock New-ExoRequest { throw 'Rule read failed' } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' }
+        $Response = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Finance DLP'; AssociatedRules = @() }
+        $Response.StatusCode | Should -Be 500
+        $script:LastEntity | Should -BeNullOrEmpty
+    }
+
+    It 'marks a capture of a policy without rules as complete' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @()
+        $null = Invoke-ListedCapture
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeTrue
+    }
+
+    It 'does not mark a capture complete when the policy has <Field>, and names it in the answer' -ForEach @(
+        @{ Field = 'ExchangeAdaptiveScopes'; Value = @('Finance scope') }
+        @{ Field = 'PolicyRBACScopes'; Value = @('6d1a-au') }
+        @{ Field = 'PolicyConstraints'; Value = '{"AdministrativeUnit":["6d1a-au"]}' }
+        @{ Field = 'EnforcementPlanes'; Value = @('CopilotExperiences') }
+        @{ Field = 'Locations'; Value = '[{"Workload":"Applications","Location":"Copilot"}]' }
+        @{ Field = 'TeamsLocation'; Value = @('All') }
+        @{ Field = 'EndpointDlpLocation'; Value = @('All') }
+        @{ Field = 'OnPremisesScannerDlpLocation'; Value = @('All') }
+        @{ Field = 'ThirdPartyAppDlpLocation'; Value = @('All') }
+        @{ Field = 'PowerBIDlpLocation'; Value = @('All') }
+        @{ Field = 'ExchangeSender'; Value = @('adele@contoso.com') }
+        @{ Field = 'AutoEnableAfter'; Value = '2027-01-15T00:00:00Z' }
+        @{ Field = 'PolicyCategory'; Value = 'ApplicableToAI' }
+        @{ Field = 'LocationInclusions'; Value = @('All') }
+        @{ Field = 'LocationExclusions'; Value = @('Finance') }
+        @{ Field = 'Mode'; Value = 'PendingDistribution' }
+        @{ Field = 'SharePointLocation'; Value = @('Finance') }
+        @{ Field = 'OneDriveLocation'; Value = @('Adele Vance') }
+        @{ Field = 'OneDriveLocationException'; Value = @('Adele Vance') }
+        @{ Field = 'SettingMicrosoftAddsLater'; Value = 'on' }
+    ) {
+        Set-LiveTenant -Policy (New-LivePolicy @{ $Field = $Value }) -Rules @(New-LiveRule)
+        $Capture = Invoke-ListedCapture
+        $Capture.Response.StatusCode | Should -Be 200
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        $Capture.Response.Body.Results | Should -BeLike "*partial copy*policy: $Field*never clears or removes anything*"
+    }
+
+    It 'does not mark a capture complete when a rule has <Field>, and names the rule and the setting' -ForEach @(
+        @{ Field = 'StopPolicyProcessing'; Value = $true }
+        @{ Field = 'AlertProperties'; Value = @([pscustomobject]@{ _key = 'AggregationType'; _value = 'None' }) }
+        @{ Field = 'EnforcePortalAccess'; Value = $false }
+        @{ Field = 'RestrictAccess'; Value = @(, @([pscustomobject]@{ _key = 'setting'; _value = 'UploadText' }, [pscustomobject]@{ _key = 'value'; _value = 'Block' })) }
+        @{ Field = 'BlockUsers'; Value = @('adele@contoso.com') }
+        @{ Field = 'EndpointDlpRestrictions'; Value = @(, @([pscustomobject]@{ _key = 'Setting'; _value = 'Print' }, [pscustomobject]@{ _key = 'Value'; _value = 'Block' })) }
+        @{ Field = 'TriggerPowerAutomateFlow'; Value = 'flow-1' }
+    ) {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ $Field = $Value })
+        $Capture = Invoke-ListedCapture
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        $Capture.Response.Body.Results | Should -BeLike "*partial copy*rule 'Finance Rule': $Field*"
+    }
+
+    It 'does not mark a capture complete when a rule uses a trainable classifier' {
+        $Classifier = @(, @(
+                [pscustomobject]@{ _key = 'name'; _value = 'Source code' },
+                [pscustomobject]@{ _key = 'mincount'; _value = '1' },
+                [pscustomobject]@{ _key = 'classifiertype'; _value = 'MLModel' }))
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ ContentContainsSensitiveInformation = $Classifier })
+        $Capture = Invoke-ListedCapture
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        $Capture.Response.Body.Results | Should -BeLike "*partial copy*rule 'Finance Rule': ContentContainsSensitiveInformation (classifier MLModel)*"
+    }
+
+    It 'does not mark a capture complete when a rule uses a trainable classifier inside a group of conditions' {
+        $Grouped = @(, @(
+                [pscustomobject]@{ _key = 'groups'; _value = @(, @(
+                            [pscustomobject]@{ _key = 'name'; _value = 'Default' },
+                            [pscustomobject]@{ _key = 'operator'; _value = 'Or' },
+                            [pscustomobject]@{ _key = 'classifiers'; _value = @(, @(
+                                        [pscustomobject]@{ _key = 'id'; _value = 'c6b1c9a0-0000-4000-8000-000000000001' },
+                                        [pscustomobject]@{ _key = 'name'; _value = 'Source code' })) })) },
+                [pscustomobject]@{ _key = 'operator'; _value = 'And' }))
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ ContentContainsSensitiveInformation = $Grouped })
+        $Capture = Invoke-ListedCapture
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        $Capture.Response.Body.Results | Should -BeLike "*It is a partial copy, because CIPP does not copy these completely: rule 'Finance Rule': ContentContainsSensitiveInformation (classifiers). Deploying it*"
+    }
+
+    It 'does not mark a capture complete when an advanced rule uses a trainable classifier, and does when its types are all sensitive information types' {
+        $Advanced = '{"Version":"1.0","Condition":{"Operator":"And","SubConditions":[{"ConditionName":"ContentContainsSensitiveInformation","Value":[{"Groups":[{"Name":"Default","Operator":"Or","Sensitivetypes":[{"Name":"Credit Card Number","Minconfidence":85,"Classifiertype":"Content"},{"Name":"Source code","Classifiertype":"MLModel"}]}]}]}]}}'
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = $Advanced; ContentContainsSensitiveInformation = $null })
+        $Capture = Invoke-ListedCapture
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        $Capture.Response.Body.Results | Should -BeLike "*partial copy*rule 'Finance Rule': AdvancedRule (classifier MLModel)*"
+
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = $Advanced.Replace('"MLModel"', '"Content"'); ContentContainsSensitiveInformation = $null })
+        $null = Invoke-ListedCapture
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeTrue
+        $script:LastEntity.JSON | Should -BeLike '*Source code*'
+    }
+
+    It 'does not keep a completeness marker sent with a template through the API, as JSON or as a template body' {
+        (Invoke-Capture -Body @{ PowerShellCommand = '{"Name":"Finance DLP","CompleteSnapshot":true,"RuleParams":[{"Name":"Finance Rule","BlockAccess":true}]}' }).StatusCode | Should -Be 200
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        (Invoke-Capture -Body ([pscustomobject]@{ Name = 'Finance DLP'; CompleteSnapshot = $true; RuleParams = @([pscustomobject]@{ Name = 'Finance Rule'; BlockAccess = $true }) })).StatusCode | Should -Be 200
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+        (Invoke-Capture -Body ([pscustomobject]@{ Name = 'Finance DLP'; CompleteSnapshot = $true; AssociatedRules = @(); RuleParams = @() })).Body.Results | Should -Not -BeLike '*complete copy*'
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity).CompleteSnapshot | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'DLP exact repair from a complete template' {
+    BeforeAll {
+        function Get-CompleteTemplate {
+            $Template = New-HandTemplate
+            $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+            $Template
+        }
+    }
+
+    It 'clears rule settings the template does not have' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{
+                RedirectMessageTo = @('alerts@contoso.com'); EncryptRMSTemplate = 'Encrypt'; Quarantine = $true
+                GenerateIncidentReport = @('alerts@contoso.com'); IncidentReportContent = 'Severity, RulesMatched'; SubjectContainsWords = @('quarterly')
+                Comment = 'by hand'; ReportSeverityLevel = 'High'; HeaderContainsWords = @([pscustomobject]@{ _key = 'X-Contoso'; _value = @('secret') })
+                FromMemberOf = @('finance@contoso.com'); DocumentIsPasswordProtected = $true
+            })
+        Mock New-ExoRequest { @(New-LiveRule) } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Identity -eq 'Finance Rule' }
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike 'Updated*'
+        $Rule = Get-SentRule
+        foreach ($Key in @('RedirectMessageTo', 'EncryptRMSTemplate', 'GenerateIncidentReport', 'SubjectContainsWords', 'Comment', 'HeaderContainsWords', 'Quarantine', 'FromMemberOf', 'DocumentIsPasswordProtected')) {
+            $Rule.ContainsKey($Key) | Should -BeTrue -Because $Key
+            $null -eq $Rule[$Key] | Should -BeTrue -Because $Key
+        }
+        $Rule.Keys | Should -Not -Contain 'IncidentReportContent'
+        $Rule.ReportSeverityLevel | Should -Be 'Low'
+        $Rule.BlockAccess | Should -BeTrue
+        @($Rule.ContentContainsSensitiveInformation)[0].Name | Should -Be 'Credit Card Number'
+    }
+
+    It 'refuses to clear a recipient condition when the captured rule has no condition to restate' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ ContentContainsSensitiveInformation = $null })
+        $Body = @{ tenantFilter = 'contoso.com'; Name = 'Finance DLP'; AssociatedRules = @() }
+        (Invoke-Capture -Body $Body).Body.Results | Should -BeLike '*complete copy*'
+        $Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{
+                ContentContainsSensitiveInformation = $null
+                FromMemberOf = @('finance@contoso.com')
+                SubjectContainsWords = @('added by hand')
+            })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "*Nothing was written*FromMemberOf*another condition*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'clears the attachment setting with true, the value Microsoft keeps, while the notification stays on' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('Owner')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('Owner'); NotifyEmailExchangeIncludeAttachment = $false })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('NotifyEmailExchangeIncludeAttachment')
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        (Get-SentRule).NotifyEmailExchangeIncludeAttachment | Should -BeTrue
+    }
+
+    It 'grades the incident report content Microsoft fills in as unset' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName GenerateIncidentReport -NotePropertyValue @('alerts@contoso.com')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ GenerateIncidentReport = @('alerts@contoso.com'); IncidentReportContent = 'Default' })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        $script:LiveRules[0] = New-LiveRule @{ GenerateIncidentReport = @('alerts@contoso.com'); IncidentReportContent = 'Severity, RulesMatched' }
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('IncidentReportContent')
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Rule = Get-SentRule
+        $Rule.ContainsKey('IncidentReportContent') | Should -BeTrue
+        $Rule.IncidentReportContent | Should -BeNullOrEmpty
+    }
+
+    It 'turns off notifications the template does not have without sending the settings that depend on them' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{
+                NotifyUser = @('Owner'); NotifyUserType = 'Email'; NotifyEmailOnedriveRemediationActions = 'Delete'; NotifyPolicyTipDisplayOption = 'Dialog'
+                NotifyOverrideRequirements = 'WithAcknowledgement'; NotifyEmailExchangeIncludeAttachment = $false; NotifyEmailCustomText = 'Contact IT'
+            })
+        $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)
+        $Comparison.Differences.Field | Should -Be @('NotifyUser')
+        $Comparison.Remediable | Should -BeTrue
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test'
+        $Rule = Get-SentRule
+        $Rule.ContainsKey('NotifyUser') | Should -BeTrue
+        $Rule.NotifyUser | Should -BeNullOrEmpty
+        foreach ($Key in @('NotifyUserType', 'NotifyEmailOnedriveRemediationActions', 'NotifyPolicyTipDisplayOption', 'NotifyOverrideRequirements', 'NotifyEmailExchangeIncludeAttachment', 'NotifyEmailCustomText')) {
+            $Rule.Keys | Should -Not -Contain $Key
+        }
+    }
+
+    It 'resets a notification setting the template does not have while the notification stays on' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('Owner')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('Owner'); NotifyUserType = 'Email'; NotifyPolicyTipDisplayOption = 'Dialog' })
+        @((Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Sort-Object) | Should -Be @('NotifyPolicyTipDisplayOption', 'NotifyUserType')
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Rule = Get-SentRule
+        foreach ($Key in @('NotifyUserType', 'NotifyPolicyTipDisplayOption')) {
+            $Rule.ContainsKey($Key) | Should -BeTrue -Because $Key
+            $null -eq $Rule[$Key] | Should -BeTrue -Because $Key
+        }
+    }
+
+    It 'turns off a block the template does not have without sending or reporting its scope' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0].BlockAccess = $false
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ BlockAccess = $true; BlockAccessScope = 'PerUser' })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('BlockAccess')
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Rule = Get-SentRule
+        $Rule.BlockAccess | Should -BeFalse
+        $Rule.Keys | Should -Not -Contain 'BlockAccessScope'
+    }
+
+    It 'clears a policy comment and sender groups the template does not have and removes its locations' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = @('All'); Comment = 'added by hand'; ExchangeSenderMemberOfException = @('legal@contoso.com') }) -Rules @()
+        $Template = [pscustomobject]@{ Name = 'Finance DLP'; Mode = 'TestWithoutNotifications'; OneDriveLocation = 'All'; RuleParams = @(); CompleteSnapshot = $true }
+        $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Comparison.Differences.Field | Sort-Object) | Should -Be @('Comment', 'ExchangeLocation', 'ExchangeSenderMemberOf', 'ExchangeSenderMemberOfException')
+        $Comparison.Remediable | Should -BeTrue
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
+        @($Set.RemoveExchangeLocation) | Should -Be @('All')
+        $Set.Keys | Should -Not -Contain 'AddOneDriveLocation'
+        $Set.Keys | Should -Not -Contain 'RemoveOneDriveLocation'
+        $Set.Keys | Should -Not -Contain 'Mode'
+        foreach ($Key in @('ExchangeSenderMemberOf', 'ExchangeSenderMemberOfException', 'Comment')) {
+            $Set.ContainsKey($Key) | Should -BeTrue -Because $Key
+            $Set[$Key] | Should -BeNullOrEmpty -Because $Key
+        }
+    }
+
+    It 'moves SharePoint between all sites and the template sites in one call' {
+        $AllBindings = '{"DlpBindings":{"Inclusions":[{"Name":"All","DisplayName":"All","Workload":2}],"Exclusions":[]}}'
+        Set-LiveTenant -Policy (New-LivePolicy @{ ExchangeLocation = @(); ExchangeSenderMemberOf = @(); SharePointLocation = @('All'); ExtendedProperties = $AllBindings }) -Rules @()
+        $Template = [pscustomobject]@{ Name = 'Finance DLP'; Mode = 'TestWithoutNotifications'; SharePointLocation = @($script:SiteUrl); RuleParams = @(); CompleteSnapshot = $true }
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' }).Count | Should -Be 1
+        $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
+        @($Set.AddSharePointLocation) | Should -Be @($script:SiteUrl)
+        @($Set.RemoveSharePointLocation) | Should -Be @('All')
+
+        Set-LiveTenant -Policy (New-LivePolicy @{ ExchangeLocation = @(); ExchangeSenderMemberOf = @(); SharePointLocation = @('Finance'); ExtendedProperties = $script:SiteBindings }) -Rules @()
+        $Template.SharePointLocation = 'All'
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' }).Count | Should -Be 1
+        $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
+        @($Set.AddSharePointLocation) | Should -Be @('All')
+        @($Set.RemoveSharePointLocation) | Should -Be @($script:SiteUrl)
+    }
+
+    It 'removes only SharePoint sites outside the template' {
+        $OldSite = 'https://contoso.sharepoint.com/sites/HR'
+        $OtherSite = 'https://contoso.sharepoint.com/sites/Operations'
+        $Bindings = '{"DlpBindings":{"Inclusions":[{"Name":"https://contoso.sharepoint.com/sites/Finance","Workload":2},{"Name":"https://contoso.sharepoint.com/sites/HR","Workload":2}],"Exclusions":[]}}'
+        Set-LiveTenant -Policy (New-LivePolicy @{ SharePointLocation = @('Finance', 'HR'); ExtendedProperties = $Bindings }) -Rules @()
+        $Template = Get-CompleteTemplate
+        $Template | Add-Member -NotePropertyName SharePointLocation -NotePropertyValue @($script:SiteUrl, $OtherSite)
+        $Template.RuleParams = @()
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
+        @($Set.AddSharePointLocation) | Should -Be @($OtherSite)
+        @($Set.RemoveSharePointLocation) | Should -Be @($OldSite)
+    }
+
+    It 'repairs the template rules first, leaves a rule added by hand in place and reports it' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule @{ ReportSeverityLevel = 'High' }), (New-LiveRule @{ Name = 'Added by hand' }))
+        $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test'
+        $Result | Should -BeLike "Failed*updated rule 'Finance Rule'*rule 'Added by hand' is not in the template and was left in place*"
+        $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpComplianceRule' }).Params.Identity | Should -Be @('Finance Rule')
+        $script:Sent.Where({ $_.Cmdlet -like 'Remove-*' }).Count | Should -Be 0
+    }
+
+    It 'reports a rule added by hand as present where the template has none, which the deploy cannot fix' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule), (New-LiveRule @{ Name = 'Added by hand' }))
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)
+        $Result.State | Should -Be 'Drift'
+        $Result.Differences.Scope | Should -Be @("Rule 'Added by hand'")
+        $Result.Differences.Field | Should -Be @('(entire rule)')
+        $Result.Differences.Expected | Should -Be @('absent')
+        $Result.Differences.Current | Should -Be @('present')
+        $Result.Remediable | Should -BeFalse
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike "Failed*nothing was written*'Added by hand' is not in the template and was left in place*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'ignores a rule Microsoft is still deleting, in the check and in the repair' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule), (New-LiveRule @{ Name = 'Removed by hand'; Mode = 'PendingDeletion' }))
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'leaves a rule Microsoft is still deleting out of a capture' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule), (New-LiveRule @{ Name = 'Removed by hand'; Mode = 'PendingDeletion' }))
+        (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Finance DLP'; AssociatedRules = @() }).Body.Results | Should -BeLike '*complete copy*'
+        @(($script:LastEntity.JSON | ConvertFrom-Json).RuleParams).Name | Should -Be @('Finance Rule')
+    }
+
+    It 'reports a template rule Microsoft is still deleting as pending deletion, which the <Kind> template cannot fix, and writes nothing' -ForEach @(
+        @{ Kind = 'complete'; Complete = $true }
+        @{ Kind = 'partial'; Complete = $false }
+    ) {
+        $Template = if ($Complete) { Get-CompleteTemplate } else { New-HandTemplate }
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ Mode = 'PendingDeletion' })
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Result.State | Should -Be 'Drift'
+        @($Result.Differences).Count | Should -Be 1
+        $Result.Differences[0].Scope | Should -Be "Rule 'Finance Rule'"
+        $Result.Differences[0].Field | Should -Be '(entire rule)'
+        $Result.Differences[0].Expected | Should -Be 'present'
+        $Result.Differences[0].Current | Should -Be 'PendingDeletion'
+        $Result.Remediable | Should -BeFalse
+        $Deploy = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Deploy | Should -BeLike "Could not deploy*Nothing was written: rule 'Finance Rule' is pending deletion in contoso.com*"
+        $Deploy | Should -Not -BeLike '*already has everything*'
+        $script:Sent.Count | Should -Be 0
+
+        $script:LivePolicy = New-LivePolicy @{ Mode = 'Enable' }
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Remediable | Should -BeTrue
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*Nothing was written: rule 'Finance Rule' is pending deletion*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'fails the baseline row for a template rule Microsoft is still deleting and writes nothing' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+        (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Finance DLP'; AssociatedRules = @() }).Body.Results | Should -BeLike '*complete copy*'
+        $script:StoredRow = [pscustomobject]$script:LastEntity
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ Mode = 'PendingDeletion' })
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item ([pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }) -TenantFilter 'contoso.com'
+        @($Prepared.Current.nonCompliantDlpPolicies).Count | Should -Be 1
+        $Prepared.Current.nonCompliantDlpPolicies[0].State | Should -Be 'Drift'
+        @($Prepared.Current.nonCompliantDlpPolicies[0].Fields) | Should -Be @("Rule 'Finance Rule'/(entire rule)")
+        @($Prepared.Current.remediableTemplates).Count | Should -Be 0
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate $true -TenantFilter 'contoso.com' -Current $Prepared.Current } | Should -Throw "*cannot fix*Rule 'Finance Rule'/(entire rule)*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'says nothing was written and then what failed when only a rule added by hand stands in the way' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule), (New-LiveRule @{ Name = 'Added by hand' }))
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -Be "Failed to deploy all DLP rules. Nothing was written to DLP compliance policy 'Finance DLP' in contoso.com. Rules: rule 'Added by hand' is not in the template and was left in place."
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'compares every setting of a complete template from both sides and grades its own policy Compliant' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)).State | Should -Be 'InSync'
+        $script:LiveRules[0] = New-LiveRule @{ ExceptIfSenderDomainIs = @('contoso.com'); Quarantine = $true }
+        $script:LivePolicy = New-LivePolicy @{ OneDriveSharedBy = @('adele@contoso.com') }
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)
+        @($Result.Differences.Field | Sort-Object) | Should -Be @('ExceptIfSenderDomainIs', 'OneDriveSharedBy', 'Quarantine')
+        $Result.Remediable | Should -BeTrue
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (New-HandTemplate)).State | Should -Be 'InSync'
+    }
+
+    It 'does not clear flat conditions when the template rule uses advanced conditions' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName AdvancedRule -NotePropertyValue '{"Version":"1.0"}'
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ DocumentIsPasswordProtected = $true; SubjectContainsWords = @('quarterly') })
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Rule = Get-SentRule
+        $Rule.AdvancedRule | Should -Be '{"Version":"1.0"}'
+        foreach ($Key in @('DocumentIsPasswordProtected', 'SubjectContainsWords', 'ContentContainsSensitiveInformation')) { $Rule.Keys | Should -Not -Contain $Key }
+    }
+
+    It 'clears policy tip translations the template does not have by sending the unchanged tip text alone' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomText -NotePropertyValue 'Tip'
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
+        $Rule = Get-SentRule
+        $Rule.NotifyPolicyTipCustomText | Should -Be 'Tip'
+        $Rule.Keys | Should -Not -Contain 'NotifyPolicyTipCustomTextTranslations'
+    }
+
+    It 'clears a policy tip text the template does not have by sending the unchanged translations alone' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomTextTranslations -NotePropertyValue @('fr:Astuce')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('NotifyPolicyTipCustomText')
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -Be "Updated DLP compliance policy 'Finance DLP' in contoso.com. Rules: updated rule 'Finance Rule'."
+        $Rule = Get-SentRule
+        @($Rule.NotifyPolicyTipCustomTextTranslations) | Should -Be @('fr:Astuce')
+        $Rule.Keys | Should -Not -Contain 'NotifyPolicyTipCustomText'
+    }
+
+    It 'clears a policy tip text and its translations the template does not have by clearing the text alone' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        @((Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Sort-Object) | Should -Be @('NotifyPolicyTipCustomText', 'NotifyPolicyTipCustomTextTranslations')
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -Be "Updated DLP compliance policy 'Finance DLP' in contoso.com. Rules: updated rule 'Finance Rule'."
+        $Rule = Get-SentRule
+        $Rule.ContainsKey('NotifyPolicyTipCustomText') | Should -BeTrue
+        $null -eq $Rule['NotifyPolicyTipCustomText'] | Should -BeTrue
+        $Rule.Keys | Should -Not -Contain 'NotifyPolicyTipCustomTextTranslations'
+    }
+
+    It 'keeps the pre-write refusals and writes nothing for a complete template' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = '{"Version":"1.0","Condition":{}}' })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike 'Could not deploy*Nothing was written*advanced*'
+        $script:Sent.Count | Should -Be 0
+        Set-LiveTenant -Policy (New-LivePolicy @{ Comment = 'by hand' }) -Rules @(New-LiveRule @{ ParentPolicyName = 'Other DLP' })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike "Could not deploy*Nothing was written*'Other DLP'*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'refuses before writing anything when the template has no location and the policy has some' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = @('All') }) -Rules @(New-LiveRule)
+        $Template = [pscustomobject]@{ Name = 'Finance DLP'; Mode = 'TestWithoutNotifications'; RuleParams = @(); CompleteSnapshot = $true }
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Could not deploy*Nothing was written: the template has no location*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'does not count a SharePoint exclusion as a location that keeps the policy in scope' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ SharePointLocation = @('All') }) -Rules @()
+        $Template = [pscustomobject]@{
+            Name = 'Finance DLP'; SharePointLocationException = @($script:SiteUrl); CompleteSnapshot = $true
+        }
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Could not deploy*Nothing was written: the template has no location*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'refuses to remove a live OneDrive account that Purview identified only by name, in <Field>' -ForEach @(
+        @{ Field = 'OneDriveLocation' }
+        @{ Field = 'OneDriveLocationException' }
+    ) {
+        $Settings = @{ OneDriveLocation = @('All') }
+        $Settings[$Field] = @('Adele Vance')
+        Set-LiveTenant -Policy (New-LivePolicy $Settings) -Rules @()
+        $Template = Get-CompleteTemplate
+        $Template | Add-Member -NotePropertyName OneDriveLocation -NotePropertyValue 'All' -Force
+        $Template.RuleParams = @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "*Nothing was written*OneDrive account 'Adele Vance' without its site address*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'refuses to remove a live SharePoint site that Purview identified only by title' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ SharePointLocation = @('Finance') }) -Rules @()
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams = @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "*Nothing was written*SharePoint site 'Finance'*site address*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'grades both the plain and the cleared read of a defaulted setting as its default' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0].BlockAccess = $false
+        $Template.RuleParams[0] | Add-Member -NotePropertyName GenerateIncidentReport -NotePropertyValue @('alerts@contoso.com')
+        $Plain = @{ BlockAccess = $false; BlockAccessScope = $null; GenerateIncidentReport = @('alerts@contoso.com'); NotifyUserType = $null; NotifyPolicyTipDisplayOption = $null; NotifyOverrideRequirements = $null; NotifyEmailOnedriveRemediationActions = $null; IncidentReportContent = $null }
+        $Cleared = @{ BlockAccess = $false; BlockAccessScope = 'All'; GenerateIncidentReport = @('alerts@contoso.com'); NotifyUserType = 'NotSet'; NotifyPolicyTipDisplayOption = 'Tip'; NotifyOverrideRequirements = 'None'; NotifyEmailOnedriveRemediationActions = 'NotSet'; IncidentReportContent = 'Default' }
+        foreach ($Read in @($Plain, $Cleared)) {
+            Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule $Read)
+            (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+            Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*nothing was written*'
+        }
+    }
+
+    It 'clears a user override and the override requirement it leaves behind' {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyAllowOverride = 'WithJustification'; NotifyOverrideRequirements = 'WithAcknowledgement' })
+        @((Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Sort-Object) | Should -Be @('NotifyAllowOverride', 'NotifyOverrideRequirements')
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Rule = Get-SentRule
+        foreach ($Key in @('NotifyAllowOverride', 'NotifyOverrideRequirements')) {
+            $Rule.ContainsKey($Key) | Should -BeTrue -Because $Key
+            $null -eq $Rule[$Key] | Should -BeTrue -Because $Key
+        }
+    }
+
+    It 'removes a workload and its exception list in the same call' {
+        $Bindings = '{"DlpBindings":{"Inclusions":[{"Name":"All","DisplayName":"All","Workload":2}],"Exclusions":[{"Name":"https://contoso.sharepoint.com/sites/HR","DisplayName":"HR","Workload":2}]}}'
+        Set-LiveTenant -Policy (New-LivePolicy @{ SharePointLocation = @('All'); SharePointLocationException = @('HR'); ExtendedProperties = $Bindings }) -Rules @()
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams = @()
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' }).Count | Should -Be 1
+        $Set = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
+        @($Set.RemoveSharePointLocation) | Should -Be @('All')
+        @($Set.RemoveSharePointLocationException) | Should -Be @('https://contoso.sharepoint.com/sites/HR')
+        $Set.Keys | Should -Not -Contain 'RemoveExchangeLocation'
+    }
+
+    It 'leaves a new policy whose first rule Microsoft refuses in place and says so' {
+        Set-LiveTenant -Policy $null -Rules @()
+        Mock New-ExoRequest { throw 'The length of the property is too long.' } -ParameterFilter { $cmdlet -eq 'New-DlpComplianceRule' }
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike "Could not deploy*too long*Written before the failure: Created DLP compliance policy 'Finance DLP'*No rule was written."
+        $script:Sent.Where({ $_.Cmdlet -like 'Remove-*' }).Count | Should -Be 0
+    }
+
+    It 'never sends the completeness marker to Microsoft' {
+        Set-LiveTenant -Policy $null -Rules @()
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test'
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'Enable' }) -Rules @(New-LiveRule @{ ReportSeverityLevel = 'High' })
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test'
+        $script:Sent.Count | Should -Be 2
+        foreach ($Call in $script:Sent) { $Call.Params.Keys | Should -Not -Contain 'CompleteSnapshot' }
+    }
+
+    It 'treats a completeness marker that is not a true boolean as absent and never clears or removes for it' {
+        $Template = New-HandTemplate
+        $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue 'true'
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'Enable'; OneDriveLocation = @('All'); Comment = 'by hand' }) -Rules @((New-LiveRule @{ ReportSeverityLevel = 'High'; RedirectMessageTo = @('alerts@contoso.com') }), (New-LiveRule @{ Name = 'Added by hand' }))
+        $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Result | Should -BeLike 'Updated*'
+        $Result | Should -Not -BeLike '*Added by hand*'
+        foreach ($Call in $script:Sent) {
+            $Call.Params.Keys | Should -Not -BeLike 'Remove*'
+            foreach ($Key in $Call.Params.Keys) { $Call.Params[$Key] | Should -Not -BeNullOrEmpty -Because $Key }
+        }
+    }
+}
+
+Describe 'DLP deploy writes only what differs' {
+    It 'writes nothing to a policy and rules that already match the template' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (New-HandTemplate) -APIName 'Test' | Should -BeLike "DLP compliance policy 'Finance DLP' in contoso.com already has everything the template sets, so nothing was written."
+        $script:Sent.Count | Should -Be 0
+        $Template = New-HandTemplate
+        $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*nothing was written*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'writes nothing when the only difference is a setting the template does not state' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ Comment = 'by hand' }) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier') })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (New-HandTemplate) -APIName 'Test' | Should -BeLike '*nothing was written*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'rewrites only the rule that differs' {
+        $Template = New-HandTemplate
+        $Template.RuleParams = @($Template.RuleParams[0], [pscustomobject]@{ Name = 'Second Rule'; SubjectContainsWords = @('payroll'); BlockAccess = $true })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule), (New-LiveRule @{ Name = 'Second Rule'; SubjectContainsWords = @('salary') }))
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -Be "Updated DLP compliance policy 'Finance DLP' in contoso.com. Rules: updated rule 'Second Rule'."
+        $script:Sent.Cmdlet | Should -Be @('Set-DlpComplianceRule')
+        $script:Sent[0].Params.Identity | Should -Be 'Second Rule'
+    }
+
+    It 'updates the policy without rewriting rules that did not change' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'Enable' }) -Rules @(New-LiveRule)
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (New-HandTemplate) -APIName 'Test' | Should -Be "Updated DLP compliance policy 'Finance DLP' in contoso.com."
+        $script:Sent.Cmdlet | Should -Be @('Set-DlpCompliancePolicy')
+        $Set = $script:Sent[0].Params
+        $Set.Mode | Should -Be 'TestWithoutNotifications'
+        $Set.Keys | Should -Not -Contain 'ExchangeSenderMemberOf'
+    }
+
+    It 'reports a policy tip it cannot change without rewriting an otherwise unchanged rule' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Old tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyUser -NotePropertyValue @('LastModifier')
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyPolicyTipCustomText -NotePropertyValue 'New tip'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Failed*nothing was written*did not update the policy tip of rule 'Finance Rule'*delete the rule and deploy again*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'refuses before writing anything when the policy is pending deletion' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ Mode = 'PendingDeletion' }) -Rules @(New-LiveRule)
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (New-HandTemplate) -APIName 'Test' | Should -BeLike 'Could not deploy*Nothing was written: the policy is pending deletion*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'says what was written when Microsoft refuses a rule after another rule was updated and the policy was not' {
+        $Template = New-HandTemplate
+        $Template.RuleParams = @($Template.RuleParams[0], [pscustomobject]@{ Name = 'Second Rule'; SubjectContainsWords = @('payroll') })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule @{ ReportSeverityLevel = 'High' }), (New-LiveRule @{ Name = 'Second Rule'; SubjectContainsWords = @('salary'); BlockAccess = $false }))
+        Mock New-ExoRequest { throw 'The length of the property is too long.' } -ParameterFilter { $cmdlet -eq 'Set-DlpComplianceRule' -and $cmdParams.Identity -eq 'Second Rule' }
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*too long* Written before the failure: Rules: updated rule 'Finance Rule'."
+    }
+}
+
+Describe 'DLP complete mark on the stored template row' {
+    BeforeAll {
+        function Get-CapturedRow {
+            Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+            (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Finance DLP'; AssociatedRules = @() }).Body.Results | Should -BeLike '*complete copy*'
+            [pscustomobject]$script:LastEntity
+        }
+        function Invoke-BaselineAndStandard {
+            param($Row)
+            $script:StoredRow = $Row
+            Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+            $Item = [pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }
+            $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $Item -TenantFilter 'contoso.com'
+            try { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate $true -TenantFilter 'contoso.com' -Current $Prepared.Current } catch { $script:BaselineError = "$_" }
+            $BaselineSent = @($script:Sent)
+            $script:Sent.Clear()
+            Invoke-CIPPStandardDlpCompliancePolicyTemplate -Tenant 'contoso.com' -Settings ([pscustomobject]@{ dlpCompliancePolicyTemplate = @('row-1'); remediate = $true })
+            [pscustomobject]@{ Baseline = $BaselineSent; Standard = @($script:Sent) }
+        }
+    }
+
+    It 'keeps the completeness mark on the stored row as the hash of the stored JSON, and never in the JSON' {
+        $Row = Get-CapturedRow
+        $Row.CompleteSnapshotHash | Should -MatchExactly '^[0-9a-f]{64}$'
+        $Row.CompleteSnapshotHash | Should -BeExactly ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Row.JSON))).ToLowerInvariant())
+        ($Row.JSON | ConvertFrom-Json).PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
+        $null = Invoke-Capture -Body @{ Name = 'Finance DLP'; ExchangeLocation = 'All'; AssociatedRules = @() }
+        $script:LastEntity.Keys | Should -Not -Contain 'CompleteSnapshotHash'
+    }
+
+    It 'reads a stored template as complete only while its JSON is the one the capture marked' {
+        $Row = Get-CapturedRow
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $Row).CompleteSnapshot | Should -BeTrue
+        $Edited = [pscustomobject]@{ JSON = $Row.JSON.Replace('TestWithoutNotifications', 'Enable'); CompleteSnapshotHash = $Row.CompleteSnapshotHash }
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $Edited).PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
+        $Keyed = $Row.JSON | ConvertFrom-Json
+        $Keyed | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+        $KeyedJson = $Keyed | ConvertTo-Json -Depth 50
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity ([pscustomobject]@{ JSON = $KeyedJson })).PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity ([pscustomobject]@{ JSON = $KeyedJson; CompleteSnapshotHash = $Row.CompleteSnapshotHash })).PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
+    }
+
+    It 'treats a template stored with the completeness key in its JSON and no mark as partial, so neither the baseline nor the standard clears or removes anything' {
+        $Row = Get-CapturedRow
+        $Keyed = $Row.JSON | ConvertFrom-Json
+        $Keyed | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+        $OldRow = [pscustomobject]@{ PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'row-1'; JSON = ($Keyed | ConvertTo-Json -Depth 50) }
+        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = @('All') }) -Rules @(New-LiveRule @{ Quarantine = $true; ReportSeverityLevel = 'High' })
+        $Sent = Invoke-BaselineAndStandard -Row $OldRow
+        foreach ($Path in @('Baseline', 'Standard')) {
+            @($Sent.$Path.Where({ $_.Cmdlet -eq 'Set-DlpComplianceRule' })).Count | Should -Be 1 -Because $Path
+            foreach ($Call in $Sent.$Path) {
+                foreach ($Key in @($Call.Params.Keys)) {
+                    $Key | Should -Not -BeLike 'Remove*' -Because "$Path $($Call.Cmdlet)"
+                    $null -eq $Call.Params[$Key] | Should -BeFalse -Because "$Path $($Call.Cmdlet) $Key"
+                }
+            }
+        }
+    }
+
+    It 'runs a stored template with a Boolean hash column as partial in both scheduled callers' {
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName ReportSeverityLevel -NotePropertyValue 'Low'
+        $Row = [pscustomobject]@{
+            PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'row-1'; CompleteSnapshotHash = $true
+            JSON = ConvertTo-Json -InputObject $Template -Depth 50
+        }
+        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = @('All') }) -Rules @(New-LiveRule @{ Quarantine = $true; ReportSeverityLevel = 'High' })
+        $Sent = Invoke-BaselineAndStandard -Row $Row
+        foreach ($Path in @('Baseline', 'Standard')) {
+            @($Sent.$Path.Cmdlet) | Should -Be @('Set-DlpComplianceRule') -Because $Path
+            $Sent.$Path[0].Params.Keys | Should -Not -Contain 'Quarantine' -Because $Path
+        }
+    }
+
+    It 'keeps a compact row from the old importer partial even if its stored text digest matches' {
+        $Row = [pscustomobject]@{
+            PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'row-1'
+            JSON = ConvertTo-Json -InputObject (New-HandTemplate) -Depth 100 -Compress
+        }
+        $Row | Add-Member -NotePropertyName CompleteSnapshotHash -NotePropertyValue ([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Row.JSON))))
+        (ConvertFrom-CIPPDlpTemplateEntity -Entity $Row).CompleteSnapshot | Should -BeNullOrEmpty
+    }
+
+    It 'rejects a legacy import that wraps a completeness key inside a list of policy objects' {
+        $Template = New-HandTemplate
+        $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+        $script:StoredRow = [pscustomobject]@{
+            PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'row-1'
+            JSON = ConvertTo-Json -InputObject @($Template, [pscustomobject]@{ Name = 'Other Policy' }) -Depth 50 -Compress
+        }
+        Set-LiveTenant -Policy (New-LivePolicy @{ OneDriveLocation = @('All') }) -Rules @(New-LiveRule @{ Quarantine = $true })
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        $Item = [pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }
+        (Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $Item -TenantFilter 'contoso.com').ConfigError | Should -BeTrue
+        Mock Write-LogMessage {}
+        Invoke-CIPPStandardDlpCompliancePolicyTemplate -Tenant 'contoso.com' -Settings ([pscustomobject]@{ dlpCompliancePolicyTemplate = @('row-1'); remediate = $true })
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $message -like '*row-1*must contain one policy object*' -and $Sev -eq 'Error' }
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'repairs a policy exactly from the row the capture marked, through the baseline and the standard' {
+        $Row = Get-CapturedRow
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ Quarantine = $true })
+        $Sent = Invoke-BaselineAndStandard -Row $Row
+        foreach ($Path in @('Baseline', 'Standard')) {
+            $Writes = @($Sent.$Path.Where({ $_.Cmdlet -eq 'Set-DlpComplianceRule' }))
+            $Writes.Count | Should -Be 1 -Because $Path
+            $Rule = $Writes[0].Params
+            $Rule.ContainsKey('Quarantine') | Should -BeTrue -Because $Path
+            $null -eq $Rule['Quarantine'] | Should -BeTrue -Because $Path
+        }
+    }
+
+    It 'deploys a marked template as partial once its JSON was changed after the capture' {
+        $Row = Get-CapturedRow
+        $Row.JSON = $Row.JSON.Replace('TestWithoutNotifications', 'Enable')
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ Quarantine = $true })
+        $Sent = Invoke-BaselineAndStandard -Row $Row
+        foreach ($Path in @('Baseline', 'Standard')) {
+            @($Sent.$Path.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' }))[0].Params.Mode | Should -Be 'Enable' -Because $Path
+            $Sent.$Path.Where({ $_.Cmdlet -eq 'Set-DlpComplianceRule' }).Count | Should -Be 0 -Because $Path
+        }
+    }
+
+    It 'lists a template as complete only when its row mark matches its JSON' {
+        $Row = Get-CapturedRow
+        $Keyed = $Row.JSON | ConvertFrom-Json
+        $Keyed | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+        $script:Rows = @(
+            [pscustomobject]@{ RowKey = 'captured'; JSON = $Row.JSON; CompleteSnapshotHash = $Row.CompleteSnapshotHash }
+            [pscustomobject]@{ RowKey = 'keyed'; JSON = ($Keyed | ConvertTo-Json -Depth 50) }
+        )
+        Mock Get-CIPPAzDataTableEntity { $script:Rows }
+        $Listed = (Invoke-ListDlpCompliancePolicyTemplates -Request ([pscustomobject]@{ Query = @{} }) -TriggerMetadata $null).Body
+        $Listed.Where({ $_.GUID -eq 'captured' })[0].CompleteSnapshot | Should -BeTrue
+        $Listed.Where({ $_.GUID -eq 'keyed' })[0].PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshot'
+    }
+
+    It 'lists the other templates when a stored row has no JSON, malformed JSON or JSON that is not one policy object' {
+        $Row = Get-CapturedRow
+        $script:Rows = @(
+            [pscustomobject]@{ RowKey = 'missing'; JSON = $null }
+            [pscustomobject]@{ RowKey = 'malformed'; JSON = '{bad' }
+            [pscustomobject]@{ RowKey = 'list'; JSON = '[1,2]' }
+            [pscustomobject]@{ RowKey = 'captured'; JSON = $Row.JSON; CompleteSnapshotHash = $Row.CompleteSnapshotHash }
+        )
+        Mock Get-CIPPAzDataTableEntity { $script:Rows }
+        Mock Write-LogMessage {}
+        $ErrorActionPreference = 'Stop'
+        $script:ListResponse = $null
+        { $script:ListResponse = Invoke-ListDlpCompliancePolicyTemplates -Request ([pscustomobject]@{ Query = @{} }) -TriggerMetadata $null } | Should -Not -Throw
+        $Response = $script:ListResponse
+        $Response.StatusCode | Should -Be 200
+        @($Response.Body).GUID | Should -Be @('captured')
+        @($Response.Body)[0].CompleteSnapshot | Should -BeTrue
+        Should -Invoke Write-LogMessage -Times 3 -Exactly -ParameterFilter { $Sev -eq 'Warning' -and $message -like 'Skipped DLP template *' }
+    }
+
+    It 'reports drift the standard cannot fix from a complete template without writing anything, for <Case>' -ForEach @(
+        @{ Case = 'a rule added by hand'; Field = "Rule 'Added by hand'/(entire rule)" }
+        @{ Case = 'a setting CIPP cannot copy'; Field = "Rule 'Finance Rule'/StopPolicyProcessing" }
+    ) {
+        $script:StoredRow = Get-CapturedRow
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        $Rules = if ($Case -eq 'a rule added by hand') { @((New-LiveRule), (New-LiveRule @{ Name = 'Added by hand' })) } else { @(New-LiveRule @{ StopPolicyProcessing = $true }) }
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules $Rules
+        Mock Set-CIPPStandardsCompareField { $script:Reported = $CurrentValue }
+        Invoke-CIPPStandardDlpCompliancePolicyTemplate -Tenant 'contoso.com' -Settings ([pscustomobject]@{ dlpCompliancePolicyTemplate = @('row-1'); remediate = $true; report = $true })
+        $script:Sent.Count | Should -Be 0
+        @($script:Reported.NonCompliantPolicies).State | Should -Be @('Drift')
+        @($script:Reported.NonCompliantPolicies[0].Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @($Field)
+    }
+}
+
+Describe 'DLP settings CIPP cannot copy under a complete template' {
+    BeforeAll {
+        function Get-CompleteTemplate {
+            $Template = New-HandTemplate
+            $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+            $Template
+        }
+        $script:PlainFixture = Join-Path (Split-Path -Parent (Split-Path -Parent $PSCommandPath)) 'Fixtures/Dlp/plain-exchange-policy.json'
+        function Get-PlainCapture {
+            $Plain = Get-Content -LiteralPath $script:PlainFixture -Raw | ConvertFrom-Json
+            Set-LiveTenant -Policy $Plain.Policy -Rules @($Plain.Rule)
+            (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Plain DLP'; AssociatedRules = @() }).Body.Results | Should -BeLike '*complete copy*'
+            [pscustomobject]@{ Plain = $Plain; Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity }
+        }
+    }
+
+    It 'grades the plain policy and rule Microsoft returns in sync with their own complete capture' {
+        $Capture = Get-PlainCapture
+        $Capture.Template.CompleteSnapshot | Should -BeTrue
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template
+        $Result.State | Should -Be 'InSync'
+        @($Result.Differences).Count | Should -Be 0
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'reports <Field> set by hand on the plain <Scope> under its complete capture, and writes nothing' -ForEach @(
+        @{ Scope = 'policy'; Field = 'ExchangeOnPremisesLocation'; Value = @('All') }
+        @{ Scope = 'policy'; Field = 'EndpointDlpExtendedLocations'; Value = '{"Printers":["Finance printer"]}' }
+        @{ Scope = 'rule'; Field = 'ExpiryDate'; Value = '2026-12-01T00:00:00Z' }
+        @{ Scope = 'rule'; Field = 'BlockUsers'; Value = @('adele@contoso.com') }
+        @{ Scope = 'rule'; Field = 'NotifyPolicyTipCustomDialog'; Value = 'Contact IT before sharing' }
+        @{ Scope = 'rule'; Field = 'MipRestrictAccess'; Value = '[{"Setting":"Access","Value":"Block"}]' }
+    ) {
+        $Capture = Get-PlainCapture
+        if ($Scope -eq 'policy') { $Capture.Plain.Policy.$Field = $Value } else { $Capture.Plain.Rule.$Field = $Value }
+        Set-LiveTenant -Policy $Capture.Plain.Policy -Rules @($Capture.Plain.Rule)
+        $Where = if ($Scope -eq 'policy') { 'Policy' } else { "Rule 'Plain Rule'" }
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @("$Where/$Field")
+        $Result.Remediable | Should -BeFalse
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike "Failed to repair the DLP policy completely. Nothing was written to DLP compliance policy 'Plain DLP' in contoso.com. Not repaired: $Field is set on the live *"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'reports a setting CIPP cannot copy that was set on the live policy or rule, and does not offer to repair it' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ TeamsLocation = @('All'); GlobalListType = 'None' }) -Rules @(New-LiveRule @{ StopPolicyProcessing = $true; EnforcePortalAccess = $true })
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" } | Sort-Object) | Should -Be @('Policy/TeamsLocation', "Rule 'Finance Rule'/StopPolicyProcessing")
+        $Result.Remediable | Should -BeFalse
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (New-HandTemplate)).Differences.Field | Should -Not -Contain 'StopPolicyProcessing'
+    }
+
+    It 'does not report a property it has no name for' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ SettingMicrosoftAddsLater = 'on' }) -Rules @(New-LiveRule @{ RuleSettingMicrosoftAddsLater = 'on' })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate)).State | Should -Be 'InSync'
+    }
+
+    It 'repairs what it can and reports a setting it cannot copy or clear as a failure, without sending it' {
+        $Alert = @([pscustomobject]@{ _key = 'AggregationType'; _value = 'None' })
+        Set-LiveTenant -Policy (New-LivePolicy @{ TeamsLocation = @('All'); ExchangeAdaptiveScopes = @('Finance scope') }) -Rules @(New-LiveRule @{ StopPolicyProcessing = $true; Quarantine = $true; GenerateAlert = @('alerts@contoso.com'); AlertProperties = $Alert })
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName GenerateAlert -NotePropertyValue @('alerts@contoso.com')
+        $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Result | Should -BeLike "Failed*updated rule 'Finance Rule'*"
+        foreach ($Text in @('TeamsLocation is set on the live policy', 'ExchangeAdaptiveScopes is set on the live policy', "StopPolicyProcessing is set on the live rule 'Finance Rule'", "AlertProperties is set on the live rule 'Finance Rule'")) {
+            $Result | Should -BeLike "*$Text and CIPP cannot copy or clear it*"
+        }
+        $Rule = Get-SentRule
+        $null -eq $Rule['Quarantine'] -and $Rule.ContainsKey('Quarantine') | Should -BeTrue
+        foreach ($Key in @('StopPolicyProcessing', 'AlertProperties')) { $Rule.Keys | Should -Not -Contain $Key }
+        $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' }).Count | Should -Be 0
+    }
+
+    It 'preserves a customized alert added to a live rule when the complete template has no alert' {
+        $Alert = @([pscustomobject]@{ _key = 'AggregationType'; _value = 'PerHour' })
+        $Template = Get-CompleteTemplate
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ GenerateAlert = @('alerts@contoso.com'); AlertProperties = $Alert })
+        $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Comparison.Differences.Field | Should -Contain 'AlertProperties'
+        $Comparison.Remediable | Should -BeFalse
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Failed*AlertProperties*'
+        $script:Sent.Count | Should -Be 0
+
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ GenerateAlert = @('alerts@contoso.com'); AlertProperties = $Alert; Quarantine = $true })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Failed*AlertProperties*'
+        $Rule = Get-SentRule
+        $Rule.Keys | Should -Contain 'Quarantine'
+        $Rule.Keys | Should -Not -Contain 'GenerateAlert'
+        $Rule.Keys | Should -Not -Contain 'AlertProperties'
+    }
+
+    It 'fails the baseline row with the setting named and writes nothing when it is the only drift' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+        $null = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Finance DLP'; AssociatedRules = @() }
+        $script:StoredRow = [pscustomobject]$script:LastEntity
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ StopPolicyProcessing = $true })
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item ([pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }) -TenantFilter 'contoso.com'
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate $true -TenantFilter 'contoso.com' -Current $Prepared.Current } | Should -Throw "*cannot fix*Rule 'Finance Rule'/StopPolicyProcessing*"
+        $script:Sent.Count | Should -Be 0
+    }
+}
+
+Describe 'DLP recipient condition read-back' {
+    BeforeAll {
+        function Get-CompleteTemplate {
+            $Template = New-HandTemplate
+            $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+            $Template
+        }
+    }
+
+    It 'reads the rule back after clearing a recipient condition and reports a condition Microsoft left in place' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ FromMemberOf = @('finance@contoso.com') })
+        $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test'
+        $Result | Should -BeLike "Failed*updated rule 'Finance Rule' but Purview still showed FromMemberOf*"
+        $null -eq (Get-SentRule)['FromMemberOf'] | Should -BeTrue
+        Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Identity -eq 'Finance Rule' }
+    }
+
+    It 'reports an unverified clear and continues with the next rule when the read-back <Case>' -ForEach @(
+        @{ Case = 'returns no matching rule'; ReadError = $null }
+        @{ Case = 'fails'; ReadError = 'Purview read failed' }
+    ) {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams = @($Template.RuleParams[0], [pscustomobject]@{ Name = 'Second Rule'; BlockAccess = $true })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @((New-LiveRule @{ FromMemberOf = @('finance@contoso.com') }), (New-LiveRule @{ Name = 'Second Rule'; BlockAccess = $false }))
+        $script:RecipientReadError = $ReadError
+        Mock New-ExoRequest {
+            if ($script:RecipientReadError) { throw $script:RecipientReadError }
+        } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Identity -eq 'Finance Rule' }
+        $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Result | Should -BeLike "Failed*could not verify*FromMemberOf*Finance Rule*updated rule 'Second Rule'*"
+        if ($ReadError) { $Result | Should -BeLike "*$ReadError*" }
+        Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'Set-DlpComplianceRule' -and $cmdParams.Identity -eq 'Second Rule' }
+    }
+
+    It 'reports both a recipient condition it could not confirm cleared and a policy tip it cannot change when the read-back <Case>' -ForEach @(
+        @{ Case = 'fails'; Expected = "*could not verify clearing FromMemberOf on rule 'Finance Rule'*Purview read failed*" }
+        @{ Case = 'still shows the condition'; Expected = "*updated rule 'Finance Rule' but Purview still showed FromMemberOf*" }
+    ) {
+        $Template = Get-CompleteTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyMembers @{ NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'New tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Nouveau') }
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ FromMemberOf = @('finance@contoso.com'); NotifyUser = @('LastModifier'); NotifyPolicyTipCustomText = 'Old tip'; NotifyPolicyTipCustomTextTranslations = @('fr:Astuce') })
+        if ($Case -eq 'fails') { Mock New-ExoRequest { throw 'Purview read failed' } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Identity -eq 'Finance Rule' } }
+        $Result = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $Result | Should -BeLike "Failed$Expected"
+        $Result | Should -BeLike "*did not update the policy tip of rule 'Finance Rule'*delete the rule and deploy again*"
+    }
+
+    It 'reads nothing back when the rule write clears no recipient condition' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ Quarantine = $true })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (Get-CompleteTemplate) -APIName 'Test' | Should -BeLike 'Updated*'
+        Should -Invoke New-ExoRequest -Times 0 -Exactly -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Identity }
+    }
+}
+
+Describe 'DLP descriptions compared with case' {
+    It 'reports a change of case in the policy and rule descriptions and writes the template text back' {
+        Set-LiveTenant -Policy (New-LivePolicy @{ Comment = 'Contact it' }) -Rules @(New-LiveRule @{ Comment = 'Contact it' })
+        $Template = New-HandTemplate
+        $Template | Add-Member -NotePropertyName Comment -NotePropertyValue 'Contact IT'
+        $Template.RuleParams[0] | Add-Member -NotePropertyName Comment -NotePropertyValue 'Contact IT'
+        @((Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" } | Sort-Object) | Should -Be @('Policy/Comment', "Rule 'Finance Rule'/Comment")
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params.Comment | Should -BeExactly 'Contact IT'
+        (Get-SentRule).Comment | Should -BeExactly 'Contact IT'
+    }
+
+    It 'reports a change of case in the policy tip link' {
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyUser = @('LastModifier'); NotifyPolicyTipUrl = 'https://contoso.com/dlp' })
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyMembers @{ NotifyUser = @('LastModifier'); NotifyPolicyTipUrl = 'https://contoso.com/DLP' }
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Differences.Field | Should -Be @('NotifyPolicyTipUrl')
     }
 }

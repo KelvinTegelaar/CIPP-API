@@ -18,6 +18,7 @@ Function Invoke-AddDlpCompliancePolicy {
                 Body       = @{ Results = 'PowerShellCommand must be the DLP policy as JSON, with a Name.' }
             })
     }
+    $Template.PSObject.Properties.Remove('CompleteSnapshot')
     $Tenants = ($Request.Body.selectedTenants).value
 
     # Tenant scope: a scoped role must not reach tenants outside its allowed set through selectedTenants.

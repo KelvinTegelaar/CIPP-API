@@ -51,6 +51,12 @@ Describe 'Invoke-AddDlpCompliancePolicy' {
         Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
     }
 
+    It 'never deploys an edited template as a complete snapshot' {
+        Mock Set-CIPPDlpCompliancePolicy { "Updated DLP compliance policy 'Finance DLP' in $TenantFilter." }
+        $null = Invoke-Deploy -Tenants 'contoso.com' -Json '{"Name":"Finance DLP","ExchangeLocation":"All","CompleteSnapshot":true}'
+        Should -Invoke Set-CIPPDlpCompliancePolicy -Times 1 -Exactly -ParameterFilter { $Template.Name -eq 'Finance DLP' -and $null -eq $Template.PSObject.Properties['CompleteSnapshot'] }
+    }
+
     It 'answers 200 when every tenant succeeds' {
         Mock Set-CIPPDlpCompliancePolicy { "Created DLP compliance policy 'Finance DLP' in $TenantFilter." }
         (Invoke-Deploy -Tenants 'contoso.com').StatusCode | Should -Be 200

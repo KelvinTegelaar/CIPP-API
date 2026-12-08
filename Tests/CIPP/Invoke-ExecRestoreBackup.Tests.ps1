@@ -188,3 +188,33 @@ Describe 'Invoke-ExecRestoreBackup table access' {
         }
     }
 }
+
+Describe 'Invoke-ExecRestoreBackup DLP template completeness mark' {
+    BeforeEach {
+        $script:Entities = [System.Collections.Generic.List[object]]::new()
+        Mock Get-CippTable { @{ TableName = $tablename } }
+        Mock Add-AzDataTableEntity { $script:Entities.Add($Entity) }
+        Mock Get-CippRequestAllowedPermissions { , @('CIPP.AppSettings.ReadWrite') }
+        Mock Test-CIPPAccess { @('AllTenants') }
+        Mock Write-LogMessage {}
+        $script:Json = "{`n  `"name`": `"Finance DLP`"`n}"
+        $script:Hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($script:Json))).ToLowerInvariant()
+        $script:DlpRow = [pscustomobject]@{ table = 'templates'; PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'dlp1'; JSON = $script:Json; CompleteSnapshotHash = $script:Hash }
+    }
+
+    It 'drops the mark from a template restored from an uploaded backup file' {
+        $null = Invoke-ExecRestoreBackup -Request (New-TestRequest -Body @($script:DlpRow) -HeaderRoles 'admin') -TriggerMetadata $null
+        $script:Entities.Count | Should -Be 1
+        $script:Entities[0].JSON | Should -BeExactly $script:Json
+        $script:Entities[0].Keys | Should -Not -Contain 'CompleteSnapshotHash'
+    }
+
+    It 'keeps the mark on a template restored from one of this CIPP''s stored backups' {
+        $Stored = @($script:DlpRow) | ConvertTo-Json -Compress
+        Mock Get-CIPPBackup { [pscustomobject]@{ Backup = $Stored } }
+        $null = Invoke-ExecRestoreBackup -Request (New-TestRequest -Body ([pscustomobject]@{ BackupName = 'CippBackup_x' }) -HeaderRoles 'admin') -TriggerMetadata $null
+        $script:Entities.Count | Should -Be 1
+        $script:Entities[0].JSON | Should -BeExactly $script:Json
+        $script:Entities[0].CompleteSnapshotHash | Should -BeExactly $script:Hash
+    }
+}

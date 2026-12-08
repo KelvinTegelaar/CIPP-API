@@ -265,6 +265,7 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         function Compare-CIPPDlpCompliancePolicy { param($TenantFilter, $Template) }
         function Set-CIPPDlpCompliancePolicy { param($TenantFilter, $Template, $APIName) }
         function ConvertTo-CIPPODataFilterValue { param($Value, $Type) "$Value" }
+        . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/ConvertFrom-CIPPDlpTemplateEntity.ps1')
         . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/PrepareHooks/Get-CIPPBaselineDlpCompliancePolicyTemplateState.ps1')
         . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Executors/Invoke-CIPPBaselineDlpCompliancePolicyTemplate.ps1')
         $script:DlpItem = [PSCustomObject]@{ Variables = [PSCustomObject]@{ dlpCompliancePolicyTemplate = [PSCustomObject]@{ value = 'dlp-guid-1' } } }
@@ -302,11 +303,11 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
         @($Prepared.Current.remediableTemplates).Count | Should -Be 0
         Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
-        Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current } | Should -Throw '*cannot fix*PendingDeletion*'
         Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
     }
 
-    It 'drift the deploy would not change is not remediable, and the executor reports that it wrote nothing' {
+    It 'drift the deploy would not change is not remediable, and the executor fails with the reason after writing nothing' {
         Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
                     [PSCustomObject]@{ Scope = "Rule 'Finance Rule'"; Field = 'NotifyUser'; Expected = $null; Current = @('LastModifier') }
                 ); Remediable = $false } }
@@ -314,8 +315,19 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
         @($Prepared.Current.remediableTemplates).Count | Should -Be 0
         Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
-        $Output = Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current
-        $Output.Changed | Should -BeFalse
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current } | Should -Throw "*nothing was written*Rule 'Finance Rule'/NotifyUser*"
+        Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
+    }
+
+    It 'a rule added by hand under a complete template is non-compliant but NOT remediable, and the row fails with the rule named' {
+        Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
+                    [PSCustomObject]@{ Scope = "Rule 'Added by hand'"; Field = '(entire rule)'; Expected = 'absent'; Current = 'present' }
+                ); Remediable = $false } }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        @($Prepared.Current.remediableTemplates).Count | Should -Be 0
+        Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current } | Should -Throw "*Rule 'Added by hand'/(entire rule)*"
         Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
     }
 

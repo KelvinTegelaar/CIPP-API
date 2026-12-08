@@ -43,9 +43,9 @@ function Invoke-CIPPStandardDlpCompliancePolicyTemplate {
 
     $Table = Get-CippTable -tablename 'templates'
     $Filter = "PartitionKey eq 'DlpCompliancePolicyTemplate' and (RowKey eq '$($TemplateIds -join "' or RowKey eq '")')"
-    $Templates = (Get-CIPPAzDataTableEntity @Table -Filter $Filter).JSON | ConvertFrom-Json
+    $Entities = @(Get-CIPPAzDataTableEntity @Table -Filter $Filter)
 
-    if (-not $Templates) {
+    if ($Entities.Count -eq 0) {
         Write-LogMessage -API 'Standards' -tenant $Tenant -message 'No DLP compliance policy templates resolved from the selected IDs.' -sev Error
         return
     }
@@ -54,8 +54,10 @@ function Invoke-CIPPStandardDlpCompliancePolicyTemplate {
     # missing) - an in-sync policy is left untouched. After a successful remediation we re-compare so the
     # report/alert reflect the corrected state. A PendingDeletion policy can't be modified, so it is
     # surfaced as non-compliant rather than redeployed (the deploy would just fail).
-    $Comparisons = foreach ($Template in @($Templates)) {
+    $Comparisons = foreach ($Entity in $Entities) {
+        $Template = $null
         try {
+            $Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $Entity -ErrorAction Stop
             $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $Tenant -Template $Template -ErrorAction Stop
 
             if ($Settings.remediate -eq $true -and $Comparison.Remediable) {
@@ -70,9 +72,10 @@ function Invoke-CIPPStandardDlpCompliancePolicyTemplate {
             }
             $Comparison
         } catch {
-            $Message = "Could not check DLP policy '$($Template.Name)': $($_.Exception.Message)"
+            $Name = $Template.Name ?? "template $($Entity.RowKey)"
+            $Message = "Could not check DLP policy '$Name': $($_.Exception.Message)"
             Write-LogMessage -API 'Standards' -tenant $Tenant -message $Message -sev Error
-            [pscustomobject]@{ Name = $Template.Name; State = 'Error'; Differences = @(); Error = $Message }
+            [pscustomobject]@{ Name = $Name; State = 'Error'; Differences = @(); Error = $Message }
         }
     }
 
