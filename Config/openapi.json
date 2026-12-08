@@ -2557,7 +2557,7 @@
           "Security > Compliance-DLP"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -2565,8 +2565,14 @@
                 "properties": {
                   "PowerShellCommand": {
                     "type": "string"
+                  },
+                  "tenantFilter": {
+                    "type": "string"
                   }
                 },
+                "required": [
+                  "tenantFilter"
+                ],
                 "additionalProperties": true,
                 "x-cipp-passthrough": true,
                 "description": "This endpoint forwards the request body onward rather than reading a fixed set of fields. The properties listed here are the ones it is known to read; others may be accepted."
@@ -6880,11 +6886,17 @@
               }
             }
           },
+          "207": {
+            "description": "Partial success - some items failed; per-item results are in the body"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
           }
         },
         "security": [
@@ -7009,11 +7021,17 @@
               }
             }
           },
+          "207": {
+            "description": "Partial success - some items failed; per-item results are in the body"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
           }
         },
         "security": [
@@ -9894,6 +9912,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -12345,6 +12366,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -12839,6 +12863,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -15361,6 +15388,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -17352,6 +17382,9 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "bodyFontId": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "colour": {
                       "x-cipp-field-source": "storage"
                     },
@@ -17405,6 +17438,9 @@
                       "x-cipp-field-source": "storage"
                     },
                     "footerText": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "headingFontId": {
                       "x-cipp-field-source": "storage"
                     },
                     "Label": {
@@ -18786,6 +18822,10 @@
                   "Action": {
                     "type": "string"
                   },
+                  "bodyFontId": {
+                    "type": "string",
+                    "description": "Uploaded font families for report headings and body text, by id. Empty uses the built-in Helvetica."
+                  },
                   "colour": {
                     "type": "string"
                   },
@@ -18813,6 +18853,10 @@
                   },
                   "footerText": {
                     "type": "string"
+                  },
+                  "headingFontId": {
+                    "type": "string",
+                    "description": "Uploaded font families for report headings and body text, by id. Empty uses the built-in Helvetica."
                   },
                   "id": {
                     "type": "string"
@@ -18878,178 +18922,10 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
+                  "description": "Derived from the fields the endpoint selects onto each record. The response may carry more; these are the ones known to exist.",
                   "properties": {
-                    "Actor": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ApplicationId": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "colour": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverFooterText": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverImage": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverImageId": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverImageIds": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverStock": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverUploads": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "CreatedAt": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "CreatedBy": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "CredentialVersion": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "DkimComment": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "DomainExclusions": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Enabled": {
-                      "type": "boolean",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ETag": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "FlaggedAt": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "FlaggedBy": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "footerText": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Label": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logo": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logoImageId": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logoImageIds": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logoUploads": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MaxDuration": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MinimumSelectorPass": {
-                      "type": "integer",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MxComment": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MxMatch": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Name": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "PartitionKey": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "reportDefaults": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Resolver": {
-                      "x-cipp-field-source": "storage"
-                    },
                     "Results": {
                       "x-cipp-field-source": "backend"
-                    },
-                    "RetentionDays": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "roleColours": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "RowKey": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "secondaryColour": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SecretKeyId": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Selectors": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "showFooter": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "showPageNumbers": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Source": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfComment": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfInclude": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfMatch": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfReplace": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "StandardsExcludeAllTenants": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Timestamp": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Timezone": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "TimezoneSource": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Value": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "watermarkEnabled": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "watermarkText": {
-                      "x-cipp-field-source": "storage"
                     }
                   }
                 }
@@ -20418,6 +20294,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -20849,6 +20728,9 @@
                   "type": "object",
                   "description": "Derived from the Microsoft Graph entity it queries, and the fields written into the storage table it reads. This endpoint returns the Graph response as-is without selecting fields, so these are the properties the entity CAN carry (x-cipp-field-source: graph-entity) rather than a proven projection - Graph returns a default subset unless asked otherwise.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "conditions": {
                       "type": "object",
                       "x-cipp-field-source": "graph-entity"
@@ -21073,6 +20955,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -24919,6 +24804,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -27713,6 +27601,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30676,6 +30567,9 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "bodyFontId": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "colour": {
                       "x-cipp-field-source": "storage"
                     },
@@ -30729,6 +30623,9 @@
                       "x-cipp-field-source": "storage"
                     },
                     "footerText": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "headingFontId": {
                       "x-cipp-field-source": "storage"
                     },
                     "Label": {
@@ -31483,6 +31380,9 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "bodyFontId": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "colour": {
                       "x-cipp-field-source": "storage"
                     },
@@ -31536,6 +31436,9 @@
                       "x-cipp-field-source": "storage"
                     },
                     "footerText": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "headingFontId": {
                       "x-cipp-field-source": "storage"
                     },
                     "Label": {
@@ -36648,6 +36551,9 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "bodyFontId": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "colour": {
                       "x-cipp-field-source": "storage"
                     },
@@ -36701,6 +36607,9 @@
                       "x-cipp-field-source": "storage"
                     },
                     "footerText": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "headingFontId": {
                       "x-cipp-field-source": "storage"
                     },
                     "Label": {
@@ -37896,7 +37805,7 @@
         "tags": [
           "Endpoint > Applications"
         ],
-        "description": "Removes one assignment from an Intune app and keeps the rest.",
+        "description": "Removes one assignment from an Intune app and keeps the rest, or removes all of them with RemoveAll.",
         "requestBody": {
           "required": true,
           "content": {
@@ -37911,6 +37820,10 @@
                   "ID": {
                     "type": "string",
                     "description": "Intune app id."
+                  },
+                  "RemoveAll": {
+                    "type": "boolean",
+                    "description": "Remove every assignment from the app. Only a real true counts: [bool]'false' is $true in PowerShell."
                   },
                   "tenantFilter": {
                     "type": "string"
@@ -37942,6 +37855,9 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "409": {
+            "description": "Conflict - the resource already exists or is in a conflicting state"
           }
         },
         "security": [
@@ -39228,6 +39144,9 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "bodyFontId": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "colour": {
                       "x-cipp-field-source": "storage"
                     },
@@ -39281,6 +39200,9 @@
                       "x-cipp-field-source": "storage"
                     },
                     "footerText": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "headingFontId": {
                       "x-cipp-field-source": "storage"
                     },
                     "Label": {
@@ -39472,6 +39394,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -39548,6 +39473,102 @@
           }
         ],
         "x-cipp-role": "CIPP.ReportBuilder.ReadWrite"
+      }
+    },
+    "/api/ExecReportFont": {
+      "post": {
+        "summary": "Add or delete a font family for PDF reports",
+        "operationId": "ExecReportFont",
+        "tags": [
+          "Tools > Report-Builder"
+        ],
+        "description": "UploadFont adds a family from its font files or from a zip of them, AddGoogleFont downloads one from\nGoogle Fonts, and DeleteFont removes one. Use ListReportFonts to list the families.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "Action": {
+                    "type": "string"
+                  },
+                  "bold": {
+                    "type": "string",
+                    "description": "Each face as a base64 TTF or OTF file, 5 MB at most. regular is required; bold, italic and boldItalic are optional."
+                  },
+                  "boldItalic": {
+                    "type": "string",
+                    "description": "Each face as a base64 TTF or OTF file, 5 MB at most. regular is required; bold, italic and boldItalic are optional."
+                  },
+                  "family": {
+                    "type": "string",
+                    "description": "With AddGoogleFont, the family's name exactly as Google Fonts shows it, for example Open Sans."
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "The font family's id, as ListReportFonts returns it."
+                  },
+                  "italic": {
+                    "type": "string",
+                    "description": "Each face as a base64 TTF or OTF file, 5 MB at most. regular is required; bold, italic and boldItalic are optional."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The family name shown in the font pickers. Optional with zip, where it defaults to the regular file's name."
+                  },
+                  "regular": {
+                    "type": "string",
+                    "description": "Each face as a base64 TTF or OTF file, 5 MB at most. regular is required; bold, italic and boldItalic are optional."
+                  },
+                  "zip": {
+                    "type": "string",
+                    "description": "A zip of the family's TTF or OTF files as base64, 25 MB at most, instead of the four face fields."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite",
+        "x-cipp-any-tenant": true
       }
     },
     "/api/ExecReprocessUserLicenses": {
@@ -40784,6 +40805,9 @@
                       "type": "string",
                       "x-cipp-field-source": "storage"
                     },
+                    "bodyFontId": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "colour": {
                       "x-cipp-field-source": "storage"
                     },
@@ -40837,6 +40861,9 @@
                       "x-cipp-field-source": "storage"
                     },
                     "footerText": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "headingFontId": {
                       "x-cipp-field-source": "storage"
                     },
                     "Label": {
@@ -44135,6 +44162,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -45288,6 +45318,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -46080,6 +46113,9 @@
                   "type": "object",
                   "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "ContentHash": {
                       "x-cipp-field-source": "storage"
                     },
@@ -50634,34 +50670,34 @@
                         "x-cipp-field-source": "backend"
                       },
                       "appName": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "backend"
                       },
                       "appVersion": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "backend"
                       },
                       "deviceName": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "backend"
                       },
                       "errorCode": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "backend"
                       },
                       "errorReported": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "backend"
                       },
                       "errorText": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "backend"
                       },
                       "id": {
                         "x-cipp-field-source": "backend"
                       },
                       "platform": {
-                        "x-cipp-field-source": "backend,frontend"
-                      },
-                      "Tenant": {
                         "x-cipp-field-source": "backend"
                       },
-                      "userPrincipalName": {
+                      "Tenant": {
                         "x-cipp-field-source": "backend,frontend"
+                      },
+                      "userPrincipalName": {
+                        "x-cipp-field-source": "backend"
                       }
                     }
                   }
@@ -51496,6 +51532,9 @@
                       "appTypes": {
                         "x-cipp-field-source": "backend,frontend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -51749,6 +51788,9 @@
                     "properties": {
                       "assignmentFilterManagementType": {
                         "x-cipp-field-source": "backend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -54081,6 +54123,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -55251,6 +55296,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -55534,6 +55582,9 @@
                     "properties": {
                       "companyName": {
                         "x-cipp-field-source": "frontend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -59068,6 +59119,9 @@
                       "comments": {
                         "x-cipp-field-source": "frontend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -59553,6 +59607,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -60033,6 +60090,9 @@
                     "properties": {
                       "cippconnectortype": {
                         "x-cipp-field-source": "frontend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -62694,6 +62754,9 @@
                       "allowExternal": {
                         "x-cipp-field-source": "backend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -62998,6 +63061,9 @@
                       "action": {
                         "x-cipp-field-source": "frontend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -63251,6 +63317,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -64208,6 +64277,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -64385,6 +64457,9 @@
                       },
                       "assignmentType": {
                         "x-cipp-field-source": "frontend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -65068,6 +65143,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -65924,6 +66002,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -66088,6 +66169,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -67010,6 +67094,9 @@
                       },
                       "AppId": {
                         "x-cipp-field-source": "backend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -68052,6 +68139,9 @@
                         "type": "string",
                         "x-cipp-field-source": "storage"
                       },
+                      "bodyFontId": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "colour": {
                         "x-cipp-field-source": "storage"
                       },
@@ -68105,6 +68195,9 @@
                         "x-cipp-field-source": "storage"
                       },
                       "footerText": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "headingFontId": {
                         "x-cipp-field-source": "storage"
                       },
                       "Label": {
@@ -70019,6 +70112,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -71579,6 +71675,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -71884,6 +71983,121 @@
         "x-cipp-tenant-group": true
       }
     },
+    "/api/ListPrivilegeEscalationPaths": {
+      "get": {
+        "summary": "List the ways someone can gain privileged Entra access they do not already hold, and who holds privileged roles in customer tenants through GDAP.",
+        "operationId": "ListPrivilegeEscalationPaths",
+        "tags": [
+          "Identity > Reports"
+        ],
+        "description": "Returns one row per privilege escalation path: who can escalate, the privileged roles or permissions they would reach, what they would go through and a plain explanation. Paths covered: owners of a group that holds a privileged role; groups in a role path that are not role-assignable; owners of an app registration whose app holds a privileged role or an application permission the risky permissions catalog rates as privilege escalation; holders of a role the catalog rates as able to take over the tenant (such as Privileged Role Administrator or Application Administrator) who are not Global Administrators; holders of User Administrator or Groups Administrator, only when the tenant has a group in a role path that is not role-assignable, which those roles can add members to; and groups in a partner's or another organisation's tenant that hold such a takeover role, or Global Administrator, here through GDAP. In a partner tenant the members and owners of the groups that hold those roles in customer tenants through GDAP are listed too; GDAP roles that cannot be used to take over a tenant, such as Global Reader, are left out. Each row carries the ids needed to remove the role assignment, the app owner or the group owner or member it describes. Always served from the reporting database cache: sync RolesAndAssignments, Groups, Apps, AppRoleAssignments, PIMGroupEligibilitySchedules and GDAPAccessAssignments to refresh it.",
+        "parameters": [
+          {
+            "name": "GroupByPrincipal",
+            "in": "query",
+            "description": "Return one row per user, app or group with every path it has in Paths, instead of one row per path.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "manualPagination",
+            "in": "query",
+            "description": "Return one page per request as { Results, Metadata } with a continuation token in Metadata.nextLink.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "nextLink",
+            "in": "query",
+            "description": "Continuation token from the previous page's Metadata.nextLink; opaque to callers.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "description": "Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tenantFilter",
+            "in": "query",
+            "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantGroup"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "properties": {
+                      "Explanation": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Path": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Reaches": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Severity": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Tenant": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Through": {
+                        "x-cipp-field-source": "frontend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Identity.Role.Read",
+        "x-cipp-tenant-group": true
+      }
+    },
     "/api/ListPushSubscriptions": {
       "get": {
         "summary": "ListPushSubscriptions",
@@ -72031,6 +72245,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -72114,6 +72331,79 @@
           }
         ],
         "x-cipp-role": "CIPP.ReportBuilder.Read"
+      }
+    },
+    "/api/ListReportFonts": {
+      "get": {
+        "summary": "List report fonts, download one face of a font, or list the Google Fonts catalogue",
+        "operationId": "ListReportFonts",
+        "tags": [
+          "Tools > Report-Builder"
+        ],
+        "description": "Without parameters, lists the font families added for PDF reports. With familyId and face,\nreturns that face's font file, so a page can preview text in the font. With catalog=google,\nlists the families available on Google Fonts, most popular first, with each one's category and\nwhich of the regular, bold, italic and bold italic styles it has.\n\nRead-only and separate from ExecReportFont on purpose: choosing or previewing a font\nshould not require the app-settings permission that uploading one does.",
+        "parameters": [
+          {
+            "name": "catalog",
+            "in": "query",
+            "description": "Set to google to list the Google Fonts catalogue instead. Cannot be combined with familyId or face.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "face",
+            "in": "query",
+            "description": "With familyId, which face to return: regular, bold, italic or boldItalic.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "familyId",
+            "in": "query",
+            "description": "A font family's id. Omit to list every family.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.Core.Read",
+        "x-cipp-any-tenant": true
       }
     },
     "/api/ListResellerRelationshipLink": {
@@ -72336,6 +72626,9 @@
                     "properties": {
                       "comments": {
                         "x-cipp-field-source": "frontend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -73235,6 +73528,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -73944,6 +74240,9 @@
                       "comments": {
                         "x-cipp-field-source": "frontend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -74133,6 +74432,9 @@
                     "properties": {
                       "Comment": {
                         "x-cipp-field-source": "frontend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
@@ -75367,6 +75669,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -77081,6 +77386,9 @@
                       "BulkSpamAction": {
                         "x-cipp-field-source": "frontend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -78562,6 +78870,9 @@
                       "combinedAlignmentScore": {
                         "x-cipp-field-source": "backend"
                       },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "complianceStatus": {
                         "x-cipp-field-source": "backend"
                       },
@@ -78836,6 +79147,9 @@
                     "type": "object",
                     "description": "Derived from the fields written into the storage table it reads, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                     "properties": {
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
+                      },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
                       },
@@ -79938,6 +80252,9 @@
                     "properties": {
                       "comments": {
                         "x-cipp-field-source": "frontend"
+                      },
+                      "CompleteSnapshotHash": {
+                        "x-cipp-field-source": "storage"
                       },
                       "ContentHash": {
                         "x-cipp-field-source": "storage"
