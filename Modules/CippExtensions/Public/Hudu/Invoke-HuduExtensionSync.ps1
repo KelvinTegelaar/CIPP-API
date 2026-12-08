@@ -997,11 +997,6 @@ function Invoke-HuduExtensionSync {
 
                     $RmmLinks = [System.Collections.Generic.List[object]]::new()
                     if ($HuduDevice) {
-                        $DRMMCard = $HuduDevice.cards | Where-Object { $_.integrator_name -eq 'dattormm' }
-                        if ($DRMMCard) {
-                            $RmmLinks.Add(@{ Label = 'Datto RMM'; Tip = 'Open this device in Datto RMM'; Url = "$($RMMDeviceURL)$($DRMMCard.data.id)" })
-                            $RmmLinks.Add(@{ Label = 'Datto RMM Remote'; Tip = 'Start a Datto RMM remote session'; Url = "$($RMMRemoteURL)$($DRMMCard.data.id)" })
-                        }
                         $ManageCard = $HuduDevice.cards | Where-Object { $_.integrator_name -eq 'cw_manage' }
                         if ($ManageCard) {
                             $RmmLinks.Add(@{ Label = 'CW Automate'; Tip = 'Open this device in CW Automate'; Url = [string]$ManageCard.data.managementLink })
