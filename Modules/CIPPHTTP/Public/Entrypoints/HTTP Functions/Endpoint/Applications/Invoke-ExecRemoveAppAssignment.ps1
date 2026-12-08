@@ -66,7 +66,8 @@ function Invoke-ExecRemoveAppAssignment {
         $StatusCode = [HttpStatusCode]::OK
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
-        $Result = "Failed to remove $(if ($RemoveAll) { 'all assignments' } else { 'the assignment' }) from app $AppId. Error: $($ErrorMessage.NormalizedError)"
+        $Target = if ($RemoveAll) { 'all assignments' } else { 'the assignment' }
+        $Result = "Failed to remove $Target from app $AppId. Error: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev 'Error' -LogData $ErrorMessage
         $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
