@@ -33,7 +33,8 @@ function Push-ExecScheduledCommand {
     Set-CippScheduledTaskContext -TaskId $Item.TaskInfo.RowKey -AlertReNotify ([string]$Item.TaskInfo.AlertReNotify -eq 'True') -AlertRun $AlertRun -PrivilegedUserRestricted ([string]$Item.TaskInfo.PrivilegedUserRestricted -eq 'True')
 
     # Store action source + creating user identity (from stored headers) for outbound User-Agent attribution
-    Set-CippUserAgentContext -Headers $Item.Parameters.Headers -Source 'scheduled-task' -TaskId $Item.TaskInfo.RowKey
+    $Headers = $Item.Parameters.Headers
+    Set-CippUserAgentContext -Headers $Headers -Source 'scheduled-task' -TaskId $Item.TaskInfo.RowKey
 
     $Table = Get-CippTable -tablename 'ScheduledTasks'
     $task = $Item.TaskInfo
@@ -136,7 +137,7 @@ function Push-ExecScheduledCommand {
                         TaskState     = $secondsToAdd -gt 0 ? 'Failed - Planned' : 'Failed'
                     }
                 }
-                Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to evaluate the delta query trigger for task $($task.Name): $($ExceptionData.NormalizedError)" -sev Error -LogData $ExceptionData
+                Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to evaluate the delta query trigger for task $($task.Name): $($ExceptionData.NormalizedError)" -sev Error -LogData $ExceptionData
                 Remove-Variable -Name ScheduledTaskId -Scope Script -ErrorAction SilentlyContinue
                 return
             }
@@ -236,7 +237,7 @@ function Push-ExecScheduledCommand {
             }
         }
 
-        Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): The command $($Item.Command) does not exist." -sev Error
+        Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): The command $($Item.Command) does not exist." -sev Error
         Remove-Variable -Name ScheduledTaskId -Scope Script -ErrorAction SilentlyContinue
         return
     }
@@ -259,7 +260,7 @@ function Push-ExecScheduledCommand {
     if ($Item.Command -in (Get-CIPPSchedulerBlockedCommands)) {
         $Results = "Task blocked: '$($Item.Command)' is not permitted to run as a scheduled task."
         $State = 'Failed'
-        Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Blocked execution of restricted command '$($Item.Command)' in task $($task.Name)" -sev Warning
+        Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Blocked execution of restricted command '$($Item.Command)' in task $($task.Name)" -sev Warning
         if (!$IsMultiTenantExecution) {
             Update-AzDataTableEntity -Force @Table -Entity @{
                 PartitionKey = $task.PartitionKey
@@ -298,7 +299,7 @@ function Push-ExecScheduledCommand {
         $StoredTenantValue = $commandParameters[$TenantParamName]
         $StoredTenantString = [string]($StoredTenantValue.value ?? $StoredTenantValue)
         if (![string]::IsNullOrWhiteSpace($StoredTenantString) -and $StoredTenantString -ne [string]$Tenant) {
-            Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Task $($task.Name): stored parameter -$TenantParamName value '$StoredTenantString' does not match the authorized tenant '$Tenant' and was overridden." -sev Error
+            Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Task $($task.Name): stored parameter -$TenantParamName value '$StoredTenantString' does not match the authorized tenant '$Tenant' and was overridden." -sev Error
         }
         if ($TenantParamName -eq $DeclaredTenantParams[0]) {
             $commandParameters[$TenantParamName] = $Tenant
@@ -337,7 +338,7 @@ function Push-ExecScheduledCommand {
             }
         }
         if ($ForeignTenants.Count -gt 0) {
-            Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Task $($task.Name): stored parameters named other tenants ($(($ForeignTenants | Sort-Object -Unique) -join ', ')), which do not match the authorized tenant '$Tenant'; the authorized tenant was used." -sev Error
+            Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Task $($task.Name): stored parameters named other tenants ($(($ForeignTenants | Sort-Object -Unique) -join ', ')), which do not match the authorized tenant '$Tenant'; the authorized tenant was used." -sev Error
         }
     }
 
@@ -409,7 +410,7 @@ function Push-ExecScheduledCommand {
         # Same rule as the multi-tenant aggregation: the run is failed when every resource failed. Partial failures stay visible in the results.
         if ($ResourceRuns -gt 0 -and $ResourceFailures -eq $ResourceRuns) {
             $State = 'Failed'
-            Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): the command failed for all $ResourceRuns matched resource(s). See the task results for details." -sev Error
+            Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): the command failed for all $ResourceRuns matched resource(s). See the task results for details." -sev Error
         }
     }
 
@@ -435,7 +436,7 @@ function Push-ExecScheduledCommand {
                 $ExceptionData = Get-CippException -Exception $_
                 $results = "Task Failed: $($ExceptionData.NormalizedError)"
                 $State = 'Failed'
-                Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): $($ExceptionData.NormalizedError)" -sev Error -LogData $ExceptionData
+                Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): $($ExceptionData.NormalizedError)" -sev Error -LogData $ExceptionData
             }
             Write-Information 'Ran the command. Processing results'
             # A recurring command can end its own recurrence by setting Recurrence to '0' on its row
@@ -532,7 +533,7 @@ function Push-ExecScheduledCommand {
                 TaskState     = $State
             }
         }
-        Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): $errorMessage" -sev Error -LogData $ExceptionData
+        Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Failed to execute task $($task.Name): $errorMessage" -sev Error -LogData $ExceptionData
     }
 
     # For orchestrator-based commands, skip post-execution alerts as they will be handled by the orchestrator's post-execution function
@@ -618,7 +619,7 @@ function Push-ExecScheduledCommand {
         return 'Task Failed.'
     }
     if ($TaskType -ne 'Alert') {
-        Write-LogMessage -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Successfully executed task: $($task.Name)" -sev Info
+        Write-LogMessage -headers $Headers -API 'Scheduler_UserTasks' -tenant $Tenant -tenantid $TenantInfo.customerId -message "Successfully executed task: $($task.Name)" -sev Info
     }
     return 'Task Completed Successfully.'
 }

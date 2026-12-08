@@ -51,7 +51,7 @@ function Remove-CIPPLicense {
                 PSA     = $false
             }
         }
-        Add-CIPPScheduledTask -Task $ScheduledTask -hidden $false -DisallowDuplicateName $true
+        Add-CIPPScheduledTask -Task $ScheduledTask -hidden $false -DisallowDuplicateName $true -Headers $Headers
         return "Scheduled license removal for $username.$LicenseSuffix"
     } else {
         try {
