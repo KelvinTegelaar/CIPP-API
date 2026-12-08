@@ -199,7 +199,7 @@ function Invoke-ExecGetExecutiveReportPdf {
         $Bytes = ConvertTo-CippReportPdf -Blocks $Report.Blocks -Variables $Report.Variables -TenantName $TenantName -TenantFilter $TenantFilter `
             -ReportName 'Executive Summary' -BrandingPresetId $BrandingPresetId
 
-        $FileName = ("Executive_Report_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $FileName = ConvertTo-CippReportFileName -Name "Executive_Report_$TenantFilter" -Extension 'pdf'
         return ([HttpResponseContext]@{
                 StatusCode  = [HttpStatusCode]::OK
                 ContentType = 'application/pdf'

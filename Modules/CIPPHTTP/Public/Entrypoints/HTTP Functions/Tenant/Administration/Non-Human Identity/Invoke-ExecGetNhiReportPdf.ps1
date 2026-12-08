@@ -37,7 +37,7 @@ function Invoke-ExecGetNhiReportPdf {
         $Report = Build-CippNhiReportTree -NhiData $Run.Results -Containment @($Run.Containment) -TenantName $TenantName -Variant $Variant -DateFormat (Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId)
         $ReportName = if ($Variant -eq 'summary') { 'NHI Executive Summary' } else { 'NHI Compromise Report' }
         $Bytes = ConvertTo-CippReportPdf -Blocks $Report.Blocks -Variables $Report.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName $ReportName -BrandingPresetId $BrandingPresetId
-        $FileName = ("NHI_$(if ($Variant -eq 'summary') { 'Summary' } else { 'Report' })_$($Run.Results.DisplayName)" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $FileName = ConvertTo-CippReportFileName -Name "NHI_$(if ($Variant -eq 'summary') { 'Summary' } else { 'Report' })_$($Run.Results.DisplayName)" -Extension 'pdf'
         return ([HttpResponseContext]@{
                 StatusCode  = [HttpStatusCode]::OK
                 ContentType = 'application/pdf'

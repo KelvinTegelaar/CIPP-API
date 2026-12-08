@@ -23,7 +23,7 @@ function Invoke-ExecGetCyberInsuranceReportPdf {
         $Tree = Build-CippCyberInsuranceReportTree -Data @{ TenantName = $TenantName; DateFormat = (Get-CippReportDateFormat); summary = $Report.summary; questions = $Report.questions; licences = $Report.licences }
 
         $Bytes = ConvertTo-CippReportPdf -Blocks $Tree.Blocks -Variables $Tree.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'Cyber Insurance Readiness Report'
-        $FileName = ("Cyber_Insurance_Report_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $FileName = ConvertTo-CippReportFileName -Name "Cyber_Insurance_Report_$TenantFilter" -Extension 'pdf'
         return ([HttpResponseContext]@{
                 StatusCode  = [HttpStatusCode]::OK
                 ContentType = 'application/pdf'

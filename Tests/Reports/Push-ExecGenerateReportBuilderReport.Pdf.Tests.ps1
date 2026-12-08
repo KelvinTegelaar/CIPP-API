@@ -15,6 +15,7 @@ BeforeAll {
             Select-Object -First 1 -ExpandProperty FullName
     }
     . (Find-Module1 'ConvertTo-CippReportPdf.ps1')
+    . (Find-Module1 'ConvertTo-CippReportFileName.ps1')
     . (Find-Module1 'Get-CippReportTenantName.ps1')
     . (Find-Module1 'Format-CippReportDate.ps1')
     . (Find-Module1 'Get-CippReportDateFormat.ps1')

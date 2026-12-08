@@ -223,7 +223,7 @@ function Push-ExecGenerateReportBuilderReport {
             return @{ PdfBytes = $PdfBytes }
         }
         $PdfBase64 = if ($PdfBytes) { [Convert]::ToBase64String($PdfBytes) } else { '' }
-        $PdfFileName = ("$($TemplateName ?? 'Report')_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $PdfFileName = ConvertTo-CippReportFileName -Name "$($TemplateName ?? 'Report')_$TenantFilter" -Extension 'pdf'
 
         $ReportGUID = (New-Guid).GUID
 
@@ -290,8 +290,7 @@ function Push-ExecGenerateReportBuilderReport {
             foreach ($Block in $EnrichedBlocks) {
                 if ($Block.type -ne 'database' -or -not $Block.dbType) { continue }
                 $Format = if ($Block.format) { $Block.format } else { 'csv' }
-                $FileName = "$($Block.title ?? $Block.dbType)_$TenantFilter"
-                $FileName = $FileName -replace '[^a-zA-Z0-9_\-]', '_'
+                $FileName = ConvertTo-CippReportFileName -Name "$($Block.title ?? $Block.dbType)_$TenantFilter"
                 switch ($Format) {
                     'json' {
                         $FileContent = $Block.content

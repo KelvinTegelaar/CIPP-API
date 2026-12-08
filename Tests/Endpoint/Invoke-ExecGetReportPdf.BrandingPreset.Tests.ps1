@@ -14,6 +14,8 @@ BeforeAll {
         $Accelerators::Add('HttpStatusCode', [System.Net.HttpStatusCode])
     }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/ConvertTo-CippReportFileName.ps1')
+
     foreach ($File in @(
             'Teams-Sharepoint/Invoke-ExecGetSharingReportPdf.ps1'
             'Teams-Sharepoint/Invoke-ExecGetPermissionsReportPdf.ps1'

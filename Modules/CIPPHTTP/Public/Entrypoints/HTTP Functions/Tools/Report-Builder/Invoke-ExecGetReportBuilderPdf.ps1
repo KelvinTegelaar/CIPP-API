@@ -73,7 +73,7 @@ function Invoke-ExecGetReportBuilderPdf {
             $Row = @{
                 PartitionKey = $Report.PartitionKey
                 RowKey       = [string]$ReportGUID
-                FileName     = ("$($Report.TemplateName ?? 'Report')_$($Report.PartitionKey)" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+                FileName     = ConvertTo-CippReportFileName -Name "$($Report.TemplateName ?? 'Report')_$($Report.PartitionKey)" -Extension 'pdf'
                 Pdf          = [Convert]::ToBase64String($PdfBytes)
             }
             # Cache it so the report renders once; a failed write only costs a re-render next time.

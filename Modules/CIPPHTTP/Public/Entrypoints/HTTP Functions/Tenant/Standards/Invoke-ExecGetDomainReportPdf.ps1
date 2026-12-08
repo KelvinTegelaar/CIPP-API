@@ -47,7 +47,7 @@ function Invoke-ExecGetDomainReportPdf {
                 })
         }
         $Bytes = ConvertTo-CippReportPdf -Blocks $Report.Blocks -Variables $Report.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'Domain Security Assessment' -BrandingPresetId $BrandingPresetId
-        $FileName = ("Domain_Security_Assessment_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $FileName = ConvertTo-CippReportFileName -Name "Domain_Security_Assessment_$TenantFilter" -Extension 'pdf'
         return ([HttpResponseContext]@{
                 StatusCode  = [HttpStatusCode]::OK
                 ContentType = 'application/pdf'
