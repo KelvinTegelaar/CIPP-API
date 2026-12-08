@@ -5,7 +5,8 @@ function Invoke-EditCrossTenantAccess {
     .ROLE
         Tenant.Administration.ReadWrite
     .DESCRIPTION
-        Updates a tenant's default cross-tenant access settings, or adds or updates a partner organisation. Leave partnerTenantId empty to edit the default settings. Settings left out, or set to 'unchanged', are not touched.
+        Updates a tenant's default cross-tenant access settings, or adds or updates a partner organisation. 
+        Leave partnerTenantId empty to edit the default settings. Settings left out, or set to 'unchanged', are not touched.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -22,6 +23,27 @@ function Invoke-EditCrossTenantAccess {
         b2bCollaborationOutbound            = $Request.Body.b2bCollaborationOutbound
         b2bDirectConnectInbound             = $Request.Body.b2bDirectConnectInbound
         b2bDirectConnectOutbound            = $Request.Body.b2bDirectConnectOutbound
+        m365CollaborationInbound            = $Request.Body.m365CollaborationInbound
+        m365CollaborationOutbound           = $Request.Body.m365CollaborationOutbound
+        # Free/Busy level: basic (time only) or limitedDetails (time, subject and location); blocked, inherit or unchanged
+        freeBusy                            = $Request.Body.freeBusy
+        # MailTips level: limited or all; blocked, inherit or unchanged
+        mailTips                            = $Request.Body.mailTips
+        # Calendar sharing level: simple (time only), detail (time, subject and location) or reviewer (full details); blocked, inherit or unchanged
+        calendarSharing                     = $Request.Body.calendarSharing
+        # Anonymous calendar publishing level (default settings only): simple, detail or reviewer; blocked, inherit or unchanged
+        anonymousCalendarSharing            = $Request.Body.anonymousCalendarSharing
+        # Individual Microsoft 365 capabilities: allowed or blocked for all resources, inherit removes the override
+        crossTenantCalendarAvailabilityBasic          = $Request.Body.crossTenantCalendarAvailabilityBasic
+        crossTenantCalendarAvailabilityLimitedDetails = $Request.Body.crossTenantCalendarAvailabilityLimitedDetails
+        crossTenantMailTipsLimited                    = $Request.Body.crossTenantMailTipsLimited
+        crossTenantMailTipsAll                        = $Request.Body.crossTenantMailTipsAll
+        crossTenantCalendarSharingFreeBusySimple      = $Request.Body.crossTenantCalendarSharingFreeBusySimple
+        crossTenantCalendarSharingFreeBusyDetail      = $Request.Body.crossTenantCalendarSharingFreeBusyDetail
+        crossTenantCalendarSharingFreeBusyReviewer    = $Request.Body.crossTenantCalendarSharingFreeBusyReviewer
+        anonymousCalendarSharingFreeBusySimple        = $Request.Body.anonymousCalendarSharingFreeBusySimple
+        anonymousCalendarSharingFreeBusyDetail        = $Request.Body.anonymousCalendarSharingFreeBusyDetail
+        anonymousCalendarSharingFreeBusyReviewer      = $Request.Body.anonymousCalendarSharingFreeBusyReviewer
         # inherit (partners only) clears the partner's own trust settings
         inboundTrust                        = $Request.Body.inboundTrust
         # Accept MFA, compliant devices and hybrid-joined devices from the other tenant
@@ -58,7 +80,7 @@ function Invoke-EditCrossTenantAccess {
         $StatusCode = [HttpStatusCode]::OK
     } catch {
         $ErrorMessage = Get-NormalizedError -Message $_.Exception.Message
-        $Result = "Failed to update cross-tenant access settings: $ErrorMessage"
+        $Result = "Failed to update cross-tenant access settings: $ErrorMessage. Some changes may already have been applied."
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -sev Error
         $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }

@@ -8,6 +8,9 @@
 BeforeAll {
     $script:RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     $Baselines = Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public'
+    if (-not ('CIPP.CippJson' -as [type])) {
+        Add-Type -Path (Join-Path $script:RepoRoot 'Shared/CIPPSharp/bin/CIPPSharp.dll')
+    }
 
     function Get-CIPPBaselineCacheRows { param($TenantFilter, $Type) }
     function Test-CIPPBaselineCacheCollected { param($TenantFilter, $Type) }
@@ -155,6 +158,135 @@ Describe 'Set-CIPPCrossTenantAccess' {
         $Body.inboundTrust.isMfaAccepted | Should -BeTrue
         $Body.inboundTrust.isCompliantDeviceAccepted | Should -BeTrue
         Should -Invoke New-GraphGetRequest -Times 0 -ParameterFilter { $uri -like '*/partners' }
+    }
+
+    It 'writes Microsoft 365 collaboration directions using their distinct Graph target properties' {
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ m365CollaborationInbound = 'allowed'; m365CollaborationOutbound = 'blocked' }
+        $Body = Get-PostBody 'PATCH'
+        $Body.m365CollaborationInbound.users.accessType | Should -Be 'allowed'
+        $Body.m365CollaborationInbound.users.targets[0].target | Should -Be 'AllUsers'
+        $Body.m365CollaborationOutbound.usersAndGroups.accessType | Should -Be 'blocked'
+        $Body.m365CollaborationOutbound.usersAndGroups.targets[0].targetType | Should -Be 'user'
+    }
+
+    It 'creates capabilities for a new partner with the documented all-resource types' {
+        Mock New-GraphGetRequest { @() }
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ crossTenantMailTipsAll = 'allowed'; crossTenantCalendarSharingFreeBusyDetail = 'blocked' }
+        $script:Posts.Count | Should -Be 3
+        $script:Posts[0].uri | Should -Be 'https://graph.microsoft.com/v1.0/policies/crossTenantAccessPolicy/partners'
+        $Mail = $script:Posts[1].body | ConvertFrom-Json
+        $Calendar = $script:Posts[2].body | ConvertFrom-Json
+        $Mail.'@odata.type' | Should -Be '#microsoft.graph.crossTenantMailTipsAll'
+        $Mail.inboundAccess.isAllowed | Should -BeTrue
+        $Mail.inboundAccess.resourceScopes.included[0].resourceType | Should -Be 'user'
+        $script:Posts[0].AsApp | Should -BeTrue
+        $script:Posts[1].AsApp | Should -BeFalse
+        $script:Posts[2].AsApp | Should -BeFalse
+        $Calendar.inboundAccess.isAllowed | Should -BeFalse
+        $Calendar.inboundAccess.resourceScopes.included[0].resourceType | Should -Be 'group'
+        @($Calendar.inboundAccess.resourceScopes.excluded).Count | Should -Be 0
+    }
+
+    It 'updates by the returned capability name with the derived type and deletes an override' {
+        Mock New-GraphGetRequest {
+            if ($uri -like '*/partners') { @($script:Partner) }
+            elseif ($uri -like '*/m365Capabilities') {
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantMailTipsLimited'; name = 'mail/key' }
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantMailTipsAll'; name = 'mailAll' }
+            }
+        }
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ crossTenantMailTipsLimited = 'blocked'; crossTenantMailTipsAll = 'inherit' }
+        $script:Posts.Count | Should -Be 2
+        $script:Posts[0].type | Should -Be 'PATCH'
+        $script:Posts[0].uri | Should -Match '/m365Capabilities/mail%2Fkey$'
+        ($script:Posts[0].body | ConvertFrom-Json).'@odata.type' | Should -Be '#microsoft.graph.crossTenantMailTipsLimited'
+        $script:Posts[1].type | Should -Be 'DELETE'
+        $script:Posts[1].uri | Should -Match '/m365Capabilities/mailAll$'
+    }
+
+    It 'creates default anonymous sharing and does not create missing inherited capabilities' {
+        Mock New-GraphGetRequest { @() }
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -Settings @{ anonymousCalendarSharingFreeBusySimple = 'allowed'; crossTenantMailTipsAll = 'inherit' }
+        $script:Posts.Count | Should -Be 1
+        $script:Posts[0].uri | Should -Match '/default/m365Capabilities$'
+        $Body = $script:Posts[0].body | ConvertFrom-Json
+        $Body.'@odata.type' | Should -Be '#microsoft.graph.anonymousCalendarSharingFreeBusySimple'
+        $Body.inboundAccess.resourceScopes.included[0].resourceType | Should -Be 'group'
+    }
+
+    It 'expands a feature level: chosen level allowed, higher levels blocked, lower levels removed' {
+        Mock New-GraphGetRequest {
+            if ($uri -like '*/partners') { @($script:Partner) }
+            elseif ($uri -like '*/m365Capabilities') {
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantCalendarSharingFreeBusySimple'; name = 'simple' }
+            }
+        }
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ calendarSharing = 'detail' }
+        $script:Posts.Count | Should -Be 3
+        $script:Posts[0].type | Should -Be 'DELETE'
+        $script:Posts[0].uri | Should -Match '/m365Capabilities/simple$'
+        $Detail = $script:Posts[1].body | ConvertFrom-Json
+        $Detail.'@odata.type' | Should -Be '#microsoft.graph.crossTenantCalendarSharingFreeBusyDetail'
+        $Detail.inboundAccess.isAllowed | Should -BeTrue
+        $Reviewer = $script:Posts[2].body | ConvertFrom-Json
+        $Reviewer.'@odata.type' | Should -Be '#microsoft.graph.crossTenantCalendarSharingFreeBusyReviewer'
+        $Reviewer.inboundAccess.isAllowed | Should -BeFalse
+    }
+
+    It 'blocks every level of a feature' {
+        Mock New-GraphGetRequest { @() }
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -Settings @{ freeBusy = 'blocked' }
+        $script:Posts.Count | Should -Be 2
+        foreach ($Post in $script:Posts) { ($Post.body | ConvertFrom-Json).inboundAccess.isAllowed | Should -BeFalse }
+        ($script:Posts[1].body | ConvertFrom-Json).'@odata.type' | Should -Be '#microsoft.graph.crossTenantCalendarAvailabilityLimitedDetails'
+    }
+
+    It 'removes every level of a feature on inherit' {
+        Mock New-GraphGetRequest {
+            if ($uri -like '*/partners') { @($script:Partner) }
+            elseif ($uri -like '*/m365Capabilities') {
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantMailTipsLimited'; name = 'limited' }
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantMailTipsAll'; name = 'all' }
+            }
+        }
+        Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ mailTips = 'inherit' }
+        $script:Posts.Count | Should -Be 2
+        $script:Posts.type | Should -Be @('DELETE', 'DELETE')
+    }
+
+    It 'rejects a feature level combined with its own capability, an unknown level and anonymous levels on a partner' {
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -Settings @{ mailTips = 'all'; crossTenantMailTipsAll = 'blocked' } } | Should -Throw -ExceptionType ([System.ArgumentException])
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -Settings @{ freeBusy = 'allowed' } } | Should -Throw -ExceptionType ([System.ArgumentException])
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ anonymousCalendarSharing = 'simple' } } | Should -Throw -ExceptionType ([System.ArgumentException])
+        $script:Posts.Count | Should -Be 0
+    }
+
+    It 'rejects invalid capabilities before making changes' {
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ anonymousCalendarSharingFreeBusySimple = 'allowed' } } | Should -Throw -ExceptionType ([System.ArgumentException])
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -Settings @{ crossTenantMailTipsAll = 'custom' } } | Should -Throw -ExceptionType ([System.ArgumentException])
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -Settings @{ m365CollaborationInbound = 'inherit' } } | Should -Throw -ExceptionType ([System.ArgumentException])
+        $script:Posts.Count | Should -Be 0
+    }
+
+    It 'refuses ambiguous capability responses before writing other settings' {
+        Mock New-GraphGetRequest {
+            if ($uri -like '*/partners') { @($script:Partner) }
+            else {
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantMailTipsAll'; name = 'one' }
+                [PSCustomObject]@{ '@odata.type' = '#microsoft.graph.crossTenantMailTipsAll'; name = 'two' }
+            }
+        }
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ crossTenantMailTipsAll = 'allowed'; m365CollaborationInbound = 'allowed' } } | Should -Throw
+        $script:Posts.Count | Should -Be 0
+    }
+
+    It 'does not write anything when reading existing capabilities fails' {
+        Mock New-GraphGetRequest {
+            if ($uri -like '*/partners') { @($script:Partner) }
+            else { throw 'Graph read failed' }
+        }
+        { Set-CIPPCrossTenantAccess -TenantFilter $script:Tenant -PartnerTenantId $script:PartnerId -Settings @{ crossTenantMailTipsAll = 'allowed'; m365CollaborationInbound = 'allowed' } } | Should -Throw '*Graph read failed*'
+        $script:Posts.Count | Should -Be 0
     }
 
     It 'refuses partner-only settings on the default, unknown access values, bad ids and empty changes' {

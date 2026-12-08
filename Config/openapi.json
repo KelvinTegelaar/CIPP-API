@@ -9872,7 +9872,7 @@
         "tags": [
           "Tenant > Administration > CrossTenant"
         ],
-        "description": "Updates a tenant's default cross-tenant access settings, or adds or updates a partner organisation. Leave partnerTenantId empty to edit the default settings. Settings left out, or set to 'unchanged', are not touched.",
+        "description": "Updates a tenant's default cross-tenant access settings, or adds or updates a partner organisation. \nLeave partnerTenantId empty to edit the default settings. Settings left out, or set to 'unchanged', are not touched.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9880,6 +9880,19 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "anonymousCalendarSharing": {
+                    "type": "string",
+                    "description": "Anonymous calendar publishing level (default settings only): simple, detail or reviewer; blocked, inherit or unchanged"
+                  },
+                  "anonymousCalendarSharingFreeBusyDetail": {
+                    "type": "string"
+                  },
+                  "anonymousCalendarSharingFreeBusyReviewer": {
+                    "type": "string"
+                  },
+                  "anonymousCalendarSharingFreeBusySimple": {
+                    "type": "string"
+                  },
                   "b2bCollaborationInbound": {
                     "type": "string",
                     "description": "allowed or blocked for all users and applications, inherit (partners only) to use the default settings, or unchanged"
@@ -9892,6 +9905,36 @@
                   },
                   "b2bDirectConnectOutbound": {
                     "type": "string"
+                  },
+                  "calendarSharing": {
+                    "type": "string",
+                    "description": "Calendar sharing level: simple (time only), detail (time, subject and location) or reviewer (full details); blocked, inherit or unchanged"
+                  },
+                  "crossTenantCalendarAvailabilityBasic": {
+                    "type": "string",
+                    "description": "Individual Microsoft 365 capabilities: allowed or blocked for all resources, inherit removes the override"
+                  },
+                  "crossTenantCalendarAvailabilityLimitedDetails": {
+                    "type": "string"
+                  },
+                  "crossTenantCalendarSharingFreeBusyDetail": {
+                    "type": "string"
+                  },
+                  "crossTenantCalendarSharingFreeBusyReviewer": {
+                    "type": "string"
+                  },
+                  "crossTenantCalendarSharingFreeBusySimple": {
+                    "type": "string"
+                  },
+                  "crossTenantMailTipsAll": {
+                    "type": "string"
+                  },
+                  "crossTenantMailTipsLimited": {
+                    "type": "string"
+                  },
+                  "freeBusy": {
+                    "type": "string",
+                    "description": "Free/Busy level: basic (time only) or limitedDetails (time, subject and location); blocked, inherit or unchanged"
                   },
                   "inboundAllowed": {
                     "type": "string",
@@ -9910,6 +9953,16 @@
                   "isMfaAccepted": {
                     "type": "string",
                     "description": "Accept MFA, compliant devices and hybrid-joined devices from the other tenant"
+                  },
+                  "m365CollaborationInbound": {
+                    "type": "string"
+                  },
+                  "m365CollaborationOutbound": {
+                    "type": "string"
+                  },
+                  "mailTips": {
+                    "type": "string",
+                    "description": "MailTips level: limited or all; blocked, inherit or unchanged"
                   },
                   "outboundAllowed": {
                     "type": "string"
@@ -55540,7 +55593,7 @@
         "tags": [
           "Tenant > Administration > CrossTenant"
         ],
-        "description": "Lists a tenant's cross-tenant access settings: the default settings (isDefault) and each partner organisation with its own settings. Supports UseReportDB=true to read the reporting database cache, which AllTenants always uses.",
+        "description": "Lists a tenant's cross-tenant access settings: the default settings (isDefault) and each partner organisation with its own settings.\nSupports UseReportDB=true to read the reporting database cache, which AllTenants always uses.",
         "parameters": [
           {
             "name": "manualPagination",
@@ -55671,6 +55724,88 @@
           },
           "404": {
             "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Administration.Read"
+      }
+    },
+    "/api/ListCrossTenantAccessDetails": {
+      "get": {
+        "summary": "ListCrossTenantAccessDetails",
+        "operationId": "ListCrossTenantAccessDetails",
+        "tags": [
+          "Tenant > Administration > CrossTenant"
+        ],
+        "description": "Reads a single tenant's default or partner cross-tenant access policy and its explicitly configured Microsoft 365 capabilities. Omit partnerTenantId for the default policy.",
+        "parameters": [
+          {
+            "name": "partnerTenantId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the Microsoft Graph entity it queries, and the fields the endpoint selects onto each record. This endpoint returns the Graph response as-is without selecting fields, so these are the properties the entity CAN carry (x-cipp-field-source: graph-entity) rather than a proven projection - Graph returns a default subset unless asked otherwise.",
+                    "properties": {
+                      "allowedCloudEndpoints": {
+                        "type": "array",
+                        "x-cipp-field-source": "graph-entity"
+                      },
+                      "capabilities": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "deletedDateTime": {
+                        "type": "string",
+                        "x-cipp-field-source": "graph-entity"
+                      },
+                      "description": {
+                        "type": "string",
+                        "x-cipp-field-source": "graph-entity"
+                      },
+                      "displayName": {
+                        "type": "string",
+                        "x-cipp-field-source": "graph-entity"
+                      },
+                      "id": {
+                        "type": "string",
+                        "x-cipp-field-source": "graph-entity"
+                      },
+                      "policy": {
+                        "x-cipp-field-source": "backend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
           }
         },
         "security": [
