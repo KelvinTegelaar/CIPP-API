@@ -23,6 +23,7 @@ BeforeAll {
     function Get-NormalizedError { param($Message) "$Message" }
 
     . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPIntuneCompareExclusions.ps1')
+    . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPAppPackageSettingsHash.ps1')
     . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Compare-CIPPIntuneObject.ps1')
     . (Join-Path $Baselines 'Helpers/Get-CIPPBaselineCommand.ps1')
     . (Join-Path $Baselines 'Helpers/Get-CIPPBaselineCacheRows.ps1')
@@ -394,14 +395,28 @@ Describe 'Get-CIPPBaselineIntuneAppTemplateDeployState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
     }
 
-    It 'an uploaded package already on the template version has no drift' {
+    It 'an uploaded package already on the template version and settings has no drift' {
+        $script:Config = @{ applicationName = 'Contoso Agent'; packageId = 'new-package'; installCommandLine = 'setup.exe /S' }
+        $script:Notes = "Package: new-package [cfg:$(Get-CIPPAppPackageSettingsHash -Config ([PSCustomObject]$script:Config))]"
         Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ JSON = (@{ Displayname = 'Agents'; Apps = @(
-                        @{ appType = 'win32PackageApp'; appName = 'Contoso Agent'; config = @{ applicationName = 'Contoso Agent'; packageId = 'new-package' } }
+                        @{ appType = 'win32PackageApp'; appName = 'Contoso Agent'; config = $script:Config }
                     ) } | ConvertTo-Json -Depth 10) } }
-        Mock New-CIPPDbRequest { @((@{ displayName = 'Contoso Agent'; '@odata.type' = '#microsoft.graph.win32LobApp'; notes = 'Package: new-package' } | ConvertTo-Cached)) }
+        Mock New-CIPPDbRequest { @((@{ displayName = 'Contoso Agent'; '@odata.type' = '#microsoft.graph.win32LobApp'; notes = $script:Notes } | ConvertTo-Cached)) }
         $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ templateIds = @('t-agents') } }
         $Prepared = Get-CIPPBaselineIntuneAppTemplateDeployState -Item $Item -TenantFilter $script:Tenant
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'an uploaded package on the template version with different settings is outdated drift' {
+        $script:Notes = "Package: new-package [cfg:$(Get-CIPPAppPackageSettingsHash -Config ([PSCustomObject]@{ installCommandLine = 'setup.exe /S' }))]"
+        Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ JSON = (@{ Displayname = 'Agents'; Apps = @(
+                        @{ appType = 'win32PackageApp'; appName = 'Contoso Agent'; config = @{ applicationName = 'Contoso Agent'; packageId = 'new-package'; installCommandLine = 'setup.exe /S /norestart' } }
+                    ) } | ConvertTo-Json -Depth 10) } }
+        Mock New-CIPPDbRequest { @((@{ displayName = 'Contoso Agent'; '@odata.type' = '#microsoft.graph.win32LobApp'; notes = $script:Notes } | ConvertTo-Cached)) }
+        $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ templateIds = @('t-agents') } }
+        $Prepared = Get-CIPPBaselineIntuneAppTemplateDeployState -Item $Item -TenantFilter $script:Tenant
+        @($Prepared.Current.outdatedApps) | Should -Be @('Contoso Agent')
+        @($Prepared.Current.missingAppObjects)[0].AppType | Should -Be 'win32PackageApp'
     }
 
     It 'the executor queues uploaded packages as Win32PackageApp' {

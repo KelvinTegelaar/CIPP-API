@@ -26,7 +26,7 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
     if ($TemplateIds.Count -eq 0) { return @{ Current = $null; ConfigError = $true } }
 
     $CurrentAppNames = @($Apps | ForEach-Object { "$($_.displayName)" })
-    # Uploaded packages are only current when an app with the name carries the template's package marker.
+    # Uploaded packages are only current when an app with the name carries the template's package and settings markers.
     $CurrentPackageNotes = @{}
     foreach ($App in $Apps) { $CurrentPackageNotes["$($App.displayName)"] = "$($CurrentPackageNotes["$($App.displayName)"]) $($App.notes)" }
     $OfficeDeployed = @($Apps.Where({ "$($_.'@odata.type')" -eq '#microsoft.graph.officeSuiteApp' })).Count -gt 0
@@ -54,9 +54,12 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
                 continue
             }
             $IsDeployed = if ($AppType -eq 'officeApp') { $OfficeDeployed } else { $DisplayName -in $CurrentAppNames }
-            if ($IsDeployed -and $AppType -in @('win32PackageApp', 'macOSPackageApp') -and $CurrentPackageNotes[$DisplayName] -notlike "*Package: $($Config.packageId)*") {
-                $OutdatedApps.Add($DisplayName)
-                $IsDeployed = $false
+            if ($IsDeployed -and $AppType -in @('win32PackageApp', 'macOSPackageApp')) {
+                $Notes = "$($CurrentPackageNotes[$DisplayName])"
+                if ($Notes -notlike "*Package: $($Config.packageId)*" -or -not $Notes.Contains("[cfg:$(Get-CIPPAppPackageSettingsHash -Config $Config)]")) {
+                    $OutdatedApps.Add($DisplayName)
+                    $IsDeployed = $false
+                }
             }
             if (-not $IsDeployed) {
                 $MissingApps.Add([PSCustomObject]@{
