@@ -76,6 +76,7 @@ function Invoke-AddChocoApp {
                 GroupIds           = $GroupIds
                 ExcludeGroupIds    = $ExcludeGroupIds
                 InstallationIntent = $Request.Body.InstallationIntent
+                AlsoAvailable      = $Request.Body.AlsoAvailable
                 IntuneBody         = $TenantIntuneBody
             } | ConvertTo-Json -Depth 15
             $Table = Get-CippTable -tablename 'apps'

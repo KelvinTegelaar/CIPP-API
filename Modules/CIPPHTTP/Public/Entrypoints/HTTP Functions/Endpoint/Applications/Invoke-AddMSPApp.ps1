@@ -60,6 +60,7 @@ function Invoke-AddMSPApp {
                 excludeGroup    = $ExcludeGroup
                 GroupIds        = $GroupIds
                 ExcludeGroupIds = $ExcludeGroupIds
+                AlsoAvailable   = $Request.Body.AlsoAvailable
                 IntuneBody      = $intuneBody
                 type            = 'MSPApp'
                 MSPAppName      = $RMMApp.RMMName.value

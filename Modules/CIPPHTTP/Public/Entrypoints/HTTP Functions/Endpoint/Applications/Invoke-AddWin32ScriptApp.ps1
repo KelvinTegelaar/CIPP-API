@@ -50,6 +50,7 @@ function Invoke-AddWin32ScriptApp {
                 GroupIds              = $GroupIds
                 ExcludeGroupIds       = $ExcludeGroupIds
                 InstallationIntent    = $Win32ScriptApp.InstallationIntent
+                AlsoAvailable         = $Win32ScriptApp.AlsoAvailable
                 type                  = 'Win32ScriptApp'
                 description           = $Win32ScriptApp.description
                 publisher             = $Win32ScriptApp.publisher

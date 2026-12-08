@@ -427,6 +427,7 @@ function New-CIPPIntuneAppDeployment {
                 APIName       = $APIName
             }
             if ($AppTypeForAssignment) { $AssignParams.AppType = $AppTypeForAssignment }
+            if ($AppConfig.AlsoAvailable -eq $true -and $Intent -eq 'Required' -and $AppTypeForAssignment) { $AssignParams.AlsoAvailable = $true }
             # Group ids queued by the deploy drawer's single-tenant picker; they win over the
             # name resolution of assignTo/excludeGroup inside Set-CIPPAssignedApplication.
             # '@($null).Count' is 1, so test the value before counting it.

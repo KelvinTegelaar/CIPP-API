@@ -44,6 +44,7 @@ function Invoke-AddStoreApp {
                 GroupIds           = $GroupIds
                 ExcludeGroupIds    = $ExcludeGroupIds
                 InstallationIntent = $Request.Body.InstallationIntent
+                AlsoAvailable      = $Request.Body.AlsoAvailable
                 type               = 'WinGet'
                 IntuneBody         = $WinGetData
             } | ConvertTo-Json -Depth 15
