@@ -75,7 +75,7 @@ function Get-CIPPSharePointSiteUsageRows {
 
     $AdminRows = @(foreach ($GeoAdminUrl in $AdminUrls) {
             Get-CIPPSPOAdminListData -TenantFilter $TenantFilter -AdminUrl $GeoAdminUrl -Type SharePoint -RowLimit 5000 -ViewFields @(
-                'Title', 'SiteUrl', 'SiteId', 'StorageUsed', 'StorageQuota', 'NumOfFiles', 'TemplateName', 'TimeCreated', 'SiteOwnerName', 'SiteOwnerEmail', 'LastActivityOn'
+                'Title', 'SiteUrl', 'SiteId', 'StorageUsed', 'StorageQuota', 'NumOfFiles', 'TemplateName', 'TimeCreated', 'SiteOwnerName', 'SiteOwnerEmail', 'LastActivityOn', 'ArchiveStatus'
             )
         })
 
@@ -154,7 +154,15 @@ function Get-CIPPSharePointSiteUsageRows {
             displayName     = $(if ($RowTitle) { $RowTitle } elseif ($GraphSite) { $GraphSite.displayName } else { $SiteGuid })
             webUrl          = $(if ($RowUrl) { $RowUrl } elseif ($GraphSite) { $GraphSite.webUrl } else { $null })
             isPersonalSite  = $false
-            dataLocation    = $(if ($RowUrl -and $DataLocationByHost.Count -gt 0) { $DataLocationByHost[([uri]$RowUrl).Host] } else { $null })
+            archiveStatus   = switch ([string]$Row.ArchiveStatus) {
+                '' { 'active' }
+                'NotArchived' { 'active' }
+                'RecentlyArchived' { 'archived' }
+                'FullyArchived' { 'archived' }
+                'Reactivating' { 'reactivating' }
+                default { 'unknown' }
+            }
+            dataLocation    =$(if ($RowUrl -and $DataLocationByHost.Count -gt 0) { $DataLocationByHost[([uri]$RowUrl).Host] } else { $null })
             AutoMapUrl      = ''
         }
 
