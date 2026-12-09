@@ -816,7 +816,7 @@
   {
     "type": "ComplianceRetentionPolicies",
     "friendlyName": "Retention Compliance Policies",
-    "description": "Microsoft Purview retention compliance policies from the compliance portal"
+    "description": "Microsoft Purview retention compliance policies from the compliance portal, including Teams, Viva Engage and Copilot (app retention) policies"
   },
   {
     "type": "ComplianceRetentionRules",

@@ -12,6 +12,8 @@ Function Invoke-EditRetentionCompliancePolicy {
     $TenantFilter = $Request.Query.tenantFilter ?? $Request.Body.tenantFilter
     $Identity = $Request.Query.Identity ?? $Request.Body.Identity ?? $Request.Body.Name
     $State = $Request.Query.State ?? $Request.Body.State
+    # The policy's Type from the list. AppRetention is a Teams, Viva Engage or Copilot (app retention) policy.
+    $Type = $Request.Query.Type ?? $Request.Body.Type
 
     # Refused: Preservation Lock can never be removed and is applied only from Deploy Retention Policy.
     if ($null -ne $Request.Body.parameters.RestrictiveRetention) {
@@ -36,7 +38,8 @@ Function Invoke-EditRetentionCompliancePolicy {
             }
         }
 
-        $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-RetentionCompliancePolicy' -cmdParams $Params -Compliance -AsApp -useSystemMailbox $true
+        $Cmdlet = if ($Type -eq 'AppRetention') { 'Set-AppRetentionCompliancePolicy' } else { 'Set-RetentionCompliancePolicy' }
+        $null = New-ExoRequest -tenantid $TenantFilter -cmdlet $Cmdlet -cmdParams $Params -Compliance -AsApp -useSystemMailbox $true -ErrorAction Stop
         $Result = "Updated Retention compliance policy $Identity"
         Write-LogMessage -Headers $Request.Headers -API $APIName -tenant $TenantFilter -message $Result -Sev Info
         $StatusCode = [HttpStatusCode]::OK
@@ -44,7 +47,7 @@ Function Invoke-EditRetentionCompliancePolicy {
         $ErrorMessage = Get-CippException -Exception $_
         $Result = "Failed updating Retention compliance policy $Identity. Error: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Request.Headers -API $APIName -tenant $TenantFilter -message $Result -Sev Error -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = if ($_.Exception.Message -match 'ManagementObjectNotFoundException|ErrorPolicyNotFoundException') { [HttpStatusCode]::NotFound } else { [HttpStatusCode]::InternalServerError }
     }
     return ([HttpResponseContext]@{
             StatusCode = $StatusCode

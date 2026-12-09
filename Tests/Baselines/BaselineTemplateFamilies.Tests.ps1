@@ -139,6 +139,20 @@ Describe 'Get-CIPPBaselineRetentionCompliancePolicyTemplateState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
     }
 
+    It 'is compliant when the policy is a classic Teams-only policy' {
+        Mock New-CIPPDbRequest { @(@{ Name = '7 Year Retention'; Type = 'Hold'; TeamsPolicy = $true } | ConvertTo-Cached) }
+        $Prepared = Get-CIPPBaselineRetentionCompliancePolicyTemplateState -Item $script:RetentionItem -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'reports the policy missing when only an app retention policy has its name' {
+        Mock New-CIPPDbRequest { @(@{ Name = '7 Year Retention'; Type = 'AppRetention'; Applications = @('User:TeamsChatUserInteractions') } | ConvertTo-Cached) }
+        $Prepared = Get-CIPPBaselineRetentionCompliancePolicyTemplateState -Item $script:RetentionItem -TenantFilter $script:Tenant
+        $Prepared.Current.missingPolicies | Should -Contain '7 Year Retention'
+        @($Prepared.Current.templateBodies).Count | Should -Be 1
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+    }
+
     It 'reports a policy the tenant does not have as drift' {
         Mock New-CIPPDbRequest { @(@{ Name = 'Something Else' } | ConvertTo-Cached) }
         $Prepared = Get-CIPPBaselineRetentionCompliancePolicyTemplateState -Item $script:RetentionItem -TenantFilter $script:Tenant

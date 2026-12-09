@@ -14,6 +14,8 @@ Function Invoke-RemoveRetentionCompliancePolicy {
     $TenantFilter = $Request.Query.tenantFilter ?? $Request.Body.tenantFilter
     $Identity = $Request.Query.Identity ?? $Request.Body.Identity ?? $Request.Body.Name
     $ForceRemoval = $Request.Body.ForceDeletion -eq $true
+    # The policy's Type from the list. AppRetention is a Teams, Viva Engage or Copilot (app retention) policy.
+    $Type = $Request.Query.Type ?? $Request.Body.Type
 
     try {
         $Params = @{
@@ -21,7 +23,8 @@ Function Invoke-RemoveRetentionCompliancePolicy {
         }
         if ($ForceRemoval) { $Params['ForceDeletion'] = $true }
 
-        $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Remove-RetentionCompliancePolicy' -cmdParams $Params -Compliance -AsApp -useSystemMailbox $true
+        $Cmdlet = if ($Type -eq 'AppRetention') { 'Remove-AppRetentionCompliancePolicy' } else { 'Remove-RetentionCompliancePolicy' }
+        $null = New-ExoRequest -tenantid $TenantFilter -cmdlet $Cmdlet -cmdParams $Params -Compliance -AsApp -useSystemMailbox $true -ErrorAction Stop
         $Result = "Deleted Retention compliance policy $Identity"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev Info
         $StatusCode = [HttpStatusCode]::OK
@@ -29,7 +32,7 @@ Function Invoke-RemoveRetentionCompliancePolicy {
         $ErrorMessage = Get-CippException -Exception $_
         $Result = "Failed to delete Retention compliance policy $Identity - $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $TenantFilter -message $Result -Sev Error -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = if ($_.Exception.Message -match 'ManagementObjectNotFoundException|ErrorPolicyNotFoundException') { [HttpStatusCode]::NotFound } else { [HttpStatusCode]::InternalServerError }
     }
     return ([HttpResponseContext]@{
             StatusCode = $StatusCode
