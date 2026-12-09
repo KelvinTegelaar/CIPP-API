@@ -18,6 +18,12 @@ function ConvertTo-CIPPIntunePolicySetting {
         Only return rows whose SettingName or SettingId contains this text, case-insensitively.
     .PARAMETER SettingIds
         Only return rows with one of these SettingIds.
+    .PARAMETER IncludeCompareData
+        Adds what is needed to compare a settings catalog setting between two policies: ValueKind (Single, List
+        or Group), CompareValues (the untruncated raw values, choices as option ids), Comparable (false for secrets,
+        missing values and unknown setting types) and ItemKey (the content of the enclosing item of a repeatable
+        group, such as one firewall rule; null elsewhere). Use it without Search and SettingIds: ItemKey only
+        covers the rows that are returned.
     .FUNCTIONALITY
         Internal
     #>
@@ -38,7 +44,9 @@ function ConvertTo-CIPPIntunePolicySetting {
         [string]$Search,
 
         [AllowNull()]
-        [System.Collections.Generic.HashSet[string]]$SettingIds
+        [System.Collections.Generic.HashSet[string]]$SettingIds,
+
+        [switch]$IncludeCompareData
     )
 
     if ($null -eq $Policy) { return }
@@ -70,6 +78,11 @@ function ConvertTo-CIPPIntunePolicySetting {
             (-not $Search -or $SettingName.Contains($Search, $IgnoreCase) -or $DefinitionId.Contains($Search, $IgnoreCase))
             $Children = [System.Collections.Generic.List[object]]::new()
             $Value = $null
+            $Kind = 'Single'
+            # Not an if expression: that would unroll the empty list to $null
+            $Raw = $IncludeCompareData ? [System.Collections.Generic.List[string]]::new() : $null
+            $Comparable = $true
+            $ItemSizes = $null
 
             switch -Wildcard ([string]$Instance.'@odata.type') {
                 '*ChoiceSettingCollectionInstance' {
@@ -77,16 +90,23 @@ function ConvertTo-CIPPIntunePolicySetting {
                     foreach ($Choice in @($Instance.choiceSettingCollectionValue)) {
                         if ($null -eq $Choice) { continue }
                         foreach ($Child in @($Choice.children)) { if ($Child) { $Children.Add($Child) } }
+                        if ($IncludeCompareData) {
+                            if ($null -eq $Choice.value) { $Comparable = $false } else { $Raw.Add("$($Choice.value)".ToLowerInvariant()) }
+                        }
                         if (-not $Wanted -or $null -eq $Choice.value) { continue }
                         $Label = $null
                         if (-not ($Definition -and $Definition.options -and $Definition.options.TryGetValue("$($Choice.value)", [ref]$Label) -and $Label)) { $Label = "$($Choice.value)" }
                         if ($Label) { $Labels.Add($Label) }
                     }
                     $Value = $Labels -join ', '
+                    $Kind = 'List'
                 }
                 '*ChoiceSettingInstance' {
                     foreach ($Child in @($Instance.choiceSettingValue.children)) { if ($Child) { $Children.Add($Child) } }
                     $Option = $Instance.choiceSettingValue.value
+                    if ($IncludeCompareData) {
+                        if ($null -eq $Option) { $Comparable = $false } else { $Raw.Add("$Option".ToLowerInvariant()) }
+                    }
                     if ($Wanted -and $null -ne $Option) {
                         $Label = $null
                         $Value = if ($Definition -and $Definition.options -and $Definition.options.TryGetValue("$Option", [ref]$Label) -and $Label) { $Label } else { "$Option" }
@@ -97,35 +117,74 @@ function ConvertTo-CIPPIntunePolicySetting {
                         $Parts = [System.Collections.Generic.List[object]]::new()
                         foreach ($Item in @($Instance.simpleSettingCollectionValue)) {
                             if ($null -eq $Item) { continue }
-                            if ($Item.'@odata.type' -like '*SecretSettingValue') { $Parts.Add('(secret)'); continue }
-                            foreach ($Part in $Item.value) { if ($null -ne $Part) { $Parts.Add($Part) } }
+                            if ($Item.'@odata.type' -like '*SecretSettingValue') { $Parts.Add('(secret)'); $Comparable = $false; continue }
+                            foreach ($Part in $Item.value) {
+                                if ($null -eq $Part) { continue }
+                                $Parts.Add($Part)
+                                if ($IncludeCompareData) { $Raw.Add("$Part") }
+                            }
                         }
                         $Value = $Parts -join ', '
                     }
+                    $Kind = 'List'
                 }
                 '*SimpleSettingInstance' {
                     $SimpleValue = $Instance.simpleSettingValue
                     if ($null -ne $SimpleValue) {
                         $Value = if ($SimpleValue.'@odata.type' -like '*SecretSettingValue') { '(secret)' } else { $SimpleValue.value }
                     }
+                    if ($null -eq $SimpleValue -or $null -eq $SimpleValue.value -or $SimpleValue.'@odata.type' -like '*SecretSettingValue') {
+                        $Comparable = $false
+                    } elseif ($IncludeCompareData) {
+                        $Raw.Add("$($SimpleValue.value)")
+                    }
                 }
                 '*GroupSettingCollectionInstance' {
                     $ItemCount = 0
+                    # Items of a group that can hold several, such as firewall rules, are compared as a whole
+                    if ($IncludeCompareData -and ($null -eq $Definition -or $null -eq $Definition.maximumCount -or $Definition.maximumCount -gt 1)) {
+                        $ItemSizes = [System.Collections.Generic.List[int]]::new()
+                    }
                     foreach ($Item in $Instance.groupSettingCollectionValue) {
                         if ($null -eq $Item) { continue }
                         $ItemCount++
+                        $ChildrenBefore = $Children.Count
                         foreach ($Child in @($Item.children)) { if ($Child) { $Children.Add($Child) } }
+                        if ($null -ne $ItemSizes) { $ItemSizes.Add($Children.Count - $ChildrenBefore) }
                     }
                     $Value = if ($ItemCount -eq 1) { '1 item' } else { "$ItemCount items" }
+                    $Kind = 'Group'
                 }
                 '*GroupSettingInstance' {
                     foreach ($Child in @($Instance.groupSettingValue.children)) { if ($Child) { $Children.Add($Child) } }
                     $Value = 'Configured'
+                    $Kind = 'Group'
                 }
+                default { $Comparable = $false }
             }
 
-            if ($Wanted) { $Found.Add(@($DefinitionId, $SettingName, $Definition.categoryName, $Value)) }
-            foreach ($Child in $Children) { & $WalkInstance $Child }
+            if ($Wanted) { $Found.Add(@($DefinitionId, $SettingName, $Definition.categoryName, $Value, $Kind, $Raw, $Comparable, $null)) }
+            if ($null -eq $ItemSizes) {
+                foreach ($Child in $Children) { & $WalkInstance $Child }
+            } else {
+                $ChildIndex = 0
+                foreach ($Size in $ItemSizes) {
+                    $ItemStart = $Found.Count
+                    for ($Offset = 0; $Offset -lt $Size; $Offset++) {
+                        & $WalkInstance $Children[$ChildIndex]
+                        $ChildIndex++
+                    }
+                    $ItemParts = [System.Collections.Generic.List[string]]::new()
+                    for ($RowIndex = $ItemStart; $RowIndex -lt $Found.Count; $RowIndex++) {
+                        $ItemRow = $Found[$RowIndex]
+                        if ($ItemRow[4] -ne 'Group') { $ItemParts.Add("$($ItemRow[0])=$($ItemRow[5] -join [char]31)".ToLowerInvariant()) }
+                    }
+                    $ItemParts.Sort([System.StringComparer]::Ordinal)
+                    $ItemKey = $ItemParts -join [char]30
+                    # An item nested in another repeatable group ends up with the outer item's key
+                    for ($RowIndex = $ItemStart; $RowIndex -lt $Found.Count; $RowIndex++) { $Found[$RowIndex][7] = $ItemKey }
+                }
+            }
         }
 
         foreach ($Setting in @($Policy.settings)) {
@@ -275,11 +334,18 @@ function ConvertTo-CIPPIntunePolicySetting {
             [CIPP.CippJson]::ToJson($Value, 5) ?? ($Value | ConvertTo-Json -Depth 5 -Compress -WarningAction SilentlyContinue)
         }
         if ($Text.Length -gt $MaxValueLength) { $Text = $Text.Substring(0, $MaxValueLength) + '...' }
-        [PSCustomObject]@{
+        $Output = [ordered]@{
             SettingId   = $Row[0]
             SettingName = $Row[1]
             Category    = if ([string]::IsNullOrWhiteSpace($Row[2])) { [string]$PolicyTypeName } else { [string]$Row[2] }
             Value       = [string]$Text
         }
+        if ($IncludeCompareData -and $Row.Count -gt 4) {
+            $Output.ValueKind = $Row[4]
+            $Output.CompareValues = [string[]]@($Row[5])
+            $Output.Comparable = $Row[6]
+            $Output.ItemKey = $Row[7]
+        }
+        [PSCustomObject]$Output
     }
 }

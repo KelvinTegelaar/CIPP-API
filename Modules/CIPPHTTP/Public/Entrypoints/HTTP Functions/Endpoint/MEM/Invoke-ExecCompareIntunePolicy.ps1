@@ -68,14 +68,8 @@ function Invoke-ExecCompareIntunePolicy {
                 [switch]$SkipReusableSync
             )
 
-            $Table = Get-CippTable -tablename 'templates'
-            # The picker surfaces the GUID column while the engine keys on RowKey. CIPP writes both
-            # to the same value, but a template re-synced by an older release can carry a JSON GUID
-            # that differs from its RowKey - accept either rather than calling a present template missing.
-            $SafeGuid = ConvertTo-CIPPODataFilterValue -Value $TemplateGuid -Type String
-            $TemplateEntity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'IntuneTemplate' and (RowKey eq '$SafeGuid' or GUID eq '$SafeGuid')" | Select-Object -First 1
-
-            if (-not $TemplateEntity) {
+            $Template = Get-CIPPIntuneTemplateForTenant -TemplateGuid $TemplateGuid -TenantFilter $TenantFilter -Label $Label -SkipReusableSync:$SkipReusableSync
+            if (-not $Template) {
                 # A bare id sends people searching the template table for a row that is gone. Name
                 # it by the label the standards template still holds, and say where to fix it.
                 $StandardEntry = Get-StandardEntry -StandardsTemplateId $StandardsTemplateId -TemplateGuid $TemplateGuid
@@ -83,64 +77,7 @@ function Invoke-ExecCompareIntunePolicy {
                 $FailureStatus.Code = [HttpStatusCode]::NotFound
                 throw "$Label : Intune template $KnownAs($TemplateGuid) no longer exists in the template library. Remove it from the standards or drift template, or select the template again."
             }
-
-            $JSONData = $TemplateEntity.JSON | ConvertFrom-Json -Depth 100
-            $JSONData = Repair-CIPPIntuneTemplateNesting -Template $JSONData -Table $Table
-            $RawJSON = $JSONData.RAWJson
-
-            if ($TenantFilter) {
-                if (-not $SkipReusableSync) {
-                    try {
-                        $ReusableSync = Sync-CIPPReusablePolicySettings -TemplateInfo $JSONData -Tenant $TenantFilter -ReadOnly -ErrorAction Stop
-                        if ($ReusableSync.RawJSON) {
-                            $RawJSON = $ReusableSync.RawJSON
-                        }
-                    } catch {
-                        Write-Warning "$Label : Failed to sync reusable policy settings - $($_.Exception.Message)"
-                    }
-                }
-                $RawJSON = Get-CIPPTextReplacement -Text $RawJSON -TenantFilter $TenantFilter -EscapeForJson
-            }
-
-            $TemplateType = Get-CIPPIntuneTemplateType -Type $JSONData.Type -RawJson $RawJSON
-            $Object = $RawJSON | ConvertFrom-Json -Depth 100
-
-            if ($TenantFilter -and $TemplateType) {
-                # The same preparation the IntuneTemplate standard applies, so both agree on what
-                # the baseline is: identity comes from the template's columns for the types
-                # deployment writes them onto, and a Catalog policy loses the settings this tenant
-                # cannot hold, because deployment drops those before sending it.
-                $Object = Merge-CIPPIntuneTemplateIdentity -Policy $Object -TemplateType $TemplateType -DisplayName $JSONData.Displayname -Description $JSONData.Description
-                if ($TemplateType -eq 'Catalog') {
-                    try {
-                        $Object = Select-CIPPIntuneAvailableSetting -Policy $Object -TenantFilter $TenantFilter
-                    } catch {
-                        Write-Warning "$Label : Could not resolve available settings, comparing against the full template - $($_.Exception.Message)"
-                    }
-                }
-                if ($TemplateType -eq 'Admin') {
-                    # Imported ADMX settings bind to per-tenant definition ids; compare against the
-                    # binds deployment would write to this tenant.
-                    try {
-                        $Object = Resolve-CIPPIntuneAdminTemplateBinding -RawJSON (ConvertTo-Json -InputObject $Object -Depth 100 -Compress) -TenantFilter $TenantFilter -DisplayName $JSONData.Displayname | ConvertFrom-Json -Depth 100
-                    } catch {
-                        Write-Warning "$Label : Could not resolve the administrative template settings in this tenant, comparing against the stored template - $($_.Exception.Message)"
-                    }
-                }
-            }
-
-            return @{
-                Object       = $Object
-                TemplateType = $TemplateType
-                DisplayName  = $JSONData.Displayname
-                # The name this template's policy is deployed under, which is not always the
-                # Displayname - Catalog and the update profiles are named from their payload.
-                PolicyName   = if ($TemplateType) {
-                    Get-CIPPIntunePolicyName -TemplateType $TemplateType -RawJSON $RawJSON -DisplayName $JSONData.Displayname
-                } else {
-                    $JSONData.Displayname
-                }
-            }
+            return $Template
         }
 
         # A standard can be configured to replace a similarly named policy on deployment rather than
