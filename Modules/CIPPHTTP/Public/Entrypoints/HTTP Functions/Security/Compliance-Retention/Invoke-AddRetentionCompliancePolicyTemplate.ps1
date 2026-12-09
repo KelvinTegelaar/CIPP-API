@@ -68,15 +68,19 @@ Function Invoke-AddRetentionCompliancePolicyTemplate {
         $Policy = $null
         $Rule = $null
         if ($TenantFilter -and $Identity) {
-            $Policy = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-RetentionCompliancePolicy' -cmdParams @{ Identity = $Identity; DistributionDetail = $true } -Compliance -AsApp | Select-Object -First 1
+            $Policy = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-RetentionCompliancePolicy' -cmdParams @{ Identity = $Identity; DistributionDetail = $true } -Compliance -AsApp -ErrorAction Stop | Select-Object -First 1
             if (-not $Policy) {
                 throw "Retention policy '$Identity' not found in tenant $TenantFilter."
             }
-            try {
-                $Rule = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-RetentionComplianceRule' -cmdParams @{ Policy = $Identity } -Compliance -AsApp | Select-Object -First 1
-            } catch {
-                Write-Information "No retention rule found for policy '$Identity': $($_.Exception.Message)"
+            $RulePages = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-RetentionComplianceRule' -cmdParams @{ Policy = $Identity } -Compliance -AsApp -StreamPages -ErrorAction Stop)
+            if ($RulePages.Count -eq 0 -or $RulePages.Where({ $_.Value -isnot [array] }, 'First').Count) {
+                throw "Purview did not return the retention rules for policy '$Identity'."
             }
+            $Rules = @(foreach ($Page in $RulePages) { $Page.Value })
+            if ($Rules.Count -gt 1) {
+                throw [System.ArgumentException]::new("Retention policy '$Identity' has $($Rules.Count) rules, and a CIPP template holds one rule. Policies with several rules, such as one that publishes several labels, cannot be captured yet.")
+            }
+            $Rule = $Rules[0]
             $Source = $Policy
         } else {
             $Source = if ($Request.Body.PowerShellCommand) {
@@ -101,6 +105,15 @@ Function Invoke-AddRetentionCompliancePolicyTemplate {
         if ($Rule) {
             $RuleClean = Format-CIPPCompliancePolicyParams -Source $Rule -AllowedFields $RuleAllowedFields
             $RuleClean.Remove('Policy') | Out-Null  # added at deploy time, not stored
+            if ($RuleClean.ContainsKey('PublishComplianceTag')) {
+                $RuleClean['PublishComplianceTag'] = "$($RuleClean['PublishComplianceTag'])" -replace '^[0-9a-fA-F-]{36},', ''
+            }
+            if ($RuleClean.ContainsKey('ApplyComplianceTag')) {
+                $LabelId = "$($RuleClean['ApplyComplianceTag'])"
+                $Labels = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-ComplianceTag' -cmdParams @{ Identity = $LabelId } -Compliance -AsApp -ErrorAction Stop
+                $RuleClean['ApplyComplianceTag'] = @($Labels).Where({ "$($_.Guid)" -eq $LabelId -or $_.Name -eq $LabelId }, 'First')[0].Name
+                if (-not $RuleClean['ApplyComplianceTag']) { throw "Retention label '$LabelId' applied by the rule was not found in tenant $TenantFilter." }
+            }
             $Clean['RuleParams'] = [pscustomobject]$RuleClean
         } elseif ($Source.RuleParams) {
             $Clean['RuleParams'] = $Source.RuleParams
@@ -130,7 +143,7 @@ Function Invoke-AddRetentionCompliancePolicyTemplate {
         $ErrorMessage = Get-CippException -Exception $_
         $Result = "Failed to create Retention Compliance Policy Template: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message $Result -Sev 'Error' -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{
