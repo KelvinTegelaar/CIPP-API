@@ -44,6 +44,7 @@ function ConvertTo-CIPPDlpRuleParams {
     foreach ($Field in $Fields.HashtableRule) {
         if (-not $Params.ContainsKey($Field)) { continue }
         $Value = $Params[$Field]
+        if ($Value -is [string] -and $Value -match '^%[^%\s"]+%$') { continue }
         if ($Value -is [string]) {
             $Value = try { [CIPP.CippJson]::ConvertFromJson($Value) } catch { throw [System.ArgumentException]::new("DLP rule setting '$Field' must be a JSON object of names and values.") }
         }

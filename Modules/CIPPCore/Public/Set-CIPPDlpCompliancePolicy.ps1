@@ -44,6 +44,9 @@ function Set-CIPPDlpCompliancePolicy {
     $RuleActions = $null
     $RulesWritten = 0
     try {
+        $Template = Resolve-CIPPDlpTemplate -Template $Template -TenantFilter $TenantFilter
+        $PolicyName = $Template.Name
+        $JsonFields = @('AdvancedRule'; $Fields.HashtableRule)
         $PolicyParams = ConvertTo-CIPPDlpPolicyParams -Source $Template -ErrorAction Stop
         # Pull the location fields too so re-deploys can diff against what the policy already has.
         $ExistingPolicies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -cmdParams @{ IncludeExtendedProperties = $true } -Compliance -ErrorAction Stop
@@ -79,7 +82,7 @@ function Set-CIPPDlpCompliancePolicy {
         $DriftByScope = @{}
         $Uncopied = [System.Collections.Generic.List[string]]::new()
         if ($ExistingPolicy) {
-            $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -LivePolicy $ExistingPolicy -LiveRules $PolicyRules -ErrorAction Stop
+            $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -LivePolicy $ExistingPolicy -LiveRules $PolicyRules -TemplateResolved -ErrorAction Stop
             if ($Comparison.State -eq 'PendingDeletion') { $Refusals.Add("the policy is pending deletion in $TenantFilter") }
             foreach ($Difference in @($Comparison.Differences)) {
                 if (-not $DriftByScope.ContainsKey($Difference.Scope)) { $DriftByScope[$Difference.Scope] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase) }
@@ -104,6 +107,12 @@ function Set-CIPPDlpCompliancePolicy {
         foreach ($Rule in $RuleList) {
             $RuleIndex++
             $RuleHash = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults
+            foreach ($Field in $JsonFields) {
+                $Value = $RuleHash[$Field]
+                if ($Value -is [string] -and $Value -match '^\s*[[{]' -and $Value -match '%[^%\s"]+%') {
+                    $RuleHash[$Field] = $Value.Replace('%', '\u0025')
+                }
+            }
             $RuleHash['Policy'] = $PolicyName
             $RuleName = if ($RuleHash.ContainsKey('Name') -and -not [string]::IsNullOrWhiteSpace([string]$RuleHash['Name'])) {
                 $RuleHash['Name']

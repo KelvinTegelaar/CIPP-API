@@ -40,6 +40,7 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
         }
 
         $Clean = ConvertTo-CIPPDlpPolicyParams -Source $Source -ErrorAction Stop
+        if (-not $Clean.ContainsKey('Mode') -and "$(@($Source.Mode))" -match '%[^%\s"]+%') { $Clean['Mode'] = $Source.Mode }
 
         # Capture the policy's detection rules into RuleParams so the template carries the actual
         # DLP logic (sensitive info types, severity, notifications) rather than just the policy shell.
@@ -59,6 +60,7 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
         } elseif ($Source.RuleParams) {
             $Clean['RuleParams'] = @(foreach ($Rule in @($Source.RuleParams)) {
                     if (-not $Rule) { continue }
+                    if ($Rule -isnot [System.Management.Automation.PSCustomObject]) { throw [System.ArgumentException]::new('Each rule in RuleParams must be a JSON object of settings.') }
                     $RuleClean = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults
                     $RuleClean.Remove('Policy') | Out-Null
                     [pscustomobject]$RuleClean

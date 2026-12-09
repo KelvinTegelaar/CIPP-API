@@ -213,9 +213,11 @@ function Compare-CIPPDlpCompliancePolicy {
         [Parameter(Mandatory)] [string] $TenantFilter,
         [Parameter(Mandatory)] $Template,
         $LivePolicy,
-        $LiveRules
+        $LiveRules,
+        [switch] $TemplateResolved
     )
 
+    if (-not $TemplateResolved) { $Template = Resolve-CIPPDlpTemplate -Template $Template -TenantFilter $TenantFilter }
     $PolicyName = $Template.Name ?? $Template.name
 
     if (-not $PSBoundParameters.ContainsKey('LivePolicy')) {
