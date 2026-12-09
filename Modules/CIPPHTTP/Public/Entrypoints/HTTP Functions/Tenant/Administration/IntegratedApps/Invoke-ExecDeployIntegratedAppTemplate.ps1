@@ -18,7 +18,7 @@ function Invoke-ExecDeployIntegratedAppTemplate {
     $Headers = $Request.Headers
     $APIName = $Request.Params.CIPPEndpoint
     $TemplateId = "$($Request.Body.templateId.value ?? $Request.Body.templateId ?? $Request.Body.ID)"
-    $SelectedTenants = @($Request.Body.selectedTenants | Where-Object { $_ })
+    $SelectedTenants = @(foreach ($Tenant in @($Request.Body.selectedTenants)) { if ($Tenant) { "$($Tenant.value ?? $Tenant.defaultDomainName ?? $Tenant)" } })
     $ParsedId = [guid]::Empty
     # An uploaded app package (base64 or data URL), deployed instead of a saved template
     $PackageFile = "$($Request.Body.package)"
@@ -33,10 +33,12 @@ function Invoke-ExecDeployIntegratedAppTemplate {
     if ($SelectedTenants.Count -eq 0) {
         return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'Select at least one tenant' } })
     }
-    try {
-        Assert-CippTenantAccess -Request $Request -TenantFilter $SelectedTenants
-    } catch {
-        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::Forbidden; Body = @{ Results = $_.Exception.Message } })
+
+    # Tenant scope: a scoped role must not reach tenants outside its allowed set through selectedTenants.
+    $AllowedTenants = Test-CippAccess -Request $Request -TenantList
+    if ('AllTenants' -notin $AllowedTenants) {
+        $AllowedTenantList = (Get-Tenants -IncludeErrors) | Where-Object { $_.customerId -in $AllowedTenants }
+        $SelectedTenants = @($SelectedTenants | Where-Object { $_ -in $AllowedTenantList.defaultDomainName })
     }
 
     $Template = $null
@@ -66,8 +68,7 @@ function Invoke-ExecDeployIntegratedAppTemplate {
     }
 
     $Failed = 0
-    $Results = foreach ($Tenant in $SelectedTenants) {
-        $Domain = "$($Tenant.value ?? $Tenant.defaultDomainName ?? $Tenant)"
+    $Results = foreach ($Domain in $SelectedTenants) {
         try {
             $Message = Invoke-CIPPIntegratedAppTemplate -TenantFilter $Domain -Template $Template -PackageData $PackageData -Headers $Headers -APIName $APIName
             [PSCustomObject]@{ resultText = "$($Domain): $Message"; state = 'success' }

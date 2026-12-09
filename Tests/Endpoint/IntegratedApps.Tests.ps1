@@ -26,7 +26,7 @@ BeforeAll {
     function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     function Get-Tenants { param($TenantFilter) }
     function New-CIPPDbRequest { param($TenantFilter, $Type, $Fields) }
-    function Assert-CippTenantAccess { param($Request, $TenantFilter) }
+    function Test-CippAccess { param($Request, [switch]$TenantList) 'AllTenants' }
     function Get-CippBulkStatusCode { param($Total, $Failed) if ($Failed -eq 0) { [HttpStatusCode]::OK } elseif ($Failed -lt $Total) { [HttpStatusCode]::MultiStatus } else { [HttpStatusCode]::InternalServerError } }
 
     foreach ($File in 'IntegratedApps/ConvertFrom-CIPPIntegratedAppPackage.ps1', 'IntegratedApps/Get-CIPPOutlookAddInUserList.ps1', 'IntegratedApps/Set-CIPPIntegratedApp.ps1', 'IntegratedApps/Invoke-CIPPIntegratedAppTemplate.ps1', 'IntegratedApps/Get-CIPPIntegratedApps.ps1', 'ConvertTo-CIPPODataFilterValue.ps1', 'Get-CippErrorStatusCode.ps1') {
@@ -580,6 +580,21 @@ Describe 'Invoke-ExecDeployIntegratedAppTemplate with an uploaded package' {
         $Response = Invoke-ExecDeployIntegratedAppTemplate -Request ([PSCustomObject]@{ Body = $Body; Params = @{ CIPPEndpoint = 'ExecDeployIntegratedAppTemplate' } })
         $Response.StatusCode | Should -Be ([HttpStatusCode]::BadRequest)
         Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'deploys only to the tenants a scoped caller may manage' {
+        Mock Test-CippAccess { @('aaaaaaaa-0000-0000-0000-000000000000') }
+        Mock Get-Tenants {
+            [PSCustomObject]@{ customerId = 'aaaaaaaa-0000-0000-0000-000000000000'; defaultDomainName = $script:Tenant }
+            [PSCustomObject]@{ customerId = 'bbbbbbbb-0000-0000-0000-000000000000'; defaultDomainName = 'fabrikam.onmicrosoft.com' }
+        }
+        Mock Invoke-CIPPIntegratedAppTemplate { 'deployed' }
+        $Data = New-AppZip -Manifest @{ id = 'm-1'; version = '1.0.1'; name = @{ short = 'LOB App' } }
+        $Body = [PSCustomObject]@{ selectedTenants = @(@{ value = $script:Tenant }, @{ value = 'fabrikam.onmicrosoft.com' }); fileName = 'lob.zip'; package = "data:application/x-zip-compressed;base64,$Data"; assignTo = 'Everyone' }
+        $Response = Invoke-ExecDeployIntegratedAppTemplate -Request ([PSCustomObject]@{ Body = $Body; Params = @{ CIPPEndpoint = 'ExecDeployIntegratedAppTemplate' } })
+        $Response.StatusCode | Should -Be ([HttpStatusCode]::OK)
+        Should -Invoke Invoke-CIPPIntegratedAppTemplate -ParameterFilter { $TenantFilter -eq $script:Tenant } -Times 1 -Exactly
+        Should -Invoke Invoke-CIPPIntegratedAppTemplate -ParameterFilter { $TenantFilter -eq 'fabrikam.onmicrosoft.com' } -Times 0 -Exactly
     }
 }
 
