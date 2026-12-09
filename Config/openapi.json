@@ -6287,9 +6287,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -12979,7 +12976,16 @@
                     "description": "Interact with query parameters or the body of the request."
                   },
                   "offboardingDefaults": {
-                    "type": "string"
+                    "type": "object",
+                    "properties": {
+                      "AddLicenses": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/LabelValue"
+                        },
+                        "description": "Keep only the licence id and name; the picker also sends the licence's assigned users."
+                      }
+                    }
                   }
                 }
               }
@@ -19717,7 +19723,7 @@
         "tags": [
           "CIPP > Core"
         ],
-        "description": "Typed alternative to Table Maintenance for the reporting cache. List returns decoded\ncache objects stamped with CIPPPartitionKey / CIPPRowKey / CIPPETag so the UI can\ndelete by storage key. Empty clears an entire type for a tenant (or AllTenants).",
+        "description": "Typed alternative to Table Maintenance for the reporting cache. List returns decoded\ncache objects stamped with CIPPPartitionKey / CIPPRowKey / CIPPETag so the UI can\ndelete by storage key. Empty clears an entire type for a tenant (or AllTenants).\nRefreshAll starts the nightly full cache collection for every tenant now.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19765,8 +19771,8 @@
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
           },
-          "500": {
-            "description": "Internal server error"
+          "404": {
+            "description": "Not found"
           }
         },
         "security": [
@@ -30214,6 +30220,65 @@
         "x-cipp-role": "Tenant.IntegratedApps.ReadWrite"
       }
     },
+    "/api/ExecIntuneConflictCheck": {
+      "post": {
+        "summary": "Check Intune templates for setting conflicts before deploying them",
+        "operationId": "ExecIntuneConflictCheck",
+        "tags": [
+          "Endpoint > MEM"
+        ],
+        "description": "Compares settings catalog templates with every settings catalog and endpoint security policy in a tenant, and with each other, before they are deployed. Changes nothing in the tenant. Returns one row per setting that a template and another policy both configure: Conflict when a single value differs, Review when a list, a repeatable group item or a secret differs or cannot be compared, Duplicate when both set the same value. Assignments are not evaluated. Metadata.OverwriteTargets lists the tenant policies that deploying the templates would replace. Works for one tenant at a time.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "templates": {
+                    "type": "string"
+                  },
+                  "tenantFilter": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tenantFilter"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Endpoint.MEM.Read"
+      }
+    },
     "/api/ExecIRMConfiguration": {
       "post": {
         "summary": "ExecIRMConfiguration",
@@ -35547,6 +35612,13 @@
                   },
                   "Action": {
                     "type": "string"
+                  },
+                  "AddLicenses": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/LabelValue"
+                    },
+                    "description": "Licences to assign during offboarding, as { label, value = skuId }; Remove licences leaves them assigned"
                   },
                   "ClearImmutableId": {
                     "type": "boolean"
@@ -66601,7 +66673,6 @@
           }
         ],
         "x-cipp-role": "Tenant.Directory.Read",
-        "x-cipp-any-tenant": true,
         "x-cipp-tenant-group": true
       }
     },
