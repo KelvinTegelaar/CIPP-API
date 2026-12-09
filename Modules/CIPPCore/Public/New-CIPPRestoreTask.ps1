@@ -1,4 +1,8 @@
 function New-CIPPRestoreTask {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         $Task,
@@ -12,6 +16,12 @@ function New-CIPPRestoreTask {
     )
     # Use Get-CIPPBackup which handles blob storage fetching
     $BackupData = Get-CIPPBackup -Type 'Scheduled' -Name $backup
+    $TenantLookup = Get-CIPPTenantLookup -Tenants (Get-Tenants -TenantFilter $TenantFilter)
+    $RestoreTenant = $TenantLookup["$TenantFilter"]
+    $BackupCustomerId = if ($null -ne $BackupData.PSObject.Properties['customerId']) { "$($BackupData.customerId)" } else { $TenantLookup["$($BackupData.TenantFilter)"].customerId }
+    if (-not $RestoreTenant.customerId -or $BackupCustomerId -ne $RestoreTenant.customerId) {
+        throw [System.ArgumentException]::new("Backup '$backup' could not be matched to $TenantFilter, so nothing was restored. A backup can only be restored into the tenant it was taken from.")
+    }
 
     # If this is a blob-based backup, parse the Backup property to get the actual data structure
     if ($BackupData.BackupIsBlob -or $BackupData.BackupIsBlobLink) {

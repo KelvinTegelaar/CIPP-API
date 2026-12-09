@@ -17,6 +17,9 @@ BeforeAll {
     function New-CIPPAsyncDeployment { param($JobId, $Names, $StepTitles, $Source, $TaskId, $TenantFilter) }
     function Set-CIPPAsyncDeploymentStep { param($JobId, $Name, $StepIndex, $StepStatus, $Message) }
     function Set-CIPPAsyncDeploymentStatus { param($JobId, $Name, $Status, $Logs) }
+    function Get-CIPPTable { param($TableName) @{ TableName = $TableName } }
+    function Get-CIPPAzDataTableEntity { param($Filter, $Property, $TableName) }
+    function Get-CIPPTenantLookup { @{} }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $sev, $LogData) }
     function Get-NormalizedError { param($message) $message }
     function Get-CippException { param($Exception) [pscustomobject]@{ NormalizedError = [string]$Exception.Exception.Message } }
@@ -24,6 +27,7 @@ BeforeAll {
     foreach ($File in @('ConvertTo-CIPPODataFilterValue.ps1', 'Authentication/ConvertTo-CIPPIPRange.ps1', 'BEC/ConvertTo-CIPPBecHostAddress.ps1', 'BEC/New-CIPPBecCollectorResult.ps1', 'BEC/Get-CIPPBecHeuristics.ps1', 'BEC/Get-CIPPBecErrorInfo.ps1', 'BEC/Get-CIPPBecScore.ps1', 'BEC/Get-CIPPBecAnalysisWindow.ps1', 'BEC/Set-CIPPBecIPVerdictStamp.ps1', 'BEC/Get-CIPPBecCorrelatedUserPeers.ps1', 'BEC/Invoke-CIPPBecIPReview.ps1')) {
         . (Join-Path $RepoRoot "Modules/CIPPCore/Public/$File")
     }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/AsyncDeployment/Test-CIPPAsyncDeploymentOwner.ps1')
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecBECIPReview.ps1' | Select-Object -First 1).FullName
 
     function New-Request { param($Body) [pscustomobject]@{ Params = [pscustomobject]@{ CIPPEndpoint = 'ExecBECIPReview' }; Headers = $null; Query = $null; Body = [pscustomobject]$Body } }
@@ -148,6 +152,21 @@ Describe 'Invoke-CIPPBecIPReview' {
         ($script:Steps | Where-Object Status -EQ 'failed').Index | Should -Be 3
         $script:FinalStatus | Should -Be 'failed'
         Should -Invoke Set-CIPPBecReport -Times 0
+    }
+
+    It 'runs without live progress when <Case>' -ForEach @(
+        @{ Case = 'the job id holds a row of another tenant'; Setup = { Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'BEC-1'; Source = 'BECIPReview'; TenantFilter = 'other.com' } } } }
+        @{ Case = 'the job id holds a row of another kind of job'; Setup = { Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'BEC-1'; Source = 'Onboarding'; TenantFilter = 'contoso.com' } } } }
+        @{ Case = 'the tenant list cannot be read'; Setup = { Mock Get-CIPPTenantLookup { throw 'Storage 503' } } }
+    ) {
+        . $Setup
+        $script:FinalStatus = $null
+        $Message = Invoke-CIPPBecIPReview -TenantFilter 'contoso.com' -CaseId 'BEC-1' -DeploymentId 'job-1'
+        $Message | Should -Match 'threat level'
+        Should -Invoke New-CIPPAsyncDeployment -Times 0 -Exactly
+        $script:Steps.Count | Should -Be 0
+        $script:FinalStatus | Should -BeNullOrEmpty
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*Live progress is not shown*' }
     }
 
     It 'refuses a case that has not completed' {

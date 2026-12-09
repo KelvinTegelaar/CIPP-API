@@ -23,6 +23,9 @@ function Set-CIPPAsyncDeploymentStep {
 
     .PARAMETER Message
     Progress message shown under the step title
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param(

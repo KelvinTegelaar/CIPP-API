@@ -16,6 +16,8 @@ function ConvertFrom-CIPPLicenseAuditEvent {
         Pipe them in (New-GraphGetRequest -Stream) so a month of chunks is never held at once.
     .PARAMETER TenantFilter
         Tenant used to resolve SKU display names the conversion table does not list.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

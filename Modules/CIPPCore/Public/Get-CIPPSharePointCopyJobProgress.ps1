@@ -2,6 +2,8 @@ function Get-CIPPSharePointCopyJobProgress {
     <#
     .SYNOPSIS
         Polls GetCopyJobProgress for one handle and returns sanitized aggregate metrics.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

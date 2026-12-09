@@ -26,6 +26,15 @@ function Invoke-CIPPOnboardingJob {
     )
 
     try {
+        $RequestedDeploymentId, $DeploymentId = $DeploymentId, ''
+        if ($RequestedDeploymentId) {
+            if (Test-CIPPAsyncDeploymentOwner -JobId $RequestedDeploymentId -Source 'Onboarding' -TenantFilter $TenantFilter) {
+                $DeploymentId = $RequestedDeploymentId
+            } else {
+                Write-LogMessage -API $APIName -tenant $TenantFilter -message "Live progress is not shown for the onboarding of $Username : job id $RequestedDeploymentId belongs to another tenant or another kind of job, or could not be checked." -sev Warning
+            }
+        }
+
         # The scheduler hands stored parameters over as hashtables; plain objects read the same either way.
         $Options = if ($Options -is [string]) { $Options | ConvertFrom-Json } else { $Options | ConvertTo-Json -Depth 10 | ConvertFrom-Json }
 

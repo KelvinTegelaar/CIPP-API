@@ -1,4 +1,8 @@
 function Test-CIPPRerun {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         $TenantFilter,

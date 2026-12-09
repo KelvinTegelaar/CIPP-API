@@ -13,6 +13,9 @@ BeforeAll {
     function Set-CIPPAsyncDeploymentStep { param($JobId, $Name, $StepIndex, $StepStatus, $Message) }
     function Set-CIPPAsyncDeploymentStatus { param($JobId, $Name, $Status, $Logs) }
     function Get-CIPPAsyncDeployment { param($JobId) }
+    function Get-CIPPTable { param($TableName) @{ TableName = $TableName } }
+    function Get-CIPPAzDataTableEntity { param($Filter, $Property, $TableName) }
+    function Get-CIPPTenantLookup { @{} }
     function Add-CIPPScheduledTask { param($Task, $hidden, $Headers, $DisallowDuplicateName) }
 
     function Set-CIPPSignInState { param($UserID, [bool]$AccountEnabled, $TenantFilter, $APIName, $Headers) }
@@ -38,6 +41,7 @@ BeforeAll {
     function New-CIPPOneDriveShortCut { param($Username, $UserId, $URL, $TenantFilter, $APIName, $Headers, $ShortcutName) }
 
     . $script:JobPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/AsyncDeployment/Test-CIPPAsyncDeploymentOwner.ps1')
 
     $script:Group1 = '11111111-1111-1111-1111-111111111111'
     $script:Sku1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
@@ -151,6 +155,58 @@ Describe 'Invoke-CIPPOnboardingJob' {
         @($script:StepUpdates.Index | Sort-Object -Unique) | Should -Be @(1)
         $script:StepUpdates[0].Status | Should -Be 'pending'
         $script:StepUpdates[-1].Message | Should -BeLike '*The new password is Pw1*'
+    }
+
+    It 'keeps live progress when the job id holds this tenant''s onboarding row, stored as <Case>' -ForEach @(
+        @{ Case = 'the domain'; StoredAs = 'contoso.com' }
+        @{ Case = 'the tenant id'; StoredAs = 'c0c0c0c0-0000-4000-8000-000000000001' }
+    ) {
+        $ContosoTenant = [pscustomobject]@{ customerId = 'c0c0c0c0-0000-4000-8000-000000000001'; defaultDomainName = 'contoso.com' }
+        Mock Get-CIPPTenantLookup { @{ 'contoso.com' = $ContosoTenant; 'c0c0c0c0-0000-4000-8000-000000000001' = $ContosoTenant } }
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'maria@contoso.com'; Source = 'Onboarding'; TenantFilter = $StoredAs } }
+
+        $null = Invoke-Job -StepIndexes 0 -Fixes @(@{ Key = 'EnableSignIn' })
+
+        Should -Invoke Set-CIPPAsyncDeploymentStep -Times 1 -Exactly -ParameterFilter { $JobId -eq 'job-1' -and $StepStatus -eq 'succeeded' }
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 1 -Exactly -ParameterFilter { $JobId -eq 'job-1' -and $Status -eq 'succeeded' }
+    }
+
+    It 'runs without live progress when the job id holds <Case>' -ForEach @(
+        @{ Case = 'a row of another tenant'; HeldRow = @{ RowKey = 'sam@other.com'; Source = 'Onboarding'; TenantFilter = 'other.com' }; Steps = @() }
+        @{ Case = 'this user name in another tenant'; HeldRow = @{ RowKey = 'maria@contoso.com'; Source = 'Onboarding'; TenantFilter = 'other.com' }; Steps = @(0) }
+        @{ Case = 'a row of another kind of job'; HeldRow = @{ RowKey = 'maria@contoso.com'; Source = 'Offboarding'; TenantFilter = 'contoso.com' }; Steps = @() }
+    ) {
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]$HeldRow }
+
+        $null = Invoke-Job -StepIndexes $Steps -Fixes @(@{ Key = 'EnableSignIn' })
+
+        $script:Calls | Should -Be @('EnableSignIn')
+        Should -Invoke New-CIPPAsyncDeployment -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStep -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*Live progress is not shown*' }
+    }
+
+    It 'leaves the row of another tenant''s job alone when the onboarding fails' {
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'maria@contoso.com'; Source = 'Onboarding'; TenantFilter = 'other.com' } }
+
+        { Invoke-Job -Fixes @() } | Should -Throw '*No onboarding fixes were selected*'
+
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+    }
+
+    It 'still runs the onboarding, without live progress, when <Case> cannot be read' -ForEach @(
+        @{ Case = 'the job''s rows'; Failing = 'Get-CIPPAzDataTableEntity' }
+        @{ Case = 'the tenant list'; Failing = 'Get-CIPPTenantLookup' }
+    ) {
+        Mock $Failing { throw 'Storage 503' }
+
+        $null = Invoke-Job -Fixes @(@{ Key = 'EnableSignIn' })
+
+        $script:Calls | Should -Be @('EnableSignIn')
+        Should -Invoke New-CIPPAsyncDeployment -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*Live progress is not shown*' }
     }
 
     It 'refuses a step re-run for a step that does not exist' {

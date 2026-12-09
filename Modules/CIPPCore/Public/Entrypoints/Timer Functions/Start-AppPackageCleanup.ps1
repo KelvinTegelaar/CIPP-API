@@ -6,6 +6,8 @@ function Start-AppPackageCleanup {
         Packages and installers uploaded for an application template that was never saved, or whose template
         was edited or deleted, stay in storage. Packages older than a day that no template references are
         deleted; newer ones may belong to a template still being created.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

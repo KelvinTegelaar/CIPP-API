@@ -55,6 +55,7 @@ function Initialize-CippRequestContext {
     $script:CippGroupsVisibleByTenantStorage.Value = $null
     $script:CippUserRolesStorage.Value = @{}
     $script:CippAllowedPermissionsStorage.Value = $null
+    if ($script:CippScheduledTaskTenantStorage) { $script:CippScheduledTaskTenantStorage.Value = $null }
     $script:CippRealtimeUser = $null
     $script:CippApiClientMemo = $null
     $script:CippAuthorisedTenantMemo = $null

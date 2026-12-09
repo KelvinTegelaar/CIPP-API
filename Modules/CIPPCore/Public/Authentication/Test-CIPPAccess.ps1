@@ -1,4 +1,8 @@
 function Test-CIPPAccess {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     param(
         $Request,
         [switch]$TenantList,

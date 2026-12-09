@@ -12,6 +12,8 @@ BeforeAll {
     if (-not $FunctionPath) { throw 'Could not locate New-CIPPRestoreTask.ps1 under Modules/' }
 
     function Get-CIPPBackup { param($Type, $Name) }
+    function Get-Tenants { param($TenantFilter) }
+    function Get-CIPPTenantLookup { @{ 'contoso.onmicrosoft.com' = @{ customerId = 'contoso-id' } } }
     function New-GraphGetRequest { param($uri, $tenantid) }
     function New-GraphPOSTRequest { param($uri, $tenantid, $body, $type) }
     function Write-LogMessage { param($Headers, $API, $tenant, $message, $Sev, $LogData) }
@@ -55,7 +57,7 @@ BeforeAll {
 
     function Invoke-Restore {
         param($Live, [bool]$Overwrite = $false)
-        Mock Get-CIPPBackup { [pscustomobject]@{ teamsvoice = @(New-BackedUpNumber) } }
+        Mock Get-CIPPBackup { [pscustomobject]@{ TenantFilter = 'contoso.onmicrosoft.com'; teamsvoice = @(New-BackedUpNumber) } }
         Mock New-GraphGetRequest { $Live }
         Mock New-GraphPOSTRequest { }
         Mock Write-LogMessage { }
@@ -97,7 +99,7 @@ Describe 'New-CIPPRestoreTask teamsvoice' {
     It 'unassigns, waits for the unassign to land, then assigns when overwrite is on' {
         # First GET is the live snapshot (held by B); the poll after unassign sees it free.
         $script:GetCalls = 0
-        Mock Get-CIPPBackup { [pscustomobject]@{ teamsvoice = @(New-BackedUpNumber) } }
+        Mock Get-CIPPBackup { [pscustomobject]@{ TenantFilter = 'contoso.onmicrosoft.com'; teamsvoice = @(New-BackedUpNumber) } }
         Mock New-GraphGetRequest {
             $script:GetCalls++
             if ($script:GetCalls -eq 1) { New-LiveNumber -TargetId $script:UserB -Status 'userAssigned' } else { New-LiveNumber -TargetId $null -Status 'unassigned' }
@@ -117,7 +119,7 @@ Describe 'New-CIPPRestoreTask teamsvoice' {
     }
 
     It 'reports the failure and keeps going when the unassign never lands' {
-        Mock Get-CIPPBackup { [pscustomobject]@{ teamsvoice = @(New-BackedUpNumber) } }
+        Mock Get-CIPPBackup { [pscustomobject]@{ TenantFilter = 'contoso.onmicrosoft.com'; teamsvoice = @(New-BackedUpNumber) } }
         Mock New-GraphGetRequest { New-LiveNumber -TargetId $script:UserB -Status 'userAssigned' }
         Mock New-GraphPOSTRequest { }
         Mock Write-LogMessage { }
@@ -151,7 +153,7 @@ Describe 'New-CIPPRestoreTask teamsvoice' {
     It 'reassigns through unassign + assign when the holder matches but the category changed and overwrite is on' {
         # updateNumber cannot change assignmentCategory, so this has to take the move path.
         $script:GetCalls = 0
-        Mock Get-CIPPBackup { [pscustomobject]@{ teamsvoice = @(New-BackedUpNumber) } }
+        Mock Get-CIPPBackup { [pscustomobject]@{ TenantFilter = 'contoso.onmicrosoft.com'; teamsvoice = @(New-BackedUpNumber) } }
         Mock New-GraphGetRequest {
             $script:GetCalls++
             if ($script:GetCalls -eq 1) { New-LiveNumber -TargetId $script:UserA -Status 'userAssigned' -Category 'private' } else { New-LiveNumber -TargetId $null -Status 'unassigned' }

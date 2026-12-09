@@ -1,4 +1,8 @@
 function New-CIPPApplicationCopy {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param(
         $App,

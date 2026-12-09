@@ -19,9 +19,13 @@ BeforeAll {
     function New-CIPPAsyncDeployment { param($JobId, $Names, $StepTitles, $Source, $TaskId, $TenantFilter) }
     function Set-CIPPAsyncDeploymentStep { param($JobId, $Name, $StepIndex, $StepStatus, $Message) }
     function Set-CIPPAsyncDeploymentStatus { param($JobId, $Name, $Status, $Logs) }
+    function Get-CippTable { param($tablename) @{ TableName = $tablename } }
+    function Get-CIPPAzDataTableEntity { param($Filter, $Property, $TableName) }
+    function Get-CIPPTenantLookup { @{} }
 
     . $HtmlPath
     . $JobPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/AsyncDeployment/Test-CIPPAsyncDeploymentOwner.ps1')
 }
 
 Describe 'Invoke-CIPPOffboardingJob live progress' {
@@ -116,6 +120,64 @@ Describe 'Invoke-CIPPOffboardingJob live progress' {
         Should -Invoke Start-CIPPOrchestrator -Times 1 -Exactly
         $Result | Should -BeLike 'Offboarding job started*'
         Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*progress row*' }
+    }
+
+    It 'keeps live progress when the job id holds this tenant''s offboarding rows, stored as <Case>' -ForEach @(
+        @{ Case = 'the domain'; StoredAs = 'contoso.com' }
+        @{ Case = 'the tenant id'; StoredAs = 'c0c0c0c0-0000-4000-8000-000000000001' }
+    ) {
+        $ContosoTenant = [pscustomobject]@{ customerId = 'c0c0c0c0-0000-4000-8000-000000000001'; defaultDomainName = 'contoso.com' }
+        Mock -CommandName Get-CIPPTenantLookup -MockWith { @{ 'contoso.com' = $ContosoTenant; 'c0c0c0c0-0000-4000-8000-000000000001' = $ContosoTenant } }
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith {
+            [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'pat@contoso.com'; Source = 'Offboarding'; TenantFilter = $StoredAs }
+            [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'sam@contoso.com'; Source = 'Offboarding'; TenantFilter = $StoredAs }
+        }
+
+        $null = Invoke-CIPPOffboardingJob -TenantFilter 'contoso.com' -Username 'pat@contoso.com' -Options ([pscustomobject]@{ RevokeSessions = $true }) -DeploymentId 'job-1'
+
+        Should -Invoke New-CIPPAsyncDeployment -Times 1 -Exactly -ParameterFilter { $JobId -eq 'job-1' }
+        @($script:CapturedInput.Batch)[0].DeploymentId | Should -Be 'job-1'
+    }
+
+    It 'runs without live progress when the job id holds <Case>' -ForEach @(
+        @{ Case = 'a row of another tenant'; HeldRow = @{ RowKey = 'sam@other.com'; Source = 'Offboarding'; TenantFilter = 'other.com' }; Steps = @() }
+        @{ Case = 'this user name in another tenant'; HeldRow = @{ RowKey = 'pat@contoso.com'; Source = 'Offboarding'; TenantFilter = 'other.com' }; Steps = @(0) }
+        @{ Case = 'a row of another kind of job'; HeldRow = @{ RowKey = 'contoso.com'; Source = 'SharePointTemplate'; TenantFilter = '' }; Steps = @() }
+    ) {
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { [pscustomobject]$HeldRow }
+
+        $Result = Invoke-CIPPOffboardingJob -TenantFilter 'contoso.com' -Username 'pat@contoso.com' -Options ([pscustomobject]@{ RevokeSessions = $true }) -DeploymentId 'job-1' -StepIndexes $Steps
+
+        $Result | Should -BeLike 'Offboarding job started*'
+        Should -Invoke New-CIPPAsyncDeployment -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStep -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+        @($script:CapturedInput.Batch)[0].Keys | Should -Not -Contain 'DeploymentId'
+        $script:CapturedInput.PostExecution.Parameters.DeploymentId | Should -BeNullOrEmpty
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*Live progress is not shown*' }
+    }
+
+    It 'leaves the row of another tenant''s job alone when the job cannot be queued' {
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'pat@contoso.com'; Source = 'Offboarding'; TenantFilter = 'other.com' } }
+        Mock -CommandName New-GraphGetRequest -MockWith { throw 'user not found' }
+
+        { Invoke-CIPPOffboardingJob -TenantFilter 'contoso.com' -Username 'pat@contoso.com' -Options ([pscustomobject]@{ RevokeSessions = $true }) -DeploymentId 'job-1' } | Should -Throw
+
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+    }
+
+    It 'still starts the offboarding, without live progress, when <Case> cannot be read' -ForEach @(
+        @{ Case = 'the job''s rows'; Failing = 'Get-CIPPAzDataTableEntity' }
+        @{ Case = 'the tenant list'; Failing = 'Get-CIPPTenantLookup' }
+    ) {
+        Mock -CommandName $Failing -MockWith { throw 'Storage 503' }
+
+        $Result = Invoke-CIPPOffboardingJob -TenantFilter 'contoso.com' -Username 'pat@contoso.com' -Options ([pscustomobject]@{ RevokeSessions = $true }) -DeploymentId 'job-1'
+
+        $Result | Should -BeLike 'Offboarding job started*'
+        Should -Invoke New-CIPPAsyncDeployment -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*Live progress is not shown*' }
     }
 
     It 'leaves progress alone when no job id was given' {

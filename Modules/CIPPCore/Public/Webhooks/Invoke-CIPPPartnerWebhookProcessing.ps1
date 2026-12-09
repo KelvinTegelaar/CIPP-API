@@ -1,4 +1,8 @@
 function Invoke-CippPartnerWebhookProcessing {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         $Data,

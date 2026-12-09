@@ -9,6 +9,8 @@ function Get-CippApiClient {
         The AppId of the API client
     .EXAMPLE
         Get-CippApiClient -AppId 'cipp-api'
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param (

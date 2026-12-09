@@ -6,6 +6,9 @@ function Set-CIPPUserJITAdmin {
     .DESCRIPTION
     Just-in-time admin management for CIPP. This function can create users, add roles, remove roles, delete, or disable a user.
 
+    .FUNCTIONALITY
+    Internal
+
     .PARAMETER TenantFilter
     Tenant to manage for JIT admin
 

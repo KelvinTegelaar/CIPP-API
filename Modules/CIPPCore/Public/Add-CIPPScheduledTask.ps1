@@ -87,7 +87,7 @@ function Add-CIPPScheduledTask {
                 return "Error - The command '$RequestedCommand' is not permitted to run as a scheduled task."
             }
 
-            if ($RequestedCommand -in (Get-CIPPSchedulerBlockedCommands)) {
+            if ($Command.Name -in (Get-CIPPSchedulerBlockedCommands)) {
                 Write-LogMessage -headers $Headers -API 'ScheduledTask' -message "Blocked attempt to schedule restricted command: $RequestedCommand" -Sev 'Warning'
                 return "Error - The command '$RequestedCommand' is not permitted to run as a scheduled task."
             }
@@ -222,6 +222,11 @@ function Add-CIPPScheduledTask {
                 }
             }
 
+            if ([string]::IsNullOrWhiteSpace(-join @($tenantFilter).ForEach({ "$_" }))) {
+                Write-LogMessage -headers $Headers -API 'ScheduledTask' -message "Task $($task.Name) was not saved: no tenant was selected" -Sev 'Warning'
+                return 'Error - Choose a tenant, a tenant group or All Tenants for this task.'
+            }
+
             # Stored parameters are user input: strip any tenant-identifying parameter so the
             # authorized task tenant is injected at execution instead of a stored value, and log
             # when the stored value pointed somewhere other than the picked tenant.
@@ -237,7 +242,7 @@ function Add-CIPPScheduledTask {
 
             if ($PrivilegedUserRestricted -and $tenantFilter -ne 'AllTenants' -and $originalTenantFilter.type -ne 'Group') {
                 try {
-                    $Targets = @(Get-CIPPPrivilegedUserTaskTarget -Command $RequestedCommand -Parameters $Parameters -TenantFilter $tenantFilter)
+                    $Targets = @(Get-CIPPPrivilegedUserTaskTarget -Command $Command.Name -Parameters $Parameters -TenantFilter $tenantFilter)
                     if ($Targets.Count -gt 0) { Assert-CippPrivilegedUserAccess -TenantFilter $tenantFilter -UserId $Targets -Enforce }
                 } catch {
                     return "Error - $($_.Exception.Message)"

@@ -2,6 +2,8 @@ function Start-CIPPStatsTimer {
     <#
     .SYNOPSIS
     Start the CIPP Stats Timer
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

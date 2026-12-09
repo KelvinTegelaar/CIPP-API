@@ -17,6 +17,9 @@ function Send-CIPPScheduledTaskAlert {
 
     .PARAMETER TaskType
         The type of task (default: 'Scheduled Task')
+
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

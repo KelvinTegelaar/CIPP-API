@@ -26,6 +26,9 @@ function Add-CIPPAsyncDeploymentStep {
 
     .PARAMETER Kind
     What kind of step this is, e.g. 'notify'. The UI offers a step re-run only for plain task steps.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param(

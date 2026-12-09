@@ -1,4 +1,8 @@
 function Set-CIPPGDAPAutoExtend {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param (
         $RelationShipid,

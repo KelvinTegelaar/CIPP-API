@@ -16,6 +16,9 @@ function Set-CippScheduledTaskContext {
     .PARAMETER PrivilegedUserRestricted
         The task was queued by a caller without Identity.PrivilegedUser.ReadWrite, so Assert-CippPrivilegedUserAccess
         checks its users. Reset on every call.
+    .PARAMETER TaskTenant
+        The customer id of a task for one customer tenant, so Get-AuthorisedRequest keeps the command's Graph and
+        Exchange requests on that tenant. Reset on every call.
     .FUNCTIONALITY
         Internal
     #>
@@ -24,7 +27,8 @@ function Set-CippScheduledTaskContext {
         [string]$TaskId,
         [bool]$AlertReNotify,
         [hashtable]$AlertRun,
-        [bool]$PrivilegedUserRestricted
+        [bool]$PrivilegedUserRestricted,
+        [string]$TaskTenant
     )
 
     if (-not $script:CippScheduledTaskIdStorage) {
@@ -43,4 +47,8 @@ function Set-CippScheduledTaskContext {
         $script:CippPrivilegedUserRestrictedStorage = [System.Threading.AsyncLocal[bool]]::new()
     }
     $script:CippPrivilegedUserRestrictedStorage.Value = $PrivilegedUserRestricted
+    if (-not $script:CippScheduledTaskTenantStorage) {
+        $script:CippScheduledTaskTenantStorage = [System.Threading.AsyncLocal[string]]::new()
+    }
+    $script:CippScheduledTaskTenantStorage.Value = $TaskTenant
 }

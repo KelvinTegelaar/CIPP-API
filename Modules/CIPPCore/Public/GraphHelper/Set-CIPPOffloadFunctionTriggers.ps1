@@ -10,6 +10,8 @@ function Set-CIPPOffloadFunctionTriggers {
     .EXAMPLE
         Set-CIPPOffloadFunctionTriggers
         Automatically manages triggers based on current function app context and offloading state.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()

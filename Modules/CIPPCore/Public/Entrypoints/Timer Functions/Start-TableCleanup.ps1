@@ -2,6 +2,8 @@ function Start-TableCleanup {
     <#
     .SYNOPSIS
     Start the Table Cleanup Timer
+    .FUNCTIONALITY
+    Internal
     #>
     param()
 

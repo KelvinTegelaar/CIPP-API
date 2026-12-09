@@ -6,6 +6,8 @@ BeforeAll {
     $FunctionPath = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'New-CIPPRestoreTask.ps1' -File | Select-Object -First 1 -ExpandProperty FullName
 
     function Get-CIPPBackup { param($Type, $Name) }
+    function Get-Tenants { param($TenantFilter) }
+    function Get-CIPPTenantLookup { @{ 'contoso.com' = @{ customerId = 'contoso-id' } } }
     function New-GraphGetRequest { param($uri, $tenantid) }
     function New-GraphPOSTRequest { param($uri, $tenantid, $body, $type) }
     function Write-LogMessage { param($Headers, $API, $tenant, $message, $Sev, $LogData) }
@@ -26,7 +28,7 @@ Describe 'New-CIPPRestoreTask users and privileged users' {
         Mock Write-LogMessage { }
         Mock New-GraphPOSTRequest { }
         Mock Get-CIPPBackup {
-            [pscustomobject]@{ users = @(
+            [pscustomobject]@{ TenantFilter = 'contoso.com'; users = @(
                     [pscustomobject]@{ id = 'admin-id'; userPrincipalName = 'admin@contoso.com'; accountEnabled = $true }
                     [pscustomobject]@{ id = 'user-id'; userPrincipalName = 'user@contoso.com'; accountEnabled = $true }
                     [pscustomobject]@{ id = 'new-id'; userPrincipalName = 'new@contoso.com'; accountEnabled = $true }

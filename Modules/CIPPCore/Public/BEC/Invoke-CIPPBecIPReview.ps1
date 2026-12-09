@@ -42,6 +42,15 @@ function Invoke-CIPPBecIPReview {
         [string]$APIName = 'BECIPReview'
     )
 
+    $RequestedDeploymentId, $DeploymentId = $DeploymentId, ''
+    if ($RequestedDeploymentId) {
+        if (Test-CIPPAsyncDeploymentOwner -JobId $RequestedDeploymentId -Source 'BECIPReview' -TenantFilter $TenantFilter) {
+            $DeploymentId = $RequestedDeploymentId
+        } else {
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Live progress is not shown for the IP review of case $CaseId : job id $RequestedDeploymentId belongs to another tenant or another kind of job, or could not be checked." -Sev 'Warning'
+        }
+    }
+
     $StepTitles = @('Loading the case', 'Correlating the chosen accounts', 'Re-reading mailbox activity', 'Re-judging the IP addresses', 'Re-reading attacker activity and delegated mailboxes', 'Scoring and saving')
     $Name = $CaseId
     $Step = { param($Index, $Status, $Message) if ($DeploymentId) { Set-CIPPAsyncDeploymentStep -JobId $DeploymentId -Name $Name -StepIndex $Index -StepStatus $Status -Message ([string]$Message) } }

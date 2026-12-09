@@ -1,4 +1,8 @@
 function Test-CIPPAccessPermissions {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         $TenantFilter,

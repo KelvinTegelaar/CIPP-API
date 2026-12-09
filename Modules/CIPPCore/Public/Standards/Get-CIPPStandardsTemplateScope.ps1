@@ -10,6 +10,8 @@ function Get-CIPPStandardsTemplateScope {
         reusable settings template ids it references, in the shapes the CippStandardsReports RowKeys use.
     .PARAMETER TemplateId
         RowKey of the StandardsTemplateV2 row.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

@@ -10,6 +10,9 @@ function Start-InstanceHealthSample {
 
     The log bridge only exists inside the container host, so a missing bridge is logged and
     skipped rather than failing the timer.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

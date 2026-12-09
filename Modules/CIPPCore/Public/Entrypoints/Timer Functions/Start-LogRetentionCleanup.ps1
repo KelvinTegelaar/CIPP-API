@@ -4,6 +4,8 @@ function Start-LogRetentionCleanup {
     Start the Log Retention Cleanup Timer
     .DESCRIPTION
     This function cleans up old CIPP logs based on the retention policy
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

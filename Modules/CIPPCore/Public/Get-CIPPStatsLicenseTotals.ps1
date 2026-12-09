@@ -6,6 +6,9 @@ function Get-CIPPStatsLicenseTotals {
     .DESCRIPTION
     Reads the cached LicenseOverview rows (Get-CIPPLicenseOverview output, excluded SKUs already
     removed) and sums TotalLicenses per pretty name.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

@@ -29,6 +29,7 @@ function New-CIPPBackup {
     $TableName = $null
     $PartitionKey = $null
     $ContainerName = $null
+    $CustomerId = $null
 
     try {
         switch ($backupType) {
@@ -146,6 +147,8 @@ function New-CIPPBackup {
             'Scheduled' {
                 try {
                     $RowKey = $TenantFilter + '_' + (Get-Date).ToString('yyyy-MM-dd-HHmm')
+                    $BackupTenant = @(Get-Tenants -TenantFilter $TenantFilter)
+                    if ($BackupTenant.Count -eq 1) { $CustomerId = $BackupTenant[0].customerId }
                     $entity = @{
                         PartitionKey = 'ScheduledBackup'
                         RowKey       = $RowKey
@@ -160,6 +163,7 @@ function New-CIPPBackup {
                             Write-Information "Failed to create backup for $ScheduledBackup - $($_.Exception.Message)"
                         }
                     }
+                    if ($CustomerId) { $entity['customerId'] = $CustomerId }
                     $BackupData = $entity | ConvertTo-Json -Compress -Depth 100
                     $TableName = 'ScheduledBackup'
                     $PartitionKey = 'ScheduledBackup'
@@ -233,6 +237,9 @@ function New-CIPPBackup {
 
         if ($TenantFilter) {
             $entity['TenantFilter'] = $TenantFilter
+        }
+        if ($CustomerId) {
+            $entity['customerId'] = $CustomerId
         }
 
         $Table = Get-CippTable -tablename $TableName

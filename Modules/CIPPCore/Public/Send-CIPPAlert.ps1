@@ -1,5 +1,9 @@
 
 function Send-CIPPAlert {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param (
         $Type,

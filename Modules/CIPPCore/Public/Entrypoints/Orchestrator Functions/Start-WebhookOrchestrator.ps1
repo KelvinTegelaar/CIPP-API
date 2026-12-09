@@ -2,6 +2,8 @@ function Start-WebhookOrchestrator {
     <#
     .SYNOPSIS
     Start the Webhook Orchestrator
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

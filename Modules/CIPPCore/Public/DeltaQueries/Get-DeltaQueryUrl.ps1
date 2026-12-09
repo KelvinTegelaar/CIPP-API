@@ -9,6 +9,8 @@ function Get-DeltaQueryUrl {
         The tenant to filter the query on.
     .PARAMETER PartitionKey
         The partition key for the delta query. This is the RowKey of the scheduled task that owns it.
+    .FUNCTIONALITY
+        Internal
     #>
 
     [CmdletBinding()]

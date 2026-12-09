@@ -1,4 +1,8 @@
 function Get-ApplicationInsightsQuery {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         [Parameter(Mandatory = $true)]

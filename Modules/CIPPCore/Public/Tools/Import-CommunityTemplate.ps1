@@ -1,6 +1,7 @@
 function Import-CommunityTemplate {
     <#
-
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

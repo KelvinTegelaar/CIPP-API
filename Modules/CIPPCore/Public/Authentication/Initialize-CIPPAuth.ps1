@@ -9,6 +9,9 @@ function Initialize-CIPPAuth {
     and configures EasyAuth if SSO credentials are provisioned but
     EasyAuth is not yet enabled. On a fresh deployment with nothing
     configured, requests Craft's setup wizard mode.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

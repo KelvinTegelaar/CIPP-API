@@ -15,8 +15,9 @@ BeforeAll {
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
     function Write-Information { param($MessageData) }
     function Get-CippTable { param($tablename) @{ TableName = $tablename } }
-    function Get-CIPPAzDataTableEntity { param($Filter, $TableName) }
+    function Get-CIPPAzDataTableEntity { [CmdletBinding()] param($Filter, $Property, $TableName) }
     function Update-AzDataTableEntity { param($Entity, [switch]$Force, $TableName) }
+    function Get-CIPPTenantLookup { @{} }
 
     . $HtmlPath
     . $JobPath
@@ -130,6 +131,7 @@ Describe 'Invoke-CIPPOffboardingJob OneDrive copy' {
                 'task-1' = [pscustomobject]@{ PartitionKey = 'ScheduledTask'; RowKey = 'task-1'; Command = 'Invoke-CIPPOffboardingJob'; Tenant = 'contoso.com'; Parameters = '{"Username":"pat@contoso.com"}' }
             }
             Mock Get-CIPPAzDataTableEntity { if ($Filter -match "RowKey eq '([^']+)'") { $script:Tasks[$Matches[1]] } }
+            Mock Get-CIPPTenantLookup { @{} }
             Mock Update-AzDataTableEntity {
                 $Row = $script:Tasks[$Entity.RowKey]
                 if (-not $Row) { throw 'ResourceNotFound' }
@@ -137,8 +139,8 @@ Describe 'Invoke-CIPPOffboardingJob OneDrive copy' {
             }
             $script:Opts = [pscustomobject]@{ RemoveLicenses = $true; DisableSignIn = $true; OneDriveCopyTo = @('bob@contoso.com') }
             # Step indices in this batch: 0 Disable sign in, 1 Copy OneDrive, 2 Remove licences after the copy.
-            function Invoke-Run([int[]]$Steps = @(), [string]$Owner, $TaskInfo = [pscustomobject]@{ RowKey = 'task-1' }) {
-                $Params = @{ TenantFilter = 'contoso.com'; Username = 'pat@contoso.com'; Options = $script:Opts; TaskInfo = $TaskInfo; StepIndexes = $Steps }
+            function Invoke-Run([int[]]$Steps = @(), [string]$Owner, $TaskInfo = [pscustomobject]@{ RowKey = 'task-1' }, [string]$Tenant = 'contoso.com') {
+                $Params = @{ TenantFilter = $Tenant; Username = 'pat@contoso.com'; Options = $script:Opts; TaskInfo = $TaskInfo; StepIndexes = $Steps }
                 if ($Owner) { $Params.OffboardingTaskId = $Owner }
                 $null = Invoke-CIPPOffboardingJob @Params
                 @($script:CapturedInput.Batch)
@@ -206,6 +208,64 @@ Describe 'Invoke-CIPPOffboardingJob OneDrive copy' {
             $Rerun[0].Cmdlet | Should -Be 'Remove-CIPPLicenseAfterOneDriveCopy'
             $Rerun[0].Parameters.CopyOperationId | Should -BeNullOrEmpty
             Should -Invoke Update-AzDataTableEntity -Times 0 -Exactly
+        }
+
+        It 'starts the copy and records its id on no task when <Case>' -ForEach @(
+            @{ Case = 'the named task is in another tenant'; Owner = 'task-1'; Setup = { $script:Tasks['task-1'].Tenant = 'other.com' } }
+            @{ Case = 'the named task is another user''s offboarding'; Owner = 'task-1'; Setup = { $script:Tasks['task-1'].Parameters = '{"Username":"sam@contoso.com"}' } }
+            @{ Case = 'the named task is not an offboarding'; Owner = 'task-1'; Setup = { $script:Tasks['task-1'].Command = 'Invoke-Other' } }
+            @{ Case = 'the named task does not exist'; Owner = 'missing-task'; Setup = { } }
+            @{ Case = 'the tenant list cannot be read'; Owner = 'task-1'; Setup = { Mock Get-CIPPTenantLookup { throw 'Storage 503' } } }
+        ) {
+            . $Setup
+            $Rerun = @(Invoke-Run -Steps @(1) -Owner $Owner -TaskInfo ([pscustomobject]@{ RowKey = 'rerun-copy' }))
+            $Rerun[0].Parameters.OperationId | Should -Match '^[0-9a-f-]{36}$'
+            Should -Invoke Update-AzDataTableEntity -Times 0 -Exactly
+            Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*could not be matched to an offboarding of pat@contoso.com in this tenant*' }
+        }
+
+        It 'stops before the copy starts when the named task cannot be read' {
+            Mock Get-CIPPAzDataTableEntity { Write-Error 'Storage 503' }
+            $ErrorActionPreference = 'Continue'
+            { Invoke-Run -Steps @(1) -Owner 'task-1' -TaskInfo ([pscustomobject]@{ RowKey = 'rerun-copy' }) } | Should -Throw
+            Should -Invoke Start-CIPPOrchestrator -Times 0 -Exactly
+        }
+
+        It 're-running a step that is neither the copy nor the licence step reads no task and no tenant list' {
+            $Rerun = @(Invoke-Run -Steps @(0) -Owner 'missing-task' -TaskInfo ([pscustomobject]@{ RowKey = 'rerun-signin' }))
+            $Rerun[0].Cmdlet | Should -Be 'Set-CIPPSignInState'
+            Should -Invoke Get-CIPPAzDataTableEntity -Times 0 -Exactly
+            Should -Invoke Get-CIPPTenantLookup -Times 0 -Exactly
+            Should -Invoke Write-LogMessage -Times 0 -Exactly -ParameterFilter { $sev -eq 'Warning' }
+        }
+
+        It 'reads the named task whole, because a projected read loses parameters that are stored in parts' {
+            $null = @(Invoke-Run -Steps @(2) -Owner 'task-1' -TaskInfo ([pscustomobject]@{ RowKey = 'rerun-gate' }))
+            Should -Invoke Get-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { -not $Property }
+        }
+
+        It 'reads a named task whose id holds an apostrophe' {
+            $null = @(Invoke-Run -Steps @(2) -Owner "pat's task" -TaskInfo ([pscustomobject]@{ RowKey = 'rerun-gate' }))
+            Should -Invoke Get-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Filter -eq "PartitionKey eq 'ScheduledTask' and RowKey eq 'pat''s task'" }
+        }
+
+        It 'a whole run that names a task in another tenant records the copy id on its own task' {
+            $script:Tasks['task-2'] = [pscustomobject]@{ PartitionKey = 'ScheduledTask'; RowKey = 'task-2'; Command = 'Invoke-CIPPOffboardingJob'; Tenant = 'other.com'; Parameters = '{"Username":"pat@contoso.com"}' }
+            $Batch = @(Invoke-Run -Owner 'task-2')
+            $script:Tasks['task-1'].OneDriveCopyOperationId | Should -Be ($Batch | Where-Object Cmdlet -EQ 'Invoke-CIPPOffboardingOneDriveCopy').Parameters.OperationId
+            $script:Tasks['task-2'].PSObject.Properties['OneDriveCopyOperationId'] | Should -BeNullOrEmpty
+        }
+
+        It 'matches the named task on the tenant when <Case>' -ForEach @(
+            @{ Case = 'it stores the tenant id and the run has the domain'; Stored = 'c0c0c0c0-0000-4000-8000-000000000001'; RunTenant = 'contoso.com' }
+            @{ Case = 'it stores the domain and the run has the tenant id'; Stored = 'contoso.com'; RunTenant = 'c0c0c0c0-0000-4000-8000-000000000001' }
+        ) {
+            $ContosoTenant = [pscustomobject]@{ customerId = 'c0c0c0c0-0000-4000-8000-000000000001'; defaultDomainName = 'contoso.com' }
+            Mock Get-CIPPTenantLookup { @{ 'contoso.com' = $ContosoTenant; 'c0c0c0c0-0000-4000-8000-000000000001' = $ContosoTenant } }
+            $script:Tasks['task-1'].Tenant = $Stored
+            $script:Tasks['task-1'] | Add-Member OneDriveCopyOperationId '11111111-2222-3333-4444-555555555555'
+            $Rerun = @(Invoke-Run -Steps @(2) -Owner 'task-1' -TaskInfo ([pscustomobject]@{ RowKey = 'rerun-gate' }) -Tenant $RunTenant)
+            $Rerun[0].Parameters.CopyOperationId | Should -Be '11111111-2222-3333-4444-555555555555'
         }
 
         It 'still starts the copy when the id cannot be recorded, and warns' {

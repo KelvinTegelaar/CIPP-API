@@ -17,6 +17,17 @@ function Invoke-CIPPOffboardingJob {
     )
 
     try {
+        $RequestedDeploymentId, $DeploymentId = $DeploymentId, ''
+        $TenantLookup = $null
+        if ($RequestedDeploymentId) {
+            try { $TenantLookup = Get-CIPPTenantLookup -ErrorAction Stop } catch { $TenantLookup = $null }
+            if ($TenantLookup -and (Test-CIPPAsyncDeploymentOwner -JobId $RequestedDeploymentId -Source 'Offboarding' -TenantFilter $TenantFilter -TenantLookup $TenantLookup)) {
+                $DeploymentId = $RequestedDeploymentId
+            } else {
+                Write-LogMessage -API $APIName -tenant $TenantFilter -message "Live progress is not shown for the offboarding of $Username : job id $RequestedDeploymentId belongs to another tenant or another kind of job, or could not be checked." -sev Warning
+            }
+        }
+
         if ($Options -is [string]) {
             $Options = $Options | ConvertFrom-Json
         }
@@ -500,6 +511,19 @@ function Invoke-CIPPOffboardingJob {
         if ($CopyStepIndex -ge 0 -or $GateStepIndex -ge 0) {
             $RunsCopyStep = $CopyStepIndex -ge 0 -and ($StepIndexes.Count -eq 0 -or $StepIndexes -contains $CopyStepIndex)
             $RunsGateStep = $GateStepIndex -ge 0 -and ($StepIndexes.Count -eq 0 -or $StepIndexes -contains $GateStepIndex)
+            $OwnerTask = $null
+            if ($OffboardingTaskId -and ($RunsCopyStep -or $RunsGateStep)) {
+                $TaskTable = Get-CippTable -tablename 'ScheduledTasks'
+                $SafeOwnerTaskId = $OffboardingTaskId -replace "'", "''"
+                $OwnerTask = @(Get-CIPPAzDataTableEntity @TaskTable -Filter "PartitionKey eq 'ScheduledTask' and RowKey eq '$SafeOwnerTaskId'" -ErrorAction Stop)[0]
+                $OwnerUsername = try { ([string]$OwnerTask.Parameters | ConvertFrom-Json).Username } catch { $null }
+                try { $TenantLookup ??= Get-CIPPTenantLookup -ErrorAction Stop } catch { $TenantLookup = $null }
+                # Only an offboarding of this tenant and user is used; any other id counts as not given.
+                if (-not $TenantLookup -or -not $OwnerTask -or $OwnerTask.Command -ne 'Invoke-CIPPOffboardingJob' -or [string]($TenantLookup[[string]$OwnerTask.Tenant].customerId ?? $OwnerTask.Tenant) -ne [string]($TenantLookup[$TenantFilter].customerId ?? $TenantFilter) -or [string]$OwnerUsername -ne $Username) {
+                    Write-LogMessage -API $APIName -tenant $TenantFilter -message "Task $OffboardingTaskId could not be matched to an offboarding of $Username in this tenant, so no OneDrive copy is recorded on it or read from it." -sev Warning
+                    $OffboardingTaskId = $OwnerTask = $null
+                }
+            }
             $OwnerTaskId = if ($OffboardingTaskId) { $OffboardingTaskId } elseif ($StepIndexes.Count -eq 0) { [string]$TaskInfo.RowKey }
             $OneDriveCopyOperationId = $null
             if ($RunsCopyStep) {
@@ -513,13 +537,7 @@ function Invoke-CIPPOffboardingJob {
                     }
                 }
             } elseif ($RunsGateStep -and $OwnerTaskId) {
-                $TaskTable = Get-CippTable -tablename 'ScheduledTasks'
-                $SafeOwnerTaskId = ([string]$OwnerTaskId) -replace "'", "''"
-                $OwnerTask = @(Get-CIPPAzDataTableEntity @TaskTable -Filter "PartitionKey eq 'ScheduledTask' and RowKey eq '$SafeOwnerTaskId'")[0]
-                $OwnerUsername = try { ([string]$OwnerTask.Parameters | ConvertFrom-Json).Username } catch { $null }
-                # Only an id this offboarding (same task, tenant and user) recorded.
-                if ($OwnerTask -and $OwnerTask.Command -eq 'Invoke-CIPPOffboardingJob' -and [string]$OwnerTask.Tenant -eq $TenantFilter -and [string]$OwnerUsername -eq $Username -and
-                    [string]$OwnerTask.OneDriveCopyOperationId -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+                if ([string]$OwnerTask.OneDriveCopyOperationId -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
                     $OneDriveCopyOperationId = [string]$OwnerTask.OneDriveCopyOperationId
                 } else {
                     Write-LogMessage -API $APIName -tenant $TenantFilter -message "No OneDrive copy is recorded for this offboarding of $Username, so the licence step will keep the licences." -sev Warning

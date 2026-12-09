@@ -6,6 +6,9 @@ function Set-CIPPIntuneTemplate {
     .PARAMETER PayloadChanged
         Set when a new policy payload is being written. Validation errors then refuse the write; otherwise
         they are only logged, so an already-broken template can still be renamed.
+
+    .FUNCTIONALITY
+        Internal
     #>
     param (
         [Parameter(Mandatory = $true)]

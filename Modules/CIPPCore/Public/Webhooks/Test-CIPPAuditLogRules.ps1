@@ -1,4 +1,8 @@
 function Test-CIPPAuditLogRules {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]

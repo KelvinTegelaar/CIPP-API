@@ -8,6 +8,8 @@ function Add-CIPPWin32LobAppContent {
         URI while the upload runs. A new content version is created on every call, so the same function
         uploads the first version of a new app and later versions of an existing one.
         Returns the committed content version id.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding(DefaultParameterSetName = 'File')]
     param(

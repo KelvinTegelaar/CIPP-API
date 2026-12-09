@@ -1,4 +1,8 @@
 function Test-CIPPGDAPRelationships {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         $TenantFilter,

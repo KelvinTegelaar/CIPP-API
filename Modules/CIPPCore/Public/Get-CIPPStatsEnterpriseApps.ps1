@@ -10,6 +10,9 @@ function Get-CIPPStatsEnterpriseApps {
     not CIPP's own app. Apps are keyed
     on appId, which is the same object across tenants, and the count is the number of distinct tenants
     that have it. Each app also carries the tenant ID of the publisher that owns it.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

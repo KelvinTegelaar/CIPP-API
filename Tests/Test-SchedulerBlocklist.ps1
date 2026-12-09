@@ -83,6 +83,11 @@ foreach ($cmd in @('Push-TableCleanupTask', 'Push-CIPPOffboardingTask', 'Push-Ex
     Assert-True "Blocklist contains $cmd" ($cmd -in $blocked)
 }
 
+# Instance, sign-in and template helpers
+foreach ($cmd in @('Invoke-CippMcpApiRequest', 'Get-CippMcpToolResult', 'Get-CIPPTenantLookup', 'Grant-CippAppGraphConsent', 'New-CIPPSSOApp', 'Update-CIPPSSOPreconsent', 'Set-CippMcpResourcePreAuth', 'Set-CIPPMCPClientApp', 'New-CIPPMcpResourceApp', 'Compare-CIPPSAMCredentialSnapshot', 'Get-CIPPAppPackageStorage', 'Get-CIPPSharePointCopyJobQueueLogs', 'Get-CIPPIntuneReportExportRows', 'New-CIPPGraphSubscription', 'Get-ApplicationInsightsQuery', 'Send-CIPPAlert', 'Set-CIPPFeatureFlag', 'Clear-CippDurables', 'Set-CIPPIntuneTemplate', 'Import-CommunityTemplate', 'Import-CIPPBaselineTemplate', 'Invoke-CippWebhookProcessing', 'Test-CIPPAccessUserRole', 'Set-CIPPSharePointLibraryCopyOperation', 'Get-CIPPSharePointLibraryCopyOperation', 'Update-CIPPSharePointLibraryCopyStatus', 'New-CippStandardsDriftClone', 'Get-CIPPReusableSettingsFromPolicy', 'Repair-CIPPIntuneTemplateNesting', 'Start-UpdateTokensTimer', 'Set-CIPPGDAPAutoExtend', 'Set-CIPPGDAPInviteGroups', 'New-CIPPApplicationCopy', 'Clear-CIPPQueueData', 'Test-CIPPRerun', 'New-CIPPRestoreTask', 'Send-CIPPStats', 'Get-CIPPSharePointCopyJobProgress', 'Get-TenantProperties', 'Get-CippApiClient', 'Test-CIPPAccessPermissions', 'Test-CIPPGDAPRelationships', 'New-CIPPReportAttachmentLink', 'Repair-CIPPTable', 'Push-CIPPTemplateToRepo', 'Push-CIPPBaselineToRepo', 'Export-CIPPBaselineTemplate', 'Add-CIPPWin32LobAppContent', 'Add-CIPPPackagedApplication', 'Test-CIPPAccess', 'Send-CIPPScheduledTaskAlert', 'Test-CIPPAuditLogRules', 'Invoke-CippPartnerWebhookProcessing', 'Get-CIPPStatsLicenseTotals', 'Get-CIPPStatsEnterpriseApps', 'Get-CIPPStatsAutopilotModels', 'Get-CIPPStatsBaselines', 'Get-DeltaQueryUrl', 'Get-CippProtectedAppId')) {
+    Assert-True "Blocklist contains $cmd" ($cmd -in $blocked)
+}
+
 # The Graph retry is scheduled by the request helper itself and must stay schedulable
 Assert-True 'Blocklist does not contain New-CIPPGraphRetry' ('New-CIPPGraphRetry' -notin $blocked)
 
@@ -91,8 +96,18 @@ foreach ($cmd in @('Get-GradientToken', 'Get-HaloToken', 'Get-NinjaOneToken')) {
     Assert-True "Blocklist contains $cmd" ($cmd -in $blocked)
 }
 
+# Job progress and shared lookup helpers
+foreach ($cmd in @('Get-CIPPAsyncDeployment', 'New-CIPPAsyncDeployment', 'Set-CIPPAsyncDeploymentStatus', 'Set-CIPPAsyncDeploymentStep', 'Add-CIPPAsyncDeploymentStep', 'Push-CIPPOffboardingComplete', 'ConvertFrom-CIPPLicenseAuditEvent', 'Get-CIPPAppApprovalPermissions', 'Get-CIPPStandardsTemplateScope')) {
+    Assert-True "Blocklist contains $cmd" ($cmd -in $blocked)
+}
+
 # Storage access
 foreach ($cmd in @('Get-CIPPTable', 'Get-CIPPAzDataTableEntity')) {
+    Assert-True "Blocklist contains $cmd" ($cmd -in $blocked)
+}
+
+# Timer and start-up jobs
+foreach ($cmd in @('Start-AppPackageCleanup', 'Start-BackupRetentionCleanup', 'Start-CIPPGraphSubscriptionRenewalTimer', 'Start-CIPPManagedBaselineSyncTimer', 'Start-CIPPStatsTimer', 'Start-ContainerUpdateCheck', 'Start-InstanceHealthSample', 'Start-LogRetentionCleanup', 'Start-ReportAttachmentRetentionCleanup', 'Start-SAMCredentialMonitorTimer', 'Start-TableCleanup', 'Start-WebhookOrchestrator', 'Invoke-CippGraphWebhookRenewal', 'Sync-CippContainerUpdateState', 'Set-CIPPOffloadFunctionTriggers', 'Initialize-CIPPAuth')) {
     Assert-True "Blocklist contains $cmd" ($cmd -in $blocked)
 }
 

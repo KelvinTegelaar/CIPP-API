@@ -2,6 +2,8 @@ function Set-CIPPSharePointLibraryCopyOperation {
     <#
     .SYNOPSIS
         Persists a SharePointLibraryCopy operation, splitting large handle payloads across rows.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(
@@ -32,6 +34,7 @@ function Set-CIPPSharePointLibraryCopyOperation {
             RowKey       = $OperationId
         }
         foreach ($Key in $Entity.Keys) {
+            if ($Key -in 'PartitionKey', 'RowKey') { continue }
             $MergeEntity[$Key] = $Entity[$Key]
         }
         Add-CIPPAzDataTableEntity @Table -Entity ([hashtable]$MergeEntity) -OperationType UpsertMerge
@@ -58,6 +61,7 @@ function Set-CIPPSharePointLibraryCopyOperation {
     }
 
     foreach ($Key in $Entity.Keys) {
+        if ($Key -in 'PartitionKey', 'RowKey') { continue }
         $BaseEntity[$Key] = $Entity[$Key]
     }
 

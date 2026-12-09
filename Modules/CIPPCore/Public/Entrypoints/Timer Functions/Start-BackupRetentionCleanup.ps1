@@ -4,6 +4,8 @@ function Start-BackupRetentionCleanup {
     Start the Backup Retention Cleanup Timer
     .DESCRIPTION
     This function cleans up old CIPP and Tenant backups based on the retention policy
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(

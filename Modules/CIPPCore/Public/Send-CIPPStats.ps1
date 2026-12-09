@@ -20,6 +20,9 @@ function Send-CIPPStats {
 
     .PARAMETER MaxDelayMinutes
     Upper bound of the random wait before each attempt. Defaults to 5.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     [OutputType([bool])]
