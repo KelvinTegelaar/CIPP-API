@@ -2,10 +2,6 @@
 # Covers the per-level single-mailbox removal branches (SendOnBehalf -> Set-Mailbox + GrantSendonBehalfTo,
 # SendAs -> Remove-RecipientPermission, FullAccess -> Remove-MailboxPermission), cache-sync gating,
 # the "already removed" message selection, the -UseCache report-driven path, and the error path.
-#
-# NOTE: the 'AllUsers' branch uses ForEach-Object -Parallel, which runs each iteration in a separate
-# runspace that re-imports the real CIPPCore/AzBobbyTables modules. Pester mocks live in the test
-# runspace and cannot cross that boundary, so that branch is intentionally NOT unit-tested here.
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))

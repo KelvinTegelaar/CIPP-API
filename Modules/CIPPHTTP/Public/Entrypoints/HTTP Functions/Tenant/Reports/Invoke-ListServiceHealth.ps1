@@ -13,17 +13,23 @@ Function Invoke-ListServiceHealth {
     $TenantFilter = $Request.Query.tenantFilter
 
     if ($TenantFilter -eq 'AllTenants') {
-        $ResultHealthSummary = Get-Tenants | ForEach-Object -Parallel {
-            Import-Module '.\Modules\AzBobbyTables'
-            Import-Module '.\Modules\CIPPCore'
-            $TenantName = $_.displayName
-            Write-Information "Processed Service Health for $TenantName via AllTenants"
-            $prop = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/admin/serviceAnnouncement/issues?`$filter=endDateTime eq null" -tenantid $_.defaultDomainName
-            $prop | Add-Member -NotePropertyMembers ([ordered]@{
-                    tenant            = $TenantName
-                    defaultDomainName = $_.defaultDomainName
-                })
-            $prop
+        $Tenants = @(Get-Tenants)
+        # ponytail: first page only; active issues per tenant fit in one. Follow @odata.nextLink if that ever stops holding.
+        $TenantRequests = foreach ($Tenant in $Tenants) {
+            @{ TenantFilter = $Tenant.defaultDomainName; Requests = @(@{ id = '1'; method = 'GET'; url = 'admin/serviceAnnouncement/issues?$filter=endDateTime%20eq%20null' }) }
+        }
+        $Sent = @(if ($Tenants.Count) { New-GraphMultiTenantBulkRequest -TenantRequests @($TenantRequests) -AsApp $false })
+        $ResultHealthSummary = for ($i = 0; $i -lt $Tenants.Count; $i++) {
+            $Response = $Sent[$i].Responses[0]
+            if ($Sent[$i].Error -or $Response.status -ge 300) {
+                Write-Information "Service Health failed for $($Tenants[$i].defaultDomainName): $($Sent[$i].Error ?? $Response.body.error.message)"
+                continue
+            }
+            foreach ($Issue in $Response.body.value) {
+                $Issue.PSObject.Properties.Add([psnoteproperty]::new('tenant', $Tenants[$i].displayName))
+                $Issue.PSObject.Properties.Add([psnoteproperty]::new('defaultDomainName', $Tenants[$i].defaultDomainName))
+                $Issue
+            }
         }
     } else {
         $TenantName = $Request.Query.displayName

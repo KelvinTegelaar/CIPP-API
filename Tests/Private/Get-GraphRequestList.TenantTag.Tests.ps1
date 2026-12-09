@@ -104,3 +104,57 @@ Describe 'Get-GraphRequestList -JsonPages' {
         Should -Invoke New-GraphBulkRequest -Times 1 -ParameterFilter { @($Requests.id) -join ',' -eq 'T3' }
     }
 }
+
+Describe 'Get-GraphRequestList AllTenants -SkipCache' {
+    BeforeAll {
+        function Get-Tenants { param([switch]$IncludeErrors) }
+        function Get-CIPPTextReplacement { param($TenantFilter, $Text) $Text.Replace('%tenantid%', "id-$TenantFilter") }
+        function New-GraphMultiTenantBulkRequest { param($TenantRequests, $AsApp, $Version) }
+        function Get-CIPPTable { param($TableName) }
+        function Get-CIPPAzDataTableEntity { param($Filter) }
+    }
+    BeforeEach {
+        Mock -CommandName Get-Tenants -MockWith { [PSCustomObject]@{ defaultDomainName = 'a.com' }; [PSCustomObject]@{ defaultDomainName = 'b.com' } }
+        $script:Rounds = [System.Collections.Generic.List[object]]::new()
+        Mock -CommandName New-GraphMultiTenantBulkRequest -MockWith {
+            $script:Rounds.Add(@($TenantRequests | ForEach-Object { '{0} {1}' -f $_.TenantFilter, $_.Requests[0].url }))
+            foreach ($Item in $TenantRequests) {
+                $Url = $Item.Requests[0].url
+                if ($Item.TenantFilter -eq 'b.com') {
+                    [PSCustomObject]@{ TenantFilter = 'b.com'; Responses = @([PSCustomObject]@{ id = '1'; status = 403; body = [PSCustomObject]@{ error = [PSCustomObject]@{ message = 'Forbidden' } } }); Error = $null }
+                } elseif ($Url -like '*skiptoken*') {
+                    [PSCustomObject]@{ TenantFilter = 'a.com'; Responses = @([PSCustomObject]@{ id = '1'; status = 200; body = [PSCustomObject]@{ value = @([PSCustomObject]@{ id = 'u2' }) } }); Error = $null }
+                } else {
+                    [PSCustomObject]@{ TenantFilter = 'a.com'; Responses = @([PSCustomObject]@{ id = '1'; status = 200; body = [PSCustomObject]@{ value = @([PSCustomObject]@{ id = 'u1' }); '@odata.nextLink' = 'https://graph.microsoft.com/beta/users?$skiptoken=x' } }); Error = $null }
+                }
+            }
+        }
+    }
+
+    It 'follows each tenant''s pages and reports a failed tenant as a status row' {
+        $Result = @(Get-GraphRequestList -TenantFilter 'AllTenants' -Endpoint 'users' -SkipCache)
+
+        $Result.Count | Should -Be 3
+        ($Result | Where-Object Tenant -EQ 'a.com').id | Should -Be @('u1', 'u2')
+        ($Result | Where-Object Tenant -EQ 'a.com').CippStatus | Sort-Object -Unique | Should -Be 'Good'
+        ($Result | Where-Object Tenant -EQ 'b.com').CippStatus | Should -Be 'Could not connect to tenant. Forbidden'
+        $script:Rounds.Count | Should -Be 2
+        $script:Rounds[0] | Should -Be @('a.com users', 'b.com users')
+        $script:Rounds[1] | Should -Be @('a.com users?$skiptoken=x')
+    }
+
+    It 'stops at the first page with -NoPagination' {
+        $Result = @(Get-GraphRequestList -TenantFilter 'AllTenants' -Endpoint 'users' -Parameters @{ '$select' = 'id' } -SkipCache -NoPagination)
+
+        $script:Rounds[0][0] | Should -Be 'a.com users?%24select=id'
+
+        ($Result | Where-Object Tenant -EQ 'a.com').id | Should -Be 'u1'
+        $script:Rounds.Count | Should -Be 1
+    }
+
+    It 'replaces tokens per tenant' {
+        $null = Get-GraphRequestList -TenantFilter 'AllTenants' -Endpoint 'users' -Parameters @{ '$filter' = "id eq '%tenantid%'" } -SkipCache -NoPagination
+
+        $script:Rounds[0] | Should -Be @('a.com users?%24filter=id+eq+%27id-a.com%27', 'b.com users?%24filter=id+eq+%27id-b.com%27')
+    }
+}

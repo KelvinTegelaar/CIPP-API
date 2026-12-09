@@ -409,33 +409,81 @@ function Get-GraphRequestList {
     }
 
     if (!$Rows) {
+        # Adds TenantInfo to each record when ReverseTenantLookup is set; each tenant id is looked up once per request
+        $TenantInfoById = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+        $AddTenantInfo = {
+            param($Records)
+            if ($null -eq $Records) { return }
+            if (-not $ReverseTenantLookup) { return $Records }
+            $LookupIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($Record in $Records) {
+                $LookupId = $Record.$ReverseTenantLookupProperty
+                if ($null -ne $LookupId -and -not $TenantInfoById.ContainsKey([string]$LookupId)) { [void]$LookupIds.Add([string]$LookupId) }
+            }
+            if ($LookupIds.Count -gt 0) {
+                $ReverseLookupRequests = foreach ($LookupId in $LookupIds) {
+                    @{
+                        id     = $LookupId
+                        url    = "tenantRelationships/findTenantInformationByTenantId(tenantId='$LookupId')"
+                        method = 'GET'
+                    }
+                }
+                $TenantInfo = New-GraphBulkRequest -Requests @($ReverseLookupRequests) -tenantid $env:TenantID -NoAuthCheck $true -asapp $true
+                foreach ($LookupId in $LookupIds) { $TenantInfoById[$LookupId] = $null }
+                foreach ($Info in @($TenantInfo)) {
+                    if ($null -ne $Info.id) { $TenantInfoById[[string]$Info.id] = $Info.body }
+                }
+            }
+            $Records | Select-Object @{n = 'TenantInfo'; e = { $LookupId = $_.$ReverseTenantLookupProperty; if ($null -ne $LookupId) { $TenantInfoById[[string]$LookupId] } } }, *
+        }
+
         switch ($TenantFilter) {
             'AllTenants' {
                 if ($SkipCache) {
-                    Get-Tenants -IncludeErrors | ForEach-Object -Parallel {
-                        Import-Module AzBobbyTables
-                        Import-Module CIPPCore
-
-                        $GraphRequestParams = @{
-                            TenantFilter                = $_.defaultDomainName
-                            Endpoint                    = $using:Endpoint
-                            Parameters                  = $using:Parameters
-                            NoPagination                = $false
-                            ReverseTenantLookupProperty = $using:ReverseTenantLookupProperty
-                            ReverseTenantLookup         = $using:ReverseTenantLookup.IsPresent
-                            NoAuthCheck                 = $using:NoAuthCheck.IsPresent
-                            AsApp                       = $using:AsApp
-                            SkipCache                   = $true
+                    # Every tenant's next page goes out in one concurrent round, so a round costs the slowest tenant, not the sum.
+                    # Get-Tenants is already scoped to the caller's tenants.
+                    $GraphPrefix = 'https://graph.microsoft.com/{0}/' -f $Version
+                    $HasTokens = $Endpoint -match '%' -or $Parameters.Values -match '%'
+                    $Pending = foreach ($Tenant in Get-Tenants -IncludeErrors) {
+                        $Url = $GraphQuery.Uri.AbsoluteUri.Substring($GraphPrefix.Length)
+                        if ($HasTokens) {
+                            $TenantQuery = [System.Web.HttpUtility]::ParseQueryString([String]::Empty)
+                            foreach ($Key in $ParamCollection.AllKeys) { $TenantQuery.Add($Key, (Get-CIPPTextReplacement -TenantFilter $Tenant.defaultDomainName -Text $ParamCollection[$Key])) }
+                            $Url = '{0}?{1}' -f (Get-CIPPTextReplacement -TenantFilter $Tenant.defaultDomainName -Text $Endpoint), $TenantQuery.ToString()
+                            Test-CIPPGraphEndpointBlocked -Uri "$GraphPrefix$Url" -Throw
                         }
-
-                        try {
-                            $DefaultDomainName = $_.defaultDomainName
-                            Write-Information "Default domain name is $DefaultDomainName"
-                            Get-GraphRequestList @GraphRequestParams | Select-Object *, @{l = 'Tenant'; e = { $_.defaultDomainName } }, @{l = 'CippStatus'; e = { 'Good' } }
-                        } catch {
-                            [PSCustomObject]@{
-                                Tenant     = $DefaultDomainName
-                                CippStatus = "Could not connect to tenant. $($_.Exception.message)"
+                        @{ TenantFilter = $Tenant.defaultDomainName; Url = $Url }
+                    }
+                    $FollowPages = -not ($NoPagination.IsPresent -or $ManualPagination.IsPresent)
+                    # ponytail: a sub-request 429 fails that tenant's row rather than retrying; add a retry round if one is ever seen
+                    while (@($Pending).Count -gt 0) {
+                        $TenantRequests = foreach ($Item in $Pending) {
+                            @{ TenantFilter = $Item.TenantFilter; Requests = @(@{ id = '1'; method = 'GET'; url = $Item.Url; headers = @{ ConsistencyLevel = 'eventual' } }) }
+                        }
+                        $Pending = [System.Collections.Generic.List[object]]::new()
+                        foreach ($Sent in New-GraphMultiTenantBulkRequest -TenantRequests @($TenantRequests) -AsApp $AsApp -Version $Version) {
+                            $Response = $Sent.Responses[0]
+                            $Failure = $Sent.Error ?? $(if (-not $Response) { 'No response' } elseif ($Response.status -ge 300) { $Response.body.error.message ?? "HTTP $($Response.status)" })
+                            if ($Failure) {
+                                [PSCustomObject]@{ Tenant = $Sent.TenantFilter; CippStatus = "Could not connect to tenant. $Failure" }
+                                continue
+                            }
+                            $Body = $Response.body
+                            $Records = if ($null -ne $Body.PSObject.Properties['value']) { $Body.value } else { $Body }
+                            $TenantRecords = foreach ($Record in $Records) {
+                                if ($Record -is [string] -or $Record -is [System.ValueType]) {
+                                    [PSCustomObject]@{ value = $Record; Tenant = $Sent.TenantFilter; CippStatus = 'Good' }
+                                } else {
+                                    $Properties = $Record.PSObject.Properties
+                                    if ($null -eq $Properties['Tenant']) { $Properties.Add([psnoteproperty]::new('Tenant', $Sent.TenantFilter)) }
+                                    if ($null -eq $Properties['CippStatus']) { $Properties.Add([psnoteproperty]::new('CippStatus', 'Good')) }
+                                    $Record
+                                }
+                            }
+                            & $AddTenantInfo @($TenantRecords)
+                            $NextLink = [string]$Body.'@odata.nextLink'
+                            if ($FollowPages -and $NextLink.StartsWith($GraphPrefix)) {
+                                $Pending.Add(@{ TenantFilter = $Sent.TenantFilter; Url = $NextLink.Substring($GraphPrefix.Length) })
                             }
                         }
                     }
@@ -508,7 +556,6 @@ function Get-GraphRequestList {
                         }
 
                         # Tags, expands and looks up one set of records: the whole result, or one Graph page at a time with -JsonPages
-                        $TenantInfoById = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
                         $ProcessRecords = {
                             param($GraphRequestResults)
                             # Graph records are parsed fresh, so tag them in place instead of copying every record
@@ -569,33 +616,7 @@ function Get-GraphRequestList {
                                 }
                             }
 
-                            if ($ReverseTenantLookup -and $GraphRequestResults) {
-                                # Each tenant id is looked up once per request, however many pages it appears on
-                                $LookupIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-                                foreach ($Result in $GraphRequestResults) {
-                                    $LookupId = $Result.$ReverseTenantLookupProperty
-                                    if ($null -ne $LookupId -and -not $TenantInfoById.ContainsKey([string]$LookupId)) { [void]$LookupIds.Add([string]$LookupId) }
-                                }
-                                if ($LookupIds.Count -gt 0) {
-                                    $ReverseLookupRequests = foreach ($LookupId in $LookupIds) {
-                                        @{
-                                            id     = $LookupId
-                                            url    = "tenantRelationships/findTenantInformationByTenantId(tenantId='$LookupId')"
-                                            method = 'GET'
-                                        }
-                                    }
-                                    $TenantInfo = New-GraphBulkRequest -Requests @($ReverseLookupRequests) -tenantid $env:TenantID -NoAuthCheck $true -asapp $true
-                                    foreach ($LookupId in $LookupIds) { $TenantInfoById[$LookupId] = $null }
-                                    foreach ($Info in @($TenantInfo)) {
-                                        if ($null -ne $Info.id) { $TenantInfoById[[string]$Info.id] = $Info.body }
-                                    }
-                                }
-
-                                $GraphRequestResults | Select-Object @{n = 'TenantInfo'; e = { $LookupId = $_.$ReverseTenantLookupProperty; if ($null -ne $LookupId) { $TenantInfoById[[string]$LookupId] } } }, *
-
-                            } else {
-                                $GraphRequestResults
-                            }
+                            & $AddTenantInfo $GraphRequestResults
                         }
 
                         if ($JsonPages.IsPresent) {
