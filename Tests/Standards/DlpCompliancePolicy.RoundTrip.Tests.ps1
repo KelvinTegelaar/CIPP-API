@@ -978,7 +978,7 @@ Describe 'DLP complete capture' {
         @{ Field = 'EnforcePortalAccess'; Value = $false }
         @{ Field = 'RestrictAccess'; Value = @(, @([pscustomobject]@{ _key = 'setting'; _value = 'UploadText' }, [pscustomobject]@{ _key = 'value'; _value = 'Block' })) }
         @{ Field = 'BlockUsers'; Value = @('adele@contoso.com') }
-        @{ Field = 'EndpointDlpRestrictions'; Value = @(, @([pscustomobject]@{ _key = 'Setting'; _value = 'Print' }, [pscustomobject]@{ _key = 'Value'; _value = 'Block' })) }
+        @{ Field = 'EndpointDlpBrowserRestrictions'; Value = @(, @([pscustomobject]@{ _key = 'Setting'; _value = 'Print' }, [pscustomobject]@{ _key = 'Value'; _value = 'Block' })) }
         @{ Field = 'TriggerPowerAutomateFlow'; Value = 'flow-1' }
     ) {
         Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ $Field = $Value })
@@ -2311,6 +2311,24 @@ Describe 'DLP template variables' {
         { Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template } | Should -Throw $Message
     }
 
+    It 'refuses a device rule whose sensitive service domain group <Case> resolves to empty' -ForEach @(
+        @{ Case = 'ID'; Value = ''; Groups = @([pscustomobject]@{ id = '%domainGroup%'; priority = '1'; action = 'Block' }); Reason = 'lists a sensitive service domain group without an ID' }
+        @{ Case = 'list'; Value = @(); Groups = '%domainGroup%'; Reason = 'has an empty sensitive service domain group list' }
+    ) {
+        Use-TenantVariable @{ domainGroup = $Value }
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName EndpointDlpRestrictions -NotePropertyValue @([pscustomobject]@{
+                setting = 'CloudEgress'; value = 'Audit'
+                cloudEgressGroup = $Groups
+            })
+        Set-LiveTenant -Policy $null -Rules @()
+
+        $Message = "DLP rule setting 'EndpointDlpRestrictions' $Reason."
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*$Message*"
+        $script:Sent.Count | Should -Be 0
+        { Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template } | Should -Throw "*$Message*" -ExceptionType ([System.ArgumentException])
+    }
+
     It 'refuses before any write or grade when a variable empties a location object' {
         Use-TenantVariable @{ sitename = ' ' }
         $Template = New-HandTemplate
@@ -2926,5 +2944,190 @@ Describe 'DLP Copilot policies' {
         { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate $true -TenantFilter 'contoso.com' -Current $Prepared.Current } | Should -Throw '*cannot fix*Policy/Locations (the template has no location; capture it again)*'
         Invoke-CIPPStandardDlpCompliancePolicyTemplate -Tenant 'contoso.com' -Settings ([pscustomobject]@{ dlpCompliancePolicyTemplate = @('row-1'); remediate = $true })
         $script:Sent.Count | Should -Be 0
+    }
+}
+
+Describe 'DLP device rules' {
+    BeforeAll {
+        $script:DeviceFixture = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $PSCommandPath)) 'Fixtures/Dlp/device-actions.json') -Raw
+        function Get-DeviceRead { $script:DeviceFixture | ConvertFrom-Json -Depth 50 }
+        function Get-DeviceCapture {
+            $Read = Get-DeviceRead
+            Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+            $Response = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Device DLP'; AssociatedRules = @() }
+            [pscustomobject]@{ Response = $Response; Saved = $script:LastEntity.JSON | ConvertFrom-Json; Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity }
+        }
+        function Get-SentDeviceRule {
+            param([string]$Cmdlet, [string]$Name = 'Device Rule')
+            $script:Sent.Where({ $_.Cmdlet -eq $Cmdlet -and ($_.Params.Name -eq $Name -or $_.Params.Identity -eq $Name) })[0].Params
+        }
+        $script:DeviceActionsJson = '[{"appgroup":"none","setting":"CloudEgress","defaultmessage":"none","cloudEgressGroup":[{"priority":"1","action":"Block","id":"00000000-0000-4000-8000-000000000003"}],"value":"Audit"},{"appgroup":"none","setting":"CopyPaste","defaultmessage":"none","value":"Audit"},{"appgroup":"none","setting":"RemovableMedia","defaultmessage":"none","value":"Block"},{"appgroup":"none","setting":"NetworkShare","defaultmessage":"none","value":"Audit"},{"appgroup":"none","setting":"UnallowedApps","defaultmessage":"none","value":"Audit"},{"appgroup":"none","setting":"Print","defaultmessage":"none","value":"Audit"}]'
+        $script:DeviceNoticeJson = '{"NotificationContent":["default:This file holds card numbers"],"NotificationHyperLink":"https://contoso.com/dlp","NotificationTitle":["default:Contoso device notice"]}'
+    }
+
+    It 'keeps every device action and the device notification when it captures a device policy, as Microsoft reads them' {
+        $Capture = Get-DeviceCapture
+        $Capture.Response.StatusCode | Should -Be 200
+        $Capture.Response.Body.Results | Should -Not -BeLike '*EndpointDlpRestrictions*'
+        $Capture.Response.Body.Results | Should -Not -BeLike '*NotifyEndpointUser*'
+        $Rule = @($Capture.Saved.RuleParams).Where({ $_.Name -eq 'Device Rule' })[0]
+        ConvertTo-Json -InputObject @($Rule.EndpointDlpRestrictions) -Depth 10 -Compress | Should -BeExactly $script:DeviceActionsJson
+        $Rule.NotifyEndpointUser | Should -BeExactly $script:DeviceNoticeJson
+        @(@($Capture.Saved.RuleParams).Where({ $_.Name -eq 'Device Rule Low Volume' })[0].EndpointDlpRestrictions).Count | Should -Be 8
+    }
+
+    It 'creates the rules with their device actions and the notification in the form Purview accepts, then grades the copy in sync' {
+        $Capture = Get-DeviceCapture
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Rule = Get-SentDeviceRule -Cmdlet 'New-DlpComplianceRule'
+        ConvertTo-Json -InputObject @($Rule.EndpointDlpRestrictions) -Depth 10 -Compress | Should -BeExactly $script:DeviceActionsJson
+        $Rule.NotifyEndpointUser | Should -BeExactly $script:DeviceNoticeJson
+        @((Get-SentDeviceRule -Cmdlet 'New-DlpComplianceRule' -Name 'Device Rule Low Volume').EndpointDlpRestrictions).Count | Should -Be 8
+
+        $Read = Get-DeviceRead
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'grades a device rule that lost its actions and notification as drift the deploy repairs, and compares the actions in any order' {
+        $Template = (Get-DeviceCapture).Template
+        $Read = Get-DeviceRead
+        $Actions = @($Read.Rules[0].EndpointDlpRestrictions)
+        $Read.Rules[0].EndpointDlpRestrictions = @($Actions[5], $Actions[3], $Actions[0], $Actions[1], $Actions[4], $Actions[2])
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+
+        $Read = Get-DeviceRead
+        $Read.Rules[0].EndpointDlpRestrictions = $null
+        $Read.Rules[0].NotifyEndpointUser = $null
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Result.State | Should -Be 'Drift'
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" } | Sort-Object) | Should -Be @("Rule 'Device Rule'/EndpointDlpRestrictions", "Rule 'Device Rule'/NotifyEndpointUser")
+        $Result.Remediable | Should -BeTrue
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Updated*updated rule 'Device Rule'."
+        @($script:Sent.Cmdlet) | Should -Be @('Set-DlpComplianceRule')
+        $Rule = Get-SentDeviceRule -Cmdlet 'Set-DlpComplianceRule'
+        ConvertTo-Json -InputObject @($Rule.EndpointDlpRestrictions) -Depth 10 -Compress | Should -BeExactly $script:DeviceActionsJson
+        $Rule.NotifyEndpointUser | Should -BeExactly $script:DeviceNoticeJson
+    }
+
+    It 'grades a device template saved before device actions were copied as before, and writes nothing' {
+        $Old = (Get-DeviceCapture).Template
+        foreach ($Rule in $Old.RuleParams) { $Rule.PSObject.Properties.Remove('EndpointDlpRestrictions'); $Rule.PSObject.Properties.Remove('NotifyEndpointUser') }
+        $Read = Get-DeviceRead
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Old).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Old -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'sends a device action written without the keys Microsoft adds to it, and grades the rule Microsoft makes from it in sync' {
+        $Template = [pscustomobject]@{
+            Name = 'Device DLP'; Mode = 'TestWithoutNotifications'; EndpointDlpLocation = 'All'
+            RuleParams = @([pscustomobject]@{ Name = 'Device Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number'; minCount = '400' }); EndpointDlpRestrictions = @([pscustomobject]@{ Setting = 'Print'; Value = 'Audit' }) })
+        }
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        ConvertTo-Json -InputObject @((Get-SentDeviceRule -Cmdlet 'New-DlpComplianceRule').EndpointDlpRestrictions) -Compress | Should -BeExactly '[{"Setting":"Print","Value":"Audit","appgroup":"none","defaultmessage":"none"}]'
+
+        $Read = Get-DeviceRead
+        $Read.Rules[0].EndpointDlpRestrictions = @(, @(
+                [pscustomobject]@{ _key = 'appgroup'; _value = 'none' }, [pscustomobject]@{ _key = 'setting'; _value = 'Print' },
+                [pscustomobject]@{ _key = 'defaultmessage'; _value = 'none' }, [pscustomobject]@{ _key = 'value'; _value = 'Audit' }))
+        Set-LiveTenant -Policy $Read.Policy -Rules @($Read.Rules[0])
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Not -Contain "Rule 'Device Rule'/EndpointDlpRestrictions"
+    }
+
+    It 'refuses a device action without a setting and a value before anything is written: <Case>' -ForEach @(
+        @{ Case = 'no value'; Entry = [pscustomobject]@{ setting = 'Print' } }
+        @{ Case = 'no setting'; Entry = [pscustomobject]@{ value = 'Block' } }
+        @{ Case = 'JSON text'; Entry = '{"setting":"Print","value":"Audit"}' }
+    ) {
+        $Template = [pscustomobject]@{
+            Name = 'Device DLP'; Mode = 'TestWithoutNotifications'; EndpointDlpLocation = 'All'
+            RuleParams = @([pscustomobject]@{ Name = 'Device Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number'; minCount = '400' }); EndpointDlpRestrictions = @($Entry) })
+        }
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*DLP rule setting 'EndpointDlpRestrictions' must be a list of objects with a setting and a value.*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'refuses an empty <Field> before anything is written, and does not grade it' -ForEach @(
+        @{ Field = 'EndpointDlpRestrictions'; Value = @() }
+        @{ Field = 'NotifyEndpointUser'; Value = '' }
+    ) {
+        $Rule = [pscustomobject]@{ Name = 'Device Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number'; minCount = '400' }) }
+        $Rule | Add-Member -NotePropertyName $Field -NotePropertyValue $Value
+        $Template = [pscustomobject]@{ Name = 'Device DLP'; Mode = 'TestWithoutNotifications'; EndpointDlpLocation = 'All'; RuleParams = @($Rule) }
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*DLP rule setting '$Field' is empty. State at least one value, or leave the setting out.*"
+        $script:Sent.Count | Should -Be 0
+        $Read = Get-DeviceRead
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        { Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template } | Should -Throw "*'$Field' is empty*"
+    }
+
+    It 'saves, deploys and grades a pasted rule that carries a null <Field> as before' -ForEach @(
+        @{ Field = 'EndpointDlpRestrictions' }
+        @{ Field = 'NotifyEndpointUser' }
+    ) {
+        $Rule = [pscustomobject]@{ Name = 'Device Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number'; minCount = '400' }) }
+        $Rule | Add-Member -NotePropertyName $Field -NotePropertyValue $null
+        $Template = [pscustomobject]@{ Name = 'Device DLP'; Mode = 'TestWithoutNotifications'; EndpointDlpLocation = 'All'; RuleParams = @($Rule) }
+        (Invoke-Capture -Body @{ PowerShellCommand = (ConvertTo-Json -InputObject $Template -Depth 10) }).StatusCode | Should -Be 200
+        Set-LiveTenant -Policy $null -Rules @()
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'Missing'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -Not -BeLike 'Could not deploy*'
+        (Get-SentDeviceRule -Cmdlet 'New-DlpComplianceRule').Keys | Should -Not -Contain $Field
+        $Read = Get-DeviceRead
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        { Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template } | Should -Not -Throw
+    }
+
+    It 'grades a group member value written as a number in sync with the text Microsoft returns, and sends it as text' {
+        $Template = [pscustomobject]@{
+            Name = 'Device DLP'; Mode = 'TestWithoutNotifications'; EndpointDlpLocation = 'All'
+            RuleParams = @([pscustomobject]@{
+                    Name = 'Device Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number'; minCount = '400' })
+                    EndpointDlpRestrictions = @([pscustomobject]@{ setting = 'CloudEgress'; value = 'Audit'; cloudEgressGroup = @([pscustomobject]@{ id = '00000000-0000-4000-8000-000000000003'; priority = 1; action = 'Block' }) })
+                })
+        }
+        Set-LiveTenant -Policy $null -Rules @()
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        @((Get-SentDeviceRule -Cmdlet 'New-DlpComplianceRule').EndpointDlpRestrictions)[0].cloudEgressGroup[0].priority | Should -BeOfType [string]
+        $Read = Get-DeviceRead
+        $Read.Rules[0].EndpointDlpRestrictions = @($Read.Rules[0].EndpointDlpRestrictions)[0..0]
+        Set-LiveTenant -Policy $Read.Policy -Rules @($Read.Rules[0])
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Not -Contain "Rule 'Device Rule'/EndpointDlpRestrictions"
+    }
+
+    It 'never sends or clears device actions or the device notification that a complete capture made before they were copied does not state, and reports them as before' {
+        $Plain = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $PSCommandPath)) 'Fixtures/Dlp/plain-exchange-policy.json') -Raw | ConvertFrom-Json
+        Set-LiveTenant -Policy $Plain.Policy -Rules @($Plain.Rule)
+        (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Plain DLP'; AssociatedRules = @() }).Body.Results | Should -BeLike '*complete copy*'
+        $Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity
+        $Device = (Get-DeviceRead).Rules[0]
+        $Plain.Rule | Add-Member -NotePropertyName EndpointDlpRestrictions -NotePropertyValue $Device.EndpointDlpRestrictions -Force
+        $Plain.Rule | Add-Member -NotePropertyName NotifyEndpointUser -NotePropertyValue $Device.NotifyEndpointUser -Force
+        Set-LiveTenant -Policy $Plain.Policy -Rules @($Plain.Rule)
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" } | Sort-Object) | Should -Be @("Rule 'Plain Rule'/EndpointDlpRestrictions", "Rule 'Plain Rule'/NotifyEndpointUser")
+        $Result.Remediable | Should -BeFalse
+        $Deploy = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        foreach ($Field in @('EndpointDlpRestrictions', 'NotifyEndpointUser')) { $Deploy | Should -BeLike "Failed to repair the DLP policy completely. Nothing was written*$Field is set on the live rule 'Plain Rule' and CIPP does not clear it*" }
+        $script:Sent.Count | Should -Be 0
+
+        $Plain.Rule.ReportSeverityLevel = 'High'
+        Set-LiveTenant -Policy $Plain.Policy -Rules @($Plain.Rule)
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).Remediable | Should -BeTrue
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        @($script:Sent.Cmdlet) | Should -Be @('Set-DlpComplianceRule')
+        foreach ($Key in @('EndpointDlpRestrictions', 'NotifyEndpointUser')) { $script:Sent[0].Params.Keys | Should -Not -Contain $Key }
     }
 }

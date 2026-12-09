@@ -230,11 +230,20 @@ function Compare-CIPPDlpCompliancePolicy {
         }
     }
 
-    if (-not $LivePolicy) {
+    $Fields = Get-CIPPDlpComplianceFieldList
+    if (-not $LivePolicy -or $LivePolicy.Mode -eq 'PendingDeletion') {
+        foreach ($Rule in $Template.RuleParams) {
+            if ($null -eq $Rule) { continue }
+            foreach ($Field in $Fields.StatedOnly) {
+                if ($null -eq $Rule.$Field) { continue }
+                $null = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults
+                break
+            }
+        }
+        if ($LivePolicy) {
+            return [pscustomobject]@{ Name = $PolicyName; State = 'PendingDeletion'; Differences = @(); Remediable = $false }
+        }
         return [pscustomobject]@{ Name = $PolicyName; State = 'Missing'; Differences = @(); Remediable = $true }
-    }
-    if ($LivePolicy.Mode -eq 'PendingDeletion') {
-        return [pscustomobject]@{ Name = $PolicyName; State = 'PendingDeletion'; Differences = @(); Remediable = $false }
     }
 
     if (-not $PSBoundParameters.ContainsKey('LiveRules')) {
@@ -248,7 +257,6 @@ function Compare-CIPPDlpCompliancePolicy {
         })
 
     $Complete = $Template.CompleteSnapshot -is [bool] -and $Template.CompleteSnapshot
-    $Fields = Get-CIPPDlpComplianceFieldList
     $Defaults = $Fields.RuleDefaults
     $Want = ConvertTo-CIPPDlpComparable -PolicySource $Template -RuleSource $Template.RuleParams -KeepDefaults
     $Have = ConvertTo-CIPPDlpComparable -PolicySource $LivePolicy -RuleSource $LiveRules -Reference $Want.Policy
@@ -351,7 +359,7 @@ function Compare-CIPPDlpCompliancePolicy {
             if ($Different) {
                 $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = $Key; Expected = $WantRule[$Key] ?? $Defaults[$Key]; Current = $HaveRule[$Key] ?? $Defaults[$Key] })
                 if ($KeepAlert -and $Key -eq 'GenerateAlert') { continue }
-                if ($WantRule.ContainsKey($Key) -or $Key -in $Fields.ResetWhenUnstated -or $Complete) { $Remediable = $true }
+                if ($WantRule.ContainsKey($Key) -or $Key -in $Fields.ResetWhenUnstated -or ($Complete -and -not $Fields.StatedOnly.Contains($Key))) { $Remediable = $true }
             }
         }
         foreach ($Name in $UncopiedRuleFields) {

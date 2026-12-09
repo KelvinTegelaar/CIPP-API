@@ -98,9 +98,10 @@ function Set-CIPPDlpCompliancePolicy {
                 if (-not $DriftByScope.ContainsKey($Difference.Scope)) { $DriftByScope[$Difference.Scope] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase) }
                 $null = $DriftByScope[$Difference.Scope].Add($Difference.Field)
                 $Carried = if ($Difference.Scope -eq 'Policy') { $Fields.PolicyLookup.Contains($Difference.Field) } else { $Fields.RuleLookup.Contains($Difference.Field) }
-                if ($Complete -and $Difference.Field -ne '(entire rule)' -and ($Fields.CaptureNotCarried.Contains($Difference.Field) -or -not $Carried)) {
+                $NotCleared = $Difference.Scope -ne 'Policy' -and $Fields.StatedOnly.Contains($Difference.Field) -and $null -eq $Difference.Expected
+                if ($Complete -and $Difference.Field -ne '(entire rule)' -and ($Fields.CaptureNotCarried.Contains($Difference.Field) -or -not $Carried -or $NotCleared)) {
                     $Where = if ($Difference.Scope -eq 'Policy') { 'the live policy' } else { "the live rule $($Difference.Scope.Substring(5))" }
-                    $Uncopied.Add("$($Difference.Field) is set on $Where and CIPP cannot copy or clear it")
+                    $Uncopied.Add("$($Difference.Field) is set on $Where and CIPP $(if ($NotCleared) { 'does not clear it' } else { 'cannot copy or clear it' })")
                 }
             }
         }
@@ -160,7 +161,7 @@ function Set-CIPPDlpCompliancePolicy {
                         if ($key -in $TipKeys) { $RuleHash[$key] = $LiveRule[$key] }
                         continue
                     }
-                    if ($Fields.CaptureNotCarried.Contains($key) -or ($RuleHash.ContainsKey('AdvancedRule') -and $key -in $Fields.RuleConditions)) { continue }
+                    if ($Fields.CaptureNotCarried.Contains($key) -or $Fields.StatedOnly.Contains($key) -or ($RuleHash.ContainsKey('AdvancedRule') -and $key -in $Fields.RuleConditions)) { continue }
                     if ($key -eq 'GenerateAlert' -and $Drift -and $Drift.Contains('AlertProperties')) { continue }
                     if ([string]$LiveRule[$key] -eq [string]$Fields.RuleDefaults[$key]) { continue }
                     $RuleHash[$key] = $Fields.RuleClearing[$key].ClearWith

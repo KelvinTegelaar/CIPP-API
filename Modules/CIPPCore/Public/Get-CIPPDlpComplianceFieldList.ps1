@@ -94,7 +94,7 @@ function Get-CIPPDlpComplianceFieldList {
         'NotifyEmailExchangeIncludeAttachment', 'NotifyEmailOnedriveRemediationActions', 'NotifyUserType',
         'NotifyPolicyTipCustomTextTranslations', 'PrependSubject', 'Quarantine', 'RedirectMessageTo', 'RemoveHeader',
         'SenderAddressLocation', 'EvaluateRulePerComponent', 'NotifyPolicyTipUrl', 'NotifyPolicyTipDisplayOption',
-        'NotifyOverrideRequirements', 'SetHeader', 'ApplyHtmlDisclaimer', 'ModifySubject', 'Moderate'
+        'NotifyOverrideRequirements', 'SetHeader', 'ApplyHtmlDisclaimer', 'ModifySubject', 'Moderate', 'EndpointDlpRestrictions', 'NotifyEndpointUser'
     )
 
     # Note: DLP rules have no 'Mode' parameter (that is policy-level). 'Policy' is the parent reference
@@ -193,11 +193,11 @@ function Get-CIPPDlpComplianceFieldList {
         'ExchangeAdaptiveScopes', 'ExchangeAdaptiveScopesException', 'SharePointAdaptiveScopes', 'SharePointAdaptiveScopesException',
         'OneDriveAdaptiveScopes', 'OneDriveAdaptiveScopesException', 'TeamsAdaptiveScopes', 'TeamsAdaptiveScopesException',
         'EndpointDlpAdaptiveScopes', 'EndpointDlpAdaptiveScopesException', 'PolicyRBACScopes', 'PolicyConstraints', 'EnforcementPlanes',
-        'Locations', 'RestrictAccess', 'EndpointDlpRestrictions', 'TriggerPowerAutomateFlow',
+        'Locations', 'RestrictAccess', 'TriggerPowerAutomateFlow',
         'ExchangeOnPremisesLocation', 'SharePointOnPremisesLocation', 'SharePointOnPremisesLocationException', 'EndpointDlpExtendedLocations',
         'ActivationDate', 'ExpiryDate', 'BlockDomains', 'BlockDomainsExcept', 'BlockUsers', 'BlockUsersExcept', 'NotifyPolicyTipCustomDialog',
         'NotifyJustificationCustomText', 'NotifyJustificationCustomTextTranslations', 'ApplyBrandingTemplate', 'EndpointDlpBrowserRestrictions',
-        'NotifyEndpointUser', 'OnPremisesScannerDlpRestrictions', 'PowerBIDlpRestrictions', 'ThirdPartyAppDlpRestrictions', 'MipRestrictAccess',
+        'OnPremisesScannerDlpRestrictions', 'PowerBIDlpRestrictions', 'ThirdPartyAppDlpRestrictions', 'MipRestrictAccess',
         'RedactSensitiveInfo', 'SharedWithDomain', 'ExceptIfSharedWithDomain', 'AttachmentCountOver', 'ContentMissingSensitivityLabel',
         'HasLabelDowngradedFrom', 'MessageLabelChangeDetected', 'HeaderContainsTokens', 'ExceptIfHeaderContainsTokens', 'SenderType',
         'TeamsSharedWithParticipantCategory', 'ExceptIfTeamsSharedWithParticipantCategory', 'UrlContainsText', 'ExceptIfUrlContainsText',
@@ -224,13 +224,14 @@ function Get-CIPPDlpComplianceFieldList {
         ResetWhenUnstated = @('Disabled', 'BlockAccess', 'BlockAccessScope', 'ReportSeverityLevel')
         Scope          = $Scope
         JoinedRule     = @('IncidentReportContent', 'NotifyAllowOverride', 'NotifyUserType')
-        HashtableRule  = @($HashtableConditions; 'SetHeader', 'ApplyHtmlDisclaimer', 'ModifySubject', 'Moderate', 'AddRecipients', 'AlertProperties')
+        HashtableRule  = @($HashtableConditions; 'SetHeader', 'ApplyHtmlDisclaimer', 'ModifySubject', 'Moderate', 'AddRecipients', 'AlertProperties', 'NotifyEndpointUser')
         Location       = @($Policy -like '*Location*')
         # Valid -Mode input values for New-/Set-DlpCompliancePolicy. Transient/output-only states such as
         # 'PendingDeletion' are NOT accepted as input and must be dropped before deploy.
         ValidPolicyModes = @('Enable', 'TestWithNotifications', 'TestWithoutNotifications', 'Disable')
         CopilotLocationNames = @('470f2276-e011-4e9d-a6ec-20768be3a4b0', 'Copilot.M365')
         CopilotSettings = @('Locations', 'EnforcementPlanes', 'RestrictAccess', 'RestrictWebGrounding')
+        StatedOnly = [System.Collections.Generic.HashSet[string]]::new([string[]]@('EndpointDlpRestrictions', 'NotifyEndpointUser'), [System.StringComparer]::OrdinalIgnoreCase)
     }
     return $script:CIPPDlpComplianceFieldList
 }
