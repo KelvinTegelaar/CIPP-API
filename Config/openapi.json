@@ -7516,13 +7516,65 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Derived from the fields the endpoint selects onto each record. The response may carry more; these are the ones known to exist.",
+                  "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
                   "properties": {
+                    "CompleteSnapshotHash": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "ContentHash": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "ETag": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "GUID": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "JSON": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "ManualImport": {
+                      "x-cipp-field-source": "storage"
+                    },
                     "Metadata": {
                       "x-cipp-field-source": "backend"
                     },
+                    "Package": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "PartitionKey": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Permissions": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
                     "Results": {
                       "x-cipp-field-source": "backend"
+                    },
+                    "RowKey": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SHA": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Source": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "SourcePath": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "TemplateName": {
+                      "x-cipp-field-source": "storage"
+                    },
+                    "Timestamp": {
+                      "type": "string",
+                      "x-cipp-field-source": "storage"
+                    },
+                    "updatedBy": {
+                      "x-cipp-field-source": "storage"
                     }
                   }
                 }
@@ -31312,7 +31364,7 @@
             "bearerAuth": []
           }
         ],
-        "x-cipp-role": "CIPP.Core.ReadWrite"
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite"
       }
     },
     "/api/ExecListBackup": {
@@ -32073,80 +32125,6 @@
           }
         ],
         "x-cipp-role": "Exchange.SpamFilter.ReadWrite"
-      }
-    },
-    "/api/ExecMailTest": {
-      "get": {
-        "summary": "ExecMailTest",
-        "operationId": "ExecMailTest",
-        "tags": [
-          "Email-Exchange > Tools"
-        ],
-        "description": "Checks the mailbox configuration behind CIPP's message trace tooling. Action=CheckConfig reports whether the CIPP-SAM app holds the delegated Mail.Read permission and which mailbox the current token resolves to.",
-        "parameters": [
-          {
-            "name": "Action",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "CheckConfig"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "description": "Derived from the fields the endpoint selects onto each record. The response may carry more; these are the ones known to exist.",
-                  "properties": {
-                    "Count": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "HasMailRead": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "MailAddresses": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "MailUser": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "Message": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "Metadata": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "Results": {
-                      "x-cipp-field-source": "backend"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - invalid or missing bearer token"
-          },
-          "403": {
-            "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "x-cipp-role": "CIPP.Core.Read"
       }
     },
     "/api/ExecMaintenanceScripts": {
@@ -35451,6 +35429,9 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
@@ -36624,193 +36605,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
-                  "properties": {
-                    "Action": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "Actor": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ApplicationId": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "bodyFontId": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "colour": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverFooterText": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverImage": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverImageId": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverImageIds": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverStock": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "coverUploads": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "CreatedAt": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "CreatedBy": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "CredentialVersion": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "DkimComment": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "DomainExclusions": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Enabled": {
-                      "type": "boolean",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ETag": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "FlaggedAt": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "FlaggedBy": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "footerText": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "headingFontId": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Label": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logo": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logoImageId": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logoImageIds": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "logoUploads": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MaxDuration": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Metadata": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "MinimumSelectorPass": {
-                      "type": "integer",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MxComment": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "MxMatch": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Name": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "PartitionKey": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "reportDefaults": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Resolver": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Results": {
-                      "x-cipp-field-source": "backend"
-                    },
-                    "RetentionDays": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "roleColours": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "RowKey": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "secondaryColour": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SecretKeyId": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Selectors": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "showFooter": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "showPageNumbers": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Source": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfComment": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfInclude": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfMatch": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SpfReplace": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "StandardsExcludeAllTenants": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Timestamp": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Timezone": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "TimezoneSource": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Value": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "watermarkEnabled": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "watermarkText": {
-                      "x-cipp-field-source": "storage"
-                    }
-                  }
+                  "$ref": "#/components/schemas/StandardResults"
                 }
               }
             }
@@ -47389,6 +47184,10 @@
                       "grant_type": {
                         "type": "string",
                         "description": "Only the authorization-code grant is permitted. Any other grant (notably client_credentials) would attach the SAM credential to a caller-chosen request and mint SAM tokens for any tenant."
+                      },
+                      "redirect_uri": {
+                        "type": "string",
+                        "description": "The wizard always returns to /authredirect on the address this request was made to."
                       }
                     }
                   },
@@ -50463,7 +50262,7 @@
         "tags": [
           "CIPP > Core"
         ],
-        "description": "Returns debug information about the current API request, trigger metadata, and environment variables. Used for CIPP platform diagnostics.",
+        "description": "Returns the tenant scope applied to the current API request. Used to check that the API answers and which tenants the caller is limited to.",
         "responses": {
           "200": {
             "description": "Success",
