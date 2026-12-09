@@ -53009,6 +53009,91 @@
         "x-cipp-role": "Tenant.Baselines.Read"
       }
     },
+    "/api/ListBaselineSchedule": {
+      "get": {
+        "summary": "Baseline run schedule",
+        "operationId": "ListBaselineSchedule",
+        "tags": [
+          "Tenant > Standards"
+        ],
+        "description": "Returns when the scheduled baseline run next starts and when it last started, as UTC times.\nBoth are null when the schedule is not known.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
+                    "properties": {
+                      "Command": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Cron": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "ETag": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "IsSystem": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "LastOccurrence": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "NextOccurrence": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "OrchestratorId": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "PartitionKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "PreferredProcessor": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "RowKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "RunOnProcessor": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Status": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Timestamp": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Tenant.Baselines.Read",
+        "x-cipp-any-tenant": true
+      }
+    },
     "/api/ListBaselineStandards": {
       "get": {
         "summary": "ListBaselineStandards",
