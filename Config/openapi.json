@@ -6189,6 +6189,10 @@
                   "PowerShellCommand": {
                     "type": "string"
                   },
+                  "PreservationLock": {
+                    "type": "boolean",
+                    "description": "Applies Preservation Lock, which can never be removed. Only a JSON true applies it."
+                  },
                   "selectedTenants": {
                     "type": "string"
                   }
@@ -6604,25 +6608,59 @@
           "CIPP > Scheduler"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
+                  "Command": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/LabelValue"
+                      }
+                    ],
+                    "description": "The command the task runs: one the scheduler offers, a CIPP alert or the report builder report."
+                  },
                   "DesiredStartTime": {
                     "type": "string"
                   },
                   "DisallowDuplicateName": {
                     "type": "string"
                   },
+                  "Parameters": {
+                    "type": "object",
+                    "properties": {
+                      "TemplateSettings": {
+                        "type": "object",
+                        "properties": {
+                          "templateRepo": {
+                            "allOf": [
+                              {
+                                "$ref": "#/components/schemas/LabelValue"
+                              }
+                            ],
+                            "description": "Community repository a template library imports from, as picked on the Template Library page"
+                          }
+                        },
+                        "description": "Community repository a template library imports from, as picked on the Template Library page"
+                      }
+                    },
+                    "description": "Community repository a template library imports from, as picked on the Template Library page"
+                  },
                   "RowKey": {
                     "type": "string"
                   },
                   "RunNow": {
                     "type": "boolean"
+                  },
+                  "TenantFilter": {
+                    "type": "string"
                   }
                 },
+                "required": [
+                  "TenantFilter"
+                ],
                 "additionalProperties": true,
                 "x-cipp-passthrough": true,
                 "description": "This endpoint forwards the request body onward rather than reading a fixed set of fields. The properties listed here are the ones it is known to read; others may be accepted."
@@ -6658,6 +6696,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
           },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
@@ -11117,9 +11158,6 @@
                   "newDisplayName": {
                     "type": "string"
                   },
-                  "platformType": {
-                    "type": "string"
-                  },
                   "policyType": {
                     "type": "string",
                     "enum": [
@@ -11154,14 +11192,14 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -11777,13 +11815,24 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "type": "string"
+                    "type": "object",
+                    "properties": {
+                      "RestrictiveRetention": {
+                        "type": "string",
+                        "description": "Refused: Preservation Lock can never be removed and is applied only from Deploy Retention Policy."
+                      }
+                    },
+                    "description": "Refused: Preservation Lock can never be removed and is applied only from Deploy Retention Policy."
                   },
                   "State": {
                     "type": "string"
                   },
                   "tenantFilter": {
                     "type": "string"
+                  },
+                  "Type": {
+                    "type": "string",
+                    "description": "The policy's Type from the list. AppRetention is a Teams, Viva Engage or Copilot (app retention) policy."
                   }
                 },
                 "required": [
@@ -11812,6 +11861,15 @@
           },
           {
             "$ref": "#/components/parameters/tenantFilter"
+          },
+          {
+            "name": "Type",
+            "in": "query",
+            "description": "The policy's Type from the list. AppRetention is a Teams, Viva Engage or Copilot (app retention) policy.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11825,11 +11883,17 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
           },
           "500": {
             "description": "Internal server error"
@@ -16954,6 +17018,9 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
@@ -20315,6 +20382,56 @@
         "x-cipp-any-tenant": true
       }
     },
+    "/api/ExecClearCache": {
+      "post": {
+        "summary": "ExecClearCache",
+        "operationId": "ExecClearCache",
+        "tags": [
+          "CIPP > Settings"
+        ],
+        "description": "Clears the caches used by CIPP and queues a refresh of all tenants. Pass TenantsOnly to clear only the tenant cache.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "TenantsOnly": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite",
+        "x-cipp-any-tenant": true
+      }
+    },
     "/api/ExecCloneTemplate": {
       "post": {
         "summary": "ExecCloneTemplate",
@@ -23053,9 +23170,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -23785,6 +23899,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
           },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
@@ -36586,7 +36703,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -36609,6 +36727,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
           },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
@@ -38204,9 +38325,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -40025,9 +40143,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -42965,9 +43080,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -46776,6 +46888,60 @@
           }
         ],
         "x-cipp-role": "Tenant.Groups.ReadWrite",
+        "x-cipp-any-tenant": true
+      }
+    },
+    "/api/ExecTenantRefresh": {
+      "post": {
+        "summary": "ExecTenantRefresh",
+        "operationId": "ExecTenantRefresh",
+        "tags": [
+          "Tenant > Administration > Tenant"
+        ],
+        "description": "Re-reads the tenant given in tenantFilter, or queues a refresh of all tenants when it is omitted.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tenantFilter": {
+                    "type": "string",
+                    "description": "Default domain name or tenant ID. Leave empty to refresh all tenants."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "CIPP.AppSettings.ReadWrite",
         "x-cipp-any-tenant": true
       }
     },
@@ -72494,7 +72660,7 @@
         "tags": [
           "Security > Compliance-Retention"
         ],
-        "description": "Lists retention compliance policies and their associated rules from the Security & Compliance Center.",
+        "description": "Lists retention compliance policies and their associated rules from the Security & Compliance Center, including Teams, Viva Engage and Copilot (app retention) policies.",
         "parameters": [
           {
             "$ref": "#/components/parameters/tenantFilter"
@@ -76257,9 +76423,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -76379,9 +76542,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -76509,9 +76669,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -76570,9 +76727,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -76694,9 +76848,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -76764,9 +76915,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -76825,9 +76973,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -77044,9 +77189,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -77116,9 +77258,6 @@
           },
           "404": {
             "description": "Not found"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -79542,7 +79681,7 @@
         "tags": [
           "Tenant > Administration > Tenant"
         ],
-        "description": "Lists all managed tenants accessible to the current user, with support for cache clearing and tenant filtering. This is the primary endpoint for tenant enumeration. Pass Search for a fuzzy, case-insensitive substring lookup across displayName, defaultDomainName, initialDomainName and customerId when the exact domain is unknown.",
+        "description": "Lists all managed tenants accessible to the current user, with support for tenant filtering. This is the primary endpoint for tenant enumeration. Pass Search for a fuzzy, case-insensitive substring lookup across displayName, defaultDomainName, initialDomainName and customerId when the exact domain is unknown.",
         "parameters": [
           {
             "name": "AllTenantSelector",
@@ -79588,7 +79727,7 @@
             }
           },
           {
-            "name": "TenantFilter",
+            "name": "tenantFilter",
             "in": "query",
             "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
             "required": false,
@@ -79598,15 +79737,6 @@
           },
           {
             "$ref": "#/components/parameters/tenantGroup"
-          },
-          {
-            "name": "TriggerRefresh",
-            "in": "query",
-            "description": "Re-reads the tenant given in tenantFilter, or queues a refresh of all tenants when omitted. Returns a Results message instead of the tenant list.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -79615,129 +79745,81 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StandardResults"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized - invalid or missing bearer token"
-          },
-          "403": {
-            "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "x-cipp-role": "CIPP.Core.Read",
-        "x-cipp-any-tenant": true,
-        "x-cipp-tenant-group": true
-      },
-      "post": {
-        "summary": "ListTenants",
-        "operationId": "ListTenantsPost",
-        "tags": [
-          "Tenant > Administration > Tenant"
-        ],
-        "description": "Lists all managed tenants accessible to the current user, with support for cache clearing and tenant filtering. This is the primary endpoint for tenant enumeration. Pass Search for a fuzzy, case-insensitive substring lookup across displayName, defaultDomainName, initialDomainName and customerId when the exact domain is unknown.",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "ClearCache": {
-                    "type": "boolean",
-                    "description": "Clear Cache"
-                  },
-                  "TenantsOnly": {
-                    "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the fields written into the storage table it reads, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
+                    "properties": {
+                      "customerId": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "defaultDomainName": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "displayName": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "ETag": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "PartitionKey": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "portal_azure": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_bi": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_compliance": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_entra": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_exchange": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_intune": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_m365": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_platform": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_security": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_sharepoint": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "portal_teams": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "Results": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "RowKey": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "tenantGroups": {
+                        "x-cipp-field-source": "backend,frontend"
+                      },
+                      "Timestamp": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Value": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      }
+                    }
                   }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "AllTenantSelector",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "IncludeOffboardingDefaults",
-            "in": "query",
-            "description": "IncludeOffboardingDefaults is the pre-rename query parameter and still accepted.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "IncludeTenantDefaults",
-            "in": "query",
-            "description": "IncludeOffboardingDefaults is the pre-rename query parameter and still accepted.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Mode",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Search",
-            "in": "query",
-            "description": "Fuzzy tenant lookup: case-insensitive substring match over displayName, defaultDomainName, initialDomainName and customerId. Arbitrary verified domains are not indexed by Get-Tenants and cannot be matched here. Supports '*' wildcards. Use this when you don't know the exact domain.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "TenantFilter",
-            "in": "query",
-            "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/tenantGroup"
-          },
-          {
-            "name": "TriggerRefresh",
-            "in": "query",
-            "description": "Re-reads the tenant given in tenantFilter, or queues a refresh of all tenants when omitted. Returns a Results message instead of the tenant list.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StandardResults"
                 }
               }
             }
@@ -86797,6 +86879,9 @@
           "202": {
             "description": "Accepted - work was queued and runs asynchronously"
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
@@ -87058,6 +87143,10 @@
                   },
                   "tenantFilter": {
                     "type": "string"
+                  },
+                  "Type": {
+                    "type": "string",
+                    "description": "The policy's Type from the list. AppRetention is a Teams, Viva Engage or Copilot (app retention) policy."
                   }
                 },
                 "required": [
@@ -87078,6 +87167,15 @@
           },
           {
             "$ref": "#/components/parameters/tenantFilter"
+          },
+          {
+            "name": "Type",
+            "in": "query",
+            "description": "The policy's Type from the list. AppRetention is a Teams, Viva Engage or Copilot (app retention) policy.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -87096,6 +87194,9 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
           },
           "500": {
             "description": "Internal server error"

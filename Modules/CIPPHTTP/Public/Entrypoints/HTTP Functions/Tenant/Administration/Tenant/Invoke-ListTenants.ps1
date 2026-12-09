@@ -5,7 +5,7 @@ function Invoke-ListTenants {
     .ROLE
         CIPP.Core.Read
     .DESCRIPTION
-        Lists all managed tenants accessible to the current user, with support for cache clearing and tenant filtering. This is the primary endpoint for tenant enumeration. Pass Search for a fuzzy, case-insensitive substring lookup across displayName, defaultDomainName, initialDomainName and customerId when the exact domain is unknown.
+        Lists all managed tenants accessible to the current user, with support for tenant filtering. This is the primary endpoint for tenant enumeration. Pass Search for a fuzzy, case-insensitive substring lookup across displayName, defaultDomainName, initialDomainName and customerId when the exact domain is unknown.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -28,80 +28,6 @@ function Invoke-ListTenants {
     # cannot be matched here. Supports '*' wildcards. Use this when you don't know the exact domain.
     $Search = $Request.Query.Search
 
-    if ($Request.Body.ClearCache -eq $true -or $Request.Query.TriggerRefresh) {
-        if ($Headers.'X-CIPP-Origin' -eq 'mcp') {
-            return ([HttpResponseContext]@{
-                    StatusCode = [HttpStatusCode]::Forbidden
-                    Body       = @{ Results = 'Clearing the cache and refreshing tenants are not available through the MCP server. Use the CIPP portal instead.' }
-                })
-        }
-        $OneTenant = -not ($Request.Body.ClearCache -eq $true) -and -not [string]::IsNullOrWhiteSpace($Request.Query.TenantFilter) -and $Request.Query.TenantFilter -ne 'AllTenants'
-        try {
-            Assert-CippTenantAccess -Request $Request -TenantFilter ($OneTenant ? $Request.Query.TenantFilter : 'AllTenants') -RequiredPermission 'CIPP.AppSettings.ReadWrite'
-        } catch {
-            return ([HttpResponseContext]@{
-                    StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
-                    Body       = @{ Results = ($Request.Body.ClearCache -eq $true ? 'Clearing the cache needs a role that holds CIPP.AppSettings.ReadWrite for all tenants.' : $_.Exception.Message) }
-                })
-        }
-    }
-
-    # Clear Cache
-    if ($Request.Body.ClearCache -eq $true) {
-        $Results = Remove-CIPPCache -tenantsOnly $Request.Body.TenantsOnly
-
-        $InputObject = [PSCustomObject]@{
-            Batch            = @(
-                @{
-                    FunctionName = 'UpdateTenants'
-                }
-            )
-            OrchestratorName = 'UpdateTenants'
-            SkipLog          = $true
-        }
-        Start-CIPPOrchestrator -InputObject $InputObject
-
-        $GraphRequest = [pscustomobject]@{'Results' = 'Cache has been cleared and a tenant refresh is queued.' }
-        return ([HttpResponseContext]@{
-                StatusCode = [HttpStatusCode]::OK
-                Body       = @{
-                    Results  = @($GraphRequest)
-                    Metadata = @{
-                        Details = $Results
-                    }
-                }
-            })
-        #Get-Tenants -IncludeAll -TriggerRefresh
-        return
-    }
-    # Re-reads the tenant given in tenantFilter, or queues a refresh of all tenants when omitted. Returns a Results message instead of the tenant list.
-    if ($Request.Query.TriggerRefresh) {
-        $TenantFilter = $Request.Query.TenantFilter
-        if (-not [string]::IsNullOrWhiteSpace($TenantFilter) -and $TenantFilter -ne 'AllTenants') {
-            $Refreshed = @(Get-Tenants -TriggerRefresh -TenantFilter $TenantFilter)
-            $Results = if ($Refreshed) {
-                "Refreshed tenant $($Refreshed[0].displayName) ($($Refreshed[0].defaultDomainName))."
-            } else {
-                "Tenant '$TenantFilter' not found."
-            }
-        } else {
-            $InputObject = [PSCustomObject]@{
-                Batch            = @(
-                    @{
-                        FunctionName = 'UpdateTenants'
-                    }
-                )
-                OrchestratorName = 'UpdateTenants'
-                SkipLog          = $true
-            }
-            Start-CIPPOrchestrator -InputObject $InputObject
-            $Results = 'Refresh of all tenants queued. The list updates once it completes.'
-        }
-        return ([HttpResponseContext]@{
-                StatusCode = [HttpStatusCode]::OK
-                Body       = @{ Results = $Results }
-            })
-    }
     try {
         $TenantFilter = $Request.Query.tenantFilter
         $tenantParams = @{
