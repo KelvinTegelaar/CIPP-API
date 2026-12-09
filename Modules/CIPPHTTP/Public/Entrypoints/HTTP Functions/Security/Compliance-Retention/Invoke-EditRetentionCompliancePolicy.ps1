@@ -13,6 +13,14 @@ Function Invoke-EditRetentionCompliancePolicy {
     $Identity = $Request.Query.Identity ?? $Request.Body.Identity ?? $Request.Body.Name
     $State = $Request.Query.State ?? $Request.Body.State
 
+    # Refused: Preservation Lock can never be removed and is applied only from Deploy Retention Policy.
+    if ($null -ne $Request.Body.parameters.RestrictiveRetention) {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Body       = @{ Results = 'Preservation Lock cannot be changed here. To apply it, deploy the policy from Deploy Retention Policy with Apply Preservation Lock (permanent) turned on.' }
+            })
+    }
+
     try {
         $Params = @{
             Identity = $Identity

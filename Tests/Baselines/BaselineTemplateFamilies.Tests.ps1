@@ -23,7 +23,7 @@ BeforeAll {
     # The real one is [CmdletBinding()], which is what lets the hook pass -ErrorAction Stop.
     function Compare-CIPPSensitiveInfoType { [CmdletBinding()] param($TenantFilter, $Template) }
     function Set-CIPPSensitivityLabel { param($TenantFilter, $Template, $APIName, $Headers) }
-    function Set-CIPPRetentionCompliancePolicy { param($TenantFilter, $Template, $APIName, $Headers) }
+    function Set-CIPPRetentionCompliancePolicy { param($TenantFilter, $Template, $APIName, $Headers, [switch]$PreservationLock) }
     function Set-CIPPSensitiveInfoType { param($TenantFilter, $Template, $APIName, $Headers) }
     function Get-CIPPTextReplacement { param($Text, $TenantFilter, [switch]$EscapeForJson) $Text }
     function New-ExoRequest { param($tenantid, $cmdlet, $cmdParams, $useSystemMailbox) }
@@ -353,6 +353,13 @@ Describe 'Template family executors' {
         $Current = [PSCustomObject]@{ missingPolicies = @(); templateBodies = @([PSCustomObject]@{ Name = 'A' }, [PSCustomObject]@{ Name = 'B' }) }
         { Invoke-CIPPBaselineRetentionCompliancePolicyTemplate -Remediate $null -TenantFilter $script:Tenant -Current $Current } | Should -Throw 'rule A failed'
         Should -Invoke Set-CIPPRetentionCompliancePolicy -Times 2 -Exactly
+    }
+
+    It 'never asks for Preservation Lock, even for a retention template that holds it' {
+        Mock Set-CIPPRetentionCompliancePolicy { }
+        $Current = [PSCustomObject]@{ missingPolicies = @(); templateBodies = @([PSCustomObject]@{ Name = 'A'; RestrictiveRetention = $true }) }
+        Invoke-CIPPBaselineRetentionCompliancePolicyTemplate -Remediate $null -TenantFilter $script:Tenant -Current $Current
+        Should -Invoke Set-CIPPRetentionCompliancePolicy -Times 1 -Exactly -ParameterFilter { -not $PreservationLock }
     }
 
     It 'writes only the SITs the hook marked remediable' {

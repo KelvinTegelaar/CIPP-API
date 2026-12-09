@@ -13,6 +13,8 @@ Function Invoke-AddRetentionCompliancePolicy {
 
     $Template = $Request.Body.PowerShellCommand | ConvertFrom-Json
     $Tenants = ($Request.Body.selectedTenants).value
+    # Applies Preservation Lock, which can never be removed. Only a JSON true applies it.
+    $PreservationLock = $Request.Body.PreservationLock -is [bool] -and $Request.Body.PreservationLock -eq $true
 
     # Tenant scope: a scoped role must not reach tenants outside its allowed set through selectedTenants.
     $AllowedTenants = Test-CippAccess -Request $Request -TenantList
@@ -23,7 +25,7 @@ Function Invoke-AddRetentionCompliancePolicy {
 
     $Result = foreach ($TenantFilter in $Tenants) {
         try {
-            @{ resultText = Set-CIPPRetentionCompliancePolicy -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers; state = 'success' }
+            @{ resultText = Set-CIPPRetentionCompliancePolicy -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers -PreservationLock:$PreservationLock; state = 'success' }
         } catch {
             @{ resultText = $_.Exception.Message; state = 'error' }
         }
