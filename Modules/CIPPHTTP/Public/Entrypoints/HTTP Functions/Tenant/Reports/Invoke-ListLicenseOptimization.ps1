@@ -1,7 +1,7 @@
 function Invoke-ListLicenseOptimization {
     <#
     .FUNCTIONALITY
-        Entrypoint,AnyTenant,TenantGroup
+        Entrypoint,TenantGroup
     .ROLE
         Tenant.Directory.Read
     .DESCRIPTION
