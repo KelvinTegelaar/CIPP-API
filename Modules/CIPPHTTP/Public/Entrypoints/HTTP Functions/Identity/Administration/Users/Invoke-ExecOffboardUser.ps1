@@ -79,6 +79,15 @@ function Invoke-ExecOffboardUser {
             })
     }
 
+    # Licences to assign during offboarding, as { label, value = skuId }; Remove licences leaves them assigned
+    $InvalidSkus = @(@($Request.Body.AddLicenses.value).Where({ $_ -and [string]$_ -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }))
+    if ($InvalidSkus.Count -gt 0) {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Body       = [pscustomobject]@{ Results = @("These licences are not valid licence ids: $($InvalidSkus -join ', ')") }
+            })
+    }
+
     $AllUsers = $Validation.Users
     $TenantFilter = $Validation.TenantFilter
     $OffboardingOptions = $Request.Body | Select-Object * -ExcludeProperty user, tenantFilter, Scheduled

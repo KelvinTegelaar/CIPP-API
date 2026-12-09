@@ -37,6 +37,9 @@ function Invoke-CIPPOffboardingJob {
         # With a OneDrive copy, licences are removed only once the copy has finished.
         $OneDriveCopySelected = @($Options.OneDriveCopyTo | Where-Object { $_ }).Count -gt 0 -or -not [string]::IsNullOrWhiteSpace([string]($Options.OneDriveCopyLibrary.library.value ?? $Options.OneDriveCopyLibrary.library))
 
+        # Licence removal is deferred to a later task, so it is told to keep the licences assigned here.
+        $AddLicenseSkuIds = @($Options.AddLicenses | ForEach-Object { [string]($_.value ?? $_) } | Where-Object { $_ })
+
         # Build dynamic batch of offboarding tasks based on selected options
         $Batch = [System.Collections.Generic.List[object]]::new()
 
@@ -385,6 +388,7 @@ function Invoke-CIPPOffboardingJob {
                     userid       = $UserID
                     username     = $Username
                     tenantFilter = $TenantFilter
+                    KeepLicenses = $AddLicenseSkuIds
                     APIName      = $APIName
                     Schedule     = $true
                     Headers      = $Headers
@@ -399,8 +403,22 @@ function Invoke-CIPPOffboardingJob {
                     username         = $Username
                     tenantFilter     = $TenantFilter
                     CopyOperationId  = $null
+                    KeepLicenses     = $AddLicenseSkuIds
                     APIName          = $APIName
                     Headers          = $Headers
+                }
+            }
+            @{
+                Title      = 'Assign licences'
+                Condition  = { $AddLicenseSkuIds.Count -gt 0 }
+                Cmdlet     = 'Set-CIPPUserLicense'
+                Parameters = @{
+                    UserId            = $UserID
+                    UserPrincipalName = $Username
+                    TenantFilter      = $TenantFilter
+                    AddLicenses       = $AddLicenseSkuIds
+                    APIName           = $APIName
+                    Headers           = $Headers
                 }
             }
             @{

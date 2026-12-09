@@ -30,6 +30,9 @@ function Remove-CIPPLicenseAfterOneDriveCopy {
         # Unix time after which the follow-up task stops waiting (0 = no deadline).
         [int64]$Deadline = 0,
 
+        # Licence SKU ids to leave assigned.
+        [string[]]$KeepLicenses = @(),
+
         $APIName = 'Remove License',
         $Headers
     )
@@ -84,10 +87,10 @@ function Remove-CIPPLicenseAfterOneDriveCopy {
             Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -sev Info `
                 -message "OneDrive copy $OperationId for $Name completed ($(@($Status.Recipients | ForEach-Object { "$($_.UserPrincipalName): $($_.ItemsCopied) files, $($_.BytesCopied) bytes" }) -join '; ')). Removing licences."
             if ($Scheduled) {
-                $Result = Remove-CIPPLicense -userid $userid -username $username -TenantFilter $TenantFilter -APIName $APIName -Headers $Headers
+                $Result = Remove-CIPPLicense -userid $userid -username $username -TenantFilter $TenantFilter -KeepLicenses $KeepLicenses -APIName $APIName -Headers $Headers
                 return & $StopChecking "OneDrive copy $OperationId completed. $(@($Result) -join ' ')" 'Info'
             }
-            return Remove-CIPPLicense -userid $userid -username $username -TenantFilter $TenantFilter -APIName $APIName -Headers $Headers -Schedule
+            return Remove-CIPPLicense -userid $userid -username $username -TenantFilter $TenantFilter -KeepLicenses $KeepLicenses -APIName $APIName -Headers $Headers -Schedule
         }
         'Failed' {
             $Details = @($Status.Recipients | Where-Object { $_.State -eq 'Failed' } | ForEach-Object { "$($_.UserPrincipalName): $($_.Message)" }) -join ' '
@@ -113,12 +116,13 @@ function Remove-CIPPLicenseAfterOneDriveCopy {
         Name          = "Remove License after OneDrive copy: $Name"
         Command       = @{ value = 'Remove-CIPPLicenseAfterOneDriveCopy' }
         Parameters    = [pscustomobject]@{
-            userid      = $userid
-            username    = $username
-            OperationId = $OperationId
-            Deadline    = $Now + 13 * 86400
-            APIName     = 'Scheduled License Removal'
-            Headers     = $Headers
+            userid       = $userid
+            username     = $username
+            OperationId  = $OperationId
+            Deadline     = $Now + 13 * 86400
+            KeepLicenses = @($KeepLicenses)
+            APIName      = 'Scheduled License Removal'
+            Headers      = $Headers
         }
         ScheduledTime = $Now + 1800
         Recurrence    = '30m'

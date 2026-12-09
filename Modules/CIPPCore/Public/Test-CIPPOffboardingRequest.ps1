@@ -71,7 +71,7 @@ function Test-CIPPOffboardingRequest {
         'ClearImmutableId', 'ResetPass', 'RemoveMFADevices', 'RemoveTeamsPhoneDID', 'DeleteUser',
         'DisableOneDriveSharing', 'disableForwarding'
     )
-    $CollectionActions = @('AccessNoAutomap', 'AccessAutomap', 'AccessSendAs', 'AccessSendOnBehalf', 'OnedriveAccess', 'OneDriveCopyTo')
+    $CollectionActions = @('AccessNoAutomap', 'AccessAutomap', 'AccessSendAs', 'AccessSendOnBehalf', 'OnedriveAccess', 'OneDriveCopyTo', 'AddLicenses')
 
     $OneDriveCopySelected = @($Body.OneDriveCopyTo | Where-Object { $null -ne $_ }).Count -gt 0 -or -not [string]::IsNullOrWhiteSpace([string]($Body.OneDriveCopyLibrary.library.value ?? $Body.OneDriveCopyLibrary.library))
     $HasAction = $OneDriveCopySelected

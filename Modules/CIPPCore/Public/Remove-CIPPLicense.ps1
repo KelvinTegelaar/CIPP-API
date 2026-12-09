@@ -6,7 +6,9 @@ function Remove-CIPPLicense {
         $username,
         $APIName = 'Remove License',
         $TenantFilter,
-        [switch]$Schedule
+        [switch]$Schedule,
+        # Licence SKU ids to leave assigned.
+        [string[]]$KeepLicenses = @()
     )
 
     if ($Schedule.IsPresent) {
@@ -18,7 +20,7 @@ function Remove-CIPPLicense {
         try {
             $LicenseOverview = @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'LicenseOverview')
             $UserLicenseState = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/users/$($userid)?`$select=licenseAssignmentStates" -tenantid $TenantFilter
-            $ActiveSkuIds = @(($UserLicenseState.licenseAssignmentStates | Where-Object { $_.state -eq 'Active' }).skuId | Select-Object -Unique)
+            $ActiveSkuIds = @(($UserLicenseState.licenseAssignmentStates | Where-Object { $_.state -eq 'Active' -and $_.skuId -notin $KeepLicenses }).skuId | Select-Object -Unique)
             $LicenseNames = foreach ($SkuId in $ActiveSkuIds) {
                 $Sku = $LicenseOverview | Where-Object { $_.skuId -eq $SkuId } | Select-Object -First 1
                 if ($Sku.License) { $Sku.License } else { $SkuId }
@@ -39,10 +41,11 @@ function Remove-CIPPLicense {
                 value = 'Remove-CIPPLicense'
             }
             Parameters    = [pscustomobject]@{
-                userid   = $userid
-                username = $username
-                APIName  = 'Scheduled License Removal'
-                Headers  = $Headers
+                userid       = $userid
+                username     = $username
+                KeepLicenses = @($KeepLicenses)
+                APIName      = 'Scheduled License Removal'
+                Headers      = $Headers
             }
             ScheduledTime = [int64](([datetime]::UtcNow).AddMinutes(5) - (Get-Date '1/1/1970')).TotalSeconds
             PostExecution = @{
@@ -134,7 +137,7 @@ function Remove-CIPPLicense {
                 Write-LogMessage -headers $Headers -API $APIName -message "Licenses inherited from groups for $($username) will be removed when group membership changes are processed: $GroupLicenseNames" -Sev 'Info' -tenant $TenantFilter
             }
 
-            $CurrentLicenses = $DirectLicenseSkuIds
+            $CurrentLicenses = @($DirectLicenseSkuIds | Where-Object { $_ -notin $KeepLicenses })
             $ConvertedLicense = @((Get-CIPPLicenseSkuName -SkuIds @($CurrentLicenses) -TenantFilter $TenantFilter).displayName | Sort-Object -Unique) -join ', '
             if ($CurrentLicenses) {
                 $LicensePayload = [PSCustomObject]@{
