@@ -7,7 +7,8 @@ function Invoke-CIPPBaselineGraduation {
         baseline's final stage, the NEXT stage's conditions are evaluated with the stage's
         AND/OR logic. A stage's conditionGroups are further alternatives, each with its own
         AND/OR logic: the tenant advances when the main conditions or any one group is met.
-        - time:     enteredStageAt + days/weeks has elapsed (unix seconds)
+        - time:     enteredStageAt + days/weeks has elapsed (unix seconds); a tenant without
+                    a stored state gets one here, entered now
         - variable: a per-tenant custom variable (Get-CIPPTextReplacement's replacement map)
                     compared with eq/ne/startsWith/notStartsWith
         - group:    the tenant is a member of the selected tenant group, evaluated fresh
@@ -39,6 +40,25 @@ function Invoke-CIPPBaselineGraduation {
 
     $Baselines = if ($TemplateId) { @(Get-CIPPBaseline -ID $TemplateId) } else { @(Get-CIPPBaseline) }
     foreach ($Baseline in $Baselines) {
+        # A tenant seen for the first time starts its stage wait now, not at the baseline's last save.
+        $NewStates = [System.Collections.Generic.List[hashtable]]::new()
+        foreach ($State in $Baseline.tenantStates) {
+            if ($TenantFilter -and $State.tenantFilter -ne $TenantFilter) { continue }
+            if ($State.enteredStageAt -or $State.currentStage -ge $State.totalStages) { continue }
+            $State.enteredStageAt = $Now
+            $NewStates.Add(@{
+                    PartitionKey    = "$($Baseline.GUID)"
+                    RowKey          = "$($State.customerId ?? $State.tenantFilter)"
+                    currentStage    = $State.currentStage
+                    enteredStageAt  = $Now
+                    firstDeployedAt = $Now
+                })
+        }
+        if ($NewStates.Count -gt 0) {
+            $StateTable.Force = $true
+            Add-CIPPAzDataTableEntity @StateTable -Entity @($NewStates)
+        }
+
         foreach ($State in $Baseline.tenantStates) {
             if ($TenantFilter -and $State.tenantFilter -ne $TenantFilter) { continue }
             if ($State.currentStage -ge $State.totalStages) { continue }
