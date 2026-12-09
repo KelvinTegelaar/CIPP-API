@@ -16,6 +16,8 @@ BeforeAll {
     function New-GraphPOSTRequest { param($Uri, $Type, $Body, $tenantid, $AsApp, $AddedHeaders) }
     function New-GraphBulkRequest { param($Requests, $tenantid, $AsApp) }
     function Get-CippProtectedAppId { }
+    function Get-CIPPTable { }
+    function Get-CIPPAzDataTableEntity { }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Functions/Test-IsGuid.ps1')
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippBulkStatusCode.ps1')

@@ -7,13 +7,15 @@ function Test-CIPPAccess {
         [switch]$GroupsByTenant,
         # Tenants or tenant-group selectors to check instead of the ones the request names; checked even on AnyTenant endpoints
         $TenantFilter,
+        # Permission to check in place of the endpoint's own, for an action that needs more than its endpoint does
+        [string]$RequiredPermission,
         # Internal: the role's tenant list before a requested tenant group narrows it
         [switch]$IgnoreTenantGroup
     )
     # A requested tenant group narrows the tenant list to the caller's tenants in that group, so the router's
     # request scope and every endpoint that asks for the list follow the group
     if ($TenantList.IsPresent -and $Request.Query.tenantGroup -and -not $IgnoreTenantGroup.IsPresent) {
-        $RoleTenants = @(Test-CIPPAccess -Request $Request -TenantList -IgnoreTenantGroup)
+        $RoleTenants = @(Test-CIPPAccess -Request $Request -TenantList -IgnoreTenantGroup -RequiredPermission $RequiredPermission)
         $Members = @(@(Expand-CIPPTenantGroups -TenantFilter @([PSCustomObject]@{ type = 'Group'; value = $Request.Query.tenantGroup })).addedFields.customerId | Where-Object { $_ })
         if ($RoleTenants -contains 'AllTenants') { return $Members }
         return @($Members.Where({ $RoleTenants -contains $_ }))
@@ -68,6 +70,7 @@ function Test-CIPPAccess {
                 Write-Warning "Function '$FunctionName' not found"
             }
         }
+        if ($RequiredPermission) { $APIRole = $RequiredPermission }
         # '.ROLE A,B': either permission grants the endpoint; A is the one messages name.
         $APIRoles = @(@("$APIRole" -split ',').ForEach({ $_.Trim() }).Where({ $_ }))
         if ($APIRoles.Count -eq 0) { $APIRoles = @($null) }

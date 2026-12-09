@@ -5,6 +5,7 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($Filter, $Property) }
     function Get-CippAccessScopeVersion { 'v1' }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/Get-CIPPRoleIPRanges.ps1')
 }
 
@@ -70,5 +71,19 @@ Describe 'Get-CIPPRoleIPRanges' {
         Get-CIPPRoleIPRanges -Roles @('broken', 'helpdesk') 6>$null | Should -Be @('10.0.0.0/24')
         $null = Get-CIPPRoleIPRanges -Roles @('broken') 6>$null
         Should -Invoke Get-CIPPAzDataTableEntity -Times 2 -Exactly -ParameterFilter { $Filter -eq "RowKey eq 'broken'" }
+    }
+
+    It 'applies the range of the role <Role>' -ForEach @(
+        @{ Role = "O'Brien admins"; Range = '10.0.0.0/24' }
+        @{ Role = "o''brien admins"; Range = '192.168.1.1' }
+    ) {
+        $script:Rows = @{ "o'brien admins" = '["10.0.0.0/24"]'; "o''brien admins" = '["192.168.1.1"]' }
+        Mock Get-CIPPAzDataTableEntity {
+            if ($Filter -notmatch "^RowKey eq '(?<Name>(?:[^']|'')*)'$") { throw 'The query condition specified in the request is invalid.' }
+            $Name = $Matches.Name.Replace("''", "'")
+            if ($script:Rows.ContainsKey($Name)) { [PSCustomObject]@{ RowKey = $Name; IPRanges = $script:Rows[$Name] } }
+        }
+
+        Get-CIPPRoleIPRanges -Roles @($Role, 'authenticated') 6>$null | Should -Be @($Range)
     }
 }

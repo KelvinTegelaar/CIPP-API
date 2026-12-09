@@ -28,6 +28,24 @@ function Invoke-ListTenants {
     # cannot be matched here. Supports '*' wildcards. Use this when you don't know the exact domain.
     $Search = $Request.Query.Search
 
+    if ($Request.Body.ClearCache -eq $true -or $Request.Query.TriggerRefresh) {
+        if ($Headers.'X-CIPP-Origin' -eq 'mcp') {
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::Forbidden
+                    Body       = @{ Results = 'Clearing the cache and refreshing tenants are not available through the MCP server. Use the CIPP portal instead.' }
+                })
+        }
+        $OneTenant = -not ($Request.Body.ClearCache -eq $true) -and -not [string]::IsNullOrWhiteSpace($Request.Query.TenantFilter) -and $Request.Query.TenantFilter -ne 'AllTenants'
+        try {
+            Assert-CippTenantAccess -Request $Request -TenantFilter ($OneTenant ? $Request.Query.TenantFilter : 'AllTenants') -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+        } catch {
+            return ([HttpResponseContext]@{
+                    StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+                    Body       = @{ Results = ($Request.Body.ClearCache -eq $true ? 'Clearing the cache needs a role that holds CIPP.AppSettings.ReadWrite for all tenants.' : $_.Exception.Message) }
+                })
+        }
+    }
+
     # Clear Cache
     if ($Request.Body.ClearCache -eq $true) {
         $Results = Remove-CIPPCache -tenantsOnly $Request.Body.TenantsOnly
@@ -59,7 +77,7 @@ function Invoke-ListTenants {
     # Re-reads the tenant given in tenantFilter, or queues a refresh of all tenants when omitted. Returns a Results message instead of the tenant list.
     if ($Request.Query.TriggerRefresh) {
         $TenantFilter = $Request.Query.TenantFilter
-        if ($TenantFilter -and $TenantFilter -ne 'AllTenants') {
+        if (-not [string]::IsNullOrWhiteSpace($TenantFilter) -and $TenantFilter -ne 'AllTenants') {
             $Refreshed = @(Get-Tenants -TriggerRefresh -TenantFilter $TenantFilter)
             $Results = if ($Refreshed) {
                 "Refreshed tenant $($Refreshed[0].displayName) ($($Refreshed[0].defaultDomainName))."

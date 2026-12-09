@@ -39,7 +39,7 @@ function Get-CIPPRoleIPRanges {
                 $IPRanges = $Cached.Ranges
             } else {
                 $AccessIPRangeTable ??= Get-CippTable -tablename 'AccessIPRanges'
-                $IPRangeEntity = Get-CIPPAzDataTableEntity @AccessIPRangeTable -Filter "RowKey eq '$($Role.ToLower())'"
+                $IPRangeEntity = Get-CIPPAzDataTableEntity @AccessIPRangeTable -Filter "RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Role.ToLower())'"
                 $IPRanges = if ($IPRangeEntity -and $IPRangeEntity.IPRanges) { @($IPRangeEntity.IPRanges | ConvertFrom-Json) } else { @() }
                 $script:CippRoleIPRangeCache[$CacheKey] = @{ Ranges = $IPRanges; Expires = $Now.AddMinutes(5) }
             }

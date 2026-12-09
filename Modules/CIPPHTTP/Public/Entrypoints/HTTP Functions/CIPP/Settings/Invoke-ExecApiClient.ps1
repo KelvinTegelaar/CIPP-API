@@ -78,7 +78,7 @@ function Invoke-ExecApiClient {
                     }
                 }
             }
-            $RoleGrant = Test-CippApiClientRoleGrant -Request $Request -Role $RolesToAuthorize
+            $RoleGrant = Test-CippApiClientRoleGrant -Role $RolesToAuthorize
             if (-not $RoleGrant.Allowed) {
                 Write-LogMessage -headers $Request.Headers -API 'ExecApiClient' -message "Blocked API client role assignment: $($RoleGrant.Message)" -Sev 'Warning'
                 $StatusCode = [HttpStatusCode]::Forbidden
@@ -87,6 +87,16 @@ function Invoke-ExecApiClient {
                         state      = 'error'
                     })
                 break
+            }
+            if ([bool]($Request.Body.MCPAllowed ?? $false) -and "$($ExistingClientForAuth.MCPAllowed)" -ne 'True') {
+                try {
+                    Assert-CippTenantAccess -Request $Request -TenantFilter 'AllTenants' -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+                } catch {
+                    Write-LogMessage -headers $Request.Headers -API 'ExecApiClient' -tenant 'Global' -message 'Blocked turning on MCP Access for an API client: no role of the caller holds CIPP.AppSettings.ReadWrite for all tenants.' -Sev 'Warning'
+                    $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+                    $Body = @{ Results = @(@{ resultText = 'Turning on MCP Access needs a role that holds CIPP.AppSettings.ReadWrite for all tenants. Ask a CIPP admin to turn it on for this client.'; state = 'error' }) }
+                    break
+                }
             }
 
             if ($Request.Body.ClientId -or $Request.Body.AppName) {
@@ -333,7 +343,7 @@ function Invoke-ExecApiClient {
             } else {
                 # Block resetting the secret of a client whose role outranks the caller;
                 # otherwise an editor could harvest a working superadmin secret.
-                $RoleGrant = Test-CippApiClientRoleGrant -Request $Request -Role ([string]$Client.Role)
+                $RoleGrant = Test-CippApiClientRoleGrant -Role ([string]$Client.Role)
                 if (-not $RoleGrant.Allowed) {
                     Write-LogMessage -headers $Request.Headers -API 'ExecApiClient' -message "Blocked API client secret reset for $($Request.Body.ClientId): $($RoleGrant.Message)" -Sev 'Warning'
                     $StatusCode = [HttpStatusCode]::Forbidden
@@ -415,7 +425,7 @@ function Invoke-ExecApiClient {
                     # Block deleting a client whose role outranks the caller (tamper/DoS).
                     $ExistingClientForAuth = Get-CIPPAzDataTableEntity @Table -Filter "RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $ClientId)'"
                     if ($ExistingClientForAuth) {
-                        $RoleGrant = Test-CippApiClientRoleGrant -Request $Request -Role ([string]$ExistingClientForAuth.Role)
+                        $RoleGrant = Test-CippApiClientRoleGrant -Role ([string]$ExistingClientForAuth.Role)
                         if (-not $RoleGrant.Allowed) {
                             Write-LogMessage -headers $Request.Headers -API 'ExecApiClient' -message "Blocked API client deletion for $($ClientId): $($RoleGrant.Message)" -Sev 'Warning'
                             $StatusCode = [HttpStatusCode]::Forbidden
@@ -546,6 +556,14 @@ function Invoke-ExecApiClient {
             if ([string]::IsNullOrWhiteSpace($TargetClientId)) {
                 $StatusCode = [HttpStatusCode]::BadRequest
                 $Body = @{ Results = @{ resultText = 'No ClientId provided.'; state = 'error' } }
+                break
+            }
+            try {
+                Assert-CippTenantAccess -Request $Request -TenantFilter 'AllTenants' -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+            } catch {
+                Write-LogMessage -headers $Request.Headers -API 'ExecApiClient' -tenant 'Global' -message "Blocked MCP redirect URI update for $TargetClientId : no role of the caller holds CIPP.AppSettings.ReadWrite for all tenants." -Sev 'Warning'
+                $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+                $Body = @{ Results = @{ resultText = 'Changing MCP connector callbacks needs a role that holds CIPP.AppSettings.ReadWrite for all tenants. Ask a CIPP admin to save them.'; state = 'error' } }
                 break
             }
             # Only ever patch an app registration that is a CIPP-managed, MCP-enabled API client -

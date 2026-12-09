@@ -7,6 +7,7 @@ BeforeAll {
     function Get-CippAccessScopeVersion { 'v1' }
     function Test-CippHttpPermissionUniverse { param($Permissions) $false }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/ConvertTo-CippPermissionRules.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/Get-CIPPRolePermissions.ps1')
 
@@ -227,6 +228,23 @@ Describe 'Get-CIPPRolePermissions' {
     It 'throws for an unknown role' {
         Mock Get-CIPPAzDataTableEntity { $null }
         { Get-CIPPRolePermissions -RoleName 'missing' } | Should -Throw '*not found*'
+    }
+
+    It 'reads the role <RoleName> and only that role' -ForEach @(
+        @{ RoleName = "o'brien admins"; Permission = 'Identity.User.Read' }
+        @{ RoleName = "o''brien admins"; Permission = 'CIPP.Core.Read' }
+    ) {
+        Mock Get-CIPPAzDataTableEntity {
+            if ($Filter -notmatch "^RowKey eq '(?<Name>(?:[^']|'')*)'$") { throw 'The query condition specified in the request is invalid.' }
+            $Name = $Matches.Name.Replace("''", "'")
+            if ($Name -ceq "o'brien admins") { [PSCustomObject]@{ RowKey = $Name; Permissions = '{}'; PermissionRules = '{"Include":["Identity.User.Read"],"Exclude":[]}' } }
+            if ($Name -ceq "o''brien admins") { [PSCustomObject]@{ RowKey = $Name; Permissions = '{}'; PermissionRules = '{"Include":["CIPP.Core.Read"],"Exclude":[]}' } }
+        }
+
+        { $script:Result = Get-CIPPRolePermissions -RoleName $RoleName } | Should -Not -Throw
+
+        $script:Result.Role | Should -BeExactly $RoleName
+        $script:Result.Permissions | Should -Be @($Permission)
     }
 }
 

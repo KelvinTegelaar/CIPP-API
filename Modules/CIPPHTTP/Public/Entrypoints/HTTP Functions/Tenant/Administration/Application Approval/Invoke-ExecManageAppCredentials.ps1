@@ -122,12 +122,20 @@ function Invoke-ExecManageAppCredentials {
     }
 
     try {
-        # CIPP's own apps (SAM, SSO) never have credentials changed through here.
+        # CIPP's own apps (SAM, SSO, API clients, CIPP-MCP) never have credentials changed through here.
         $TargetAppId = if ($AppId) { $AppId } else { (New-GraphGetRequest -uri "$Uri`?`$select=appId" -tenantid $TenantFilter -AsApp $true).appId }
         if ($TargetAppId -and ($TargetAppId -as [guid]) -in @(Get-CippProtectedAppId | ForEach-Object { $_ -as [guid] })) {
             return ([HttpResponseContext]@{
                     StatusCode = [HttpStatusCode]::Forbidden
                     Body       = @{ Results = @{ resultText = "Credentials can't be changed on an application CIPP itself signs in with."; state = 'error' } }
+                })
+        }
+        $ApiClientsTable = Get-CIPPTable -TableName 'ApiClients'
+        $McpResourceTable = Get-CIPPTable -TableName 'CippMcpResource'
+        if ($TargetAppId -and ((Get-CIPPAzDataTableEntity @ApiClientsTable -Filter "PartitionKey eq 'ApiClients' and RowKey eq '$TargetAppId'" -Property PartitionKey, RowKey) -or (Get-CIPPAzDataTableEntity @McpResourceTable -Filter "PartitionKey eq 'McpResource' and RowKey eq 'McpResource'" -Property PartitionKey, RowKey, AppId).AppId -eq $TargetAppId)) {
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::Forbidden
+                    Body       = @{ Results = @{ resultText = "Credentials can't be changed on a CIPP API client or the CIPP-MCP app. Manage it from the API Clients page (CIPP > Integrations > CIPP-API)."; state = 'error' } }
                 })
         }
         if ($CredentialType -eq 'federated' -and $AppType -ne 'applications') {

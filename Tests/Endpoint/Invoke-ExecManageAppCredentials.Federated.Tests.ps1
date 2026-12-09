@@ -17,6 +17,8 @@ BeforeAll {
     function New-GraphBulkRequest { param($tenantid, $Requests) }
     function Get-Tenants { param($TenantFilter) }
     function Get-CippProtectedAppId { }
+    function Get-CIPPTable { }
+    function Get-CIPPAzDataTableEntity { }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Functions/Test-IsGuid.ps1')
     function Add-CIPPDbItem { param($TenantFilter, $Type, $Data, [switch]$AddCount, [switch]$ClearOnEmpty) }
 

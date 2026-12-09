@@ -872,6 +872,13 @@ Describe 'Test-CIPPAccess tenant group requests' {
             $Result[0] | Should -Be 't2'
         }
 
+        It 'keeps the required permission when a tenant group narrows the list' {
+            $Request = New-UserRequest -CIPPEndpoint 'ListUsers' -UserRoles @('scopedrole') -Query @{ tenantFilter = 'AllTenants' }
+            @(Test-CIPPAccess -Request $Request -TenantList -RequiredPermission 'CIPP.AppSettings.ReadWrite').Count | Should -Be 0
+            $Request.Query.tenantGroup = 'g1'
+            @(Test-CIPPAccess -Request $Request -TenantList -RequiredPermission 'CIPP.AppSettings.ReadWrite').Count | Should -Be 0
+        }
+
         It 'returns no tenants when none of the role''s tenants are in the group' {
             Mock Expand-CIPPTenantGroups { [pscustomobject]@{ addedFields = [pscustomobject]@{ customerId = 't7' } } }
             $Result = @(Test-CIPPAccess -Request (New-UserRequest -CIPPEndpoint 'ListUsers' -UserRoles @('scopedrole') -Query @{ tenantFilter = 'AllTenants'; tenantGroup = 'g1' }) -TenantList)
