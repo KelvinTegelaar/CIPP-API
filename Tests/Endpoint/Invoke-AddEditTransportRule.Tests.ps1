@@ -59,6 +59,17 @@ Describe 'Invoke-AddEditTransportRule empty conditions' {
         }
     }
 
+    It 'sends the schedule to Exchange as dates, not Unix seconds' {
+        $Request = New-RuleRequest '{"tenantFilter":"contoso.com","Name":"Tag","State":"Enabled","PrependSubject":"[EXT] ","ActivationDate":1765497600,"ExpiryDate":"2025-12-19T00:00:00Z"}'
+        $Response = Invoke-AddEditTransportRule -Request $Request -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 200
+        Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter {
+            $cmdlet -eq 'New-TransportRule' -and
+            $cmdParams.ActivationDate -eq [datetime]::new(2025, 12, 12, 0, 0, 0, [DateTimeKind]::Utc) -and
+            $cmdParams.ExpiryDate -eq [datetime]::new(2025, 12, 19, 0, 0, 0, [DateTimeKind]::Utc)
+        }
+    }
+
     It 'still enables a rule from the list page, which sends no conditions' {
         $Request = New-RuleRequest '{"tenantFilter":"contoso.com","ruleId":"abc","Name":"Tag","Enabled":"Enabled"}'
         $Response = Invoke-AddEditTransportRule -Request $Request -TriggerMetadata $null

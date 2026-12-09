@@ -42,7 +42,7 @@ BeforeAll {
         }
         function Invoke-ListUnpaged {
             param($Request, $TriggerMetadata)
-            try { $null = [string]::new('a', [int]::MaxValue) } catch { return (New-Response 500 @($_.Exception.Message)) }
+            try { $null = [byte[]]::new([int]::MaxValue) } catch { return (New-Response 500 @($_.Exception.Message)) }
         }
         function Invoke-ListEscapes {
             param($Request, $TriggerMetadata)

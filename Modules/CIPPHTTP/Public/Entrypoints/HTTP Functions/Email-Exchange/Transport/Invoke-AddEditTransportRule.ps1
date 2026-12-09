@@ -365,8 +365,13 @@ function Invoke-AddEditTransportRule {
             $locationValue = if ($SenderAddressLocation.value) { $SenderAddressLocation.value } else { $SenderAddressLocation }
             $ruleParams.Add('SenderAddressLocation', $locationValue)
         }
-        if ($null -ne $ActivationDate -and $ActivationDate -ne '') { $ruleParams.Add('ActivationDate', $ActivationDate) }
-        if ($null -ne $ExpiryDate -and $ExpiryDate -ne '') { $ruleParams.Add('ExpiryDate', $ExpiryDate) }
+        # The date picker sends Unix seconds, which Exchange would read as ticks from year 1
+        if ($null -ne $ActivationDate -and $ActivationDate -ne '') {
+            $ruleParams.Add('ActivationDate', ($ActivationDate -match '^\d+$' ? [DateTimeOffset]::FromUnixTimeSeconds([int64]$ActivationDate).UtcDateTime : ([DateTime]$ActivationDate).ToUniversalTime()))
+        }
+        if ($null -ne $ExpiryDate -and $ExpiryDate -ne '') {
+            $ruleParams.Add('ExpiryDate', ($ExpiryDate -match '^\d+$' ? [DateTimeOffset]::FromUnixTimeSeconds([int64]$ExpiryDate).UtcDateTime : ([DateTime]$ExpiryDate).ToUniversalTime()))
+        }
 
         # Condition parameters
         if ($null -ne $From -and $From.Count -gt 0) { $ruleParams.Add('From', $From) }
