@@ -37,20 +37,16 @@ function Set-CIPPBecReport {
         [ValidateSet('BEC', 'NHI')][string]$Kind = 'BEC'
     )
     $TablePrefix = if ($Kind -eq 'NHI') { 'Nhi' } else { 'Bec' }
-    $Lookup = Get-CIPPTenantLookup
-    $Tenant = $Lookup["$TenantFilter"]
-    $PartitionKey = if ($Tenant.customerId) { [string]$Tenant.customerId } else { [string]$TenantFilter }
+    $Keys = Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter
+    $PartitionKey = $Keys.Primary
 
     $Table = Get-CIPPTable -TableName "$($TablePrefix)Reports"
-    if (-not $Replace -and $Tenant.customerId) {
+    if (-not $Replace -and $Keys.Tenant.customerId) {
         $SafeCaseId = $CaseId -replace "'", "''"
         $Existing = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($PartitionKey -replace "'", "''")' and RowKey eq '$SafeCaseId'" -Property PartitionKey, RowKey | Select-Object -First 1
         if (-not $Existing) {
-            $Seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-            [void]$Seen.Add($PartitionKey)
-            foreach ($Candidate in @($Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter)) {
-                if (-not $Candidate -or -not $Seen.Add([string]$Candidate)) { continue }
-                $Legacy = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$(([string]$Candidate) -replace "'", "''")' and RowKey eq '$SafeCaseId'" -Property PartitionKey, RowKey | Select-Object -First 1
+            foreach ($LegacyKey in @($Keys.All | Select-Object -Skip 1)) {
+                $Legacy = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($LegacyKey -replace "'", "''")' and RowKey eq '$SafeCaseId'" -Property PartitionKey, RowKey | Select-Object -First 1
                 if ($Legacy) { $PartitionKey = [string]$Legacy.PartitionKey; break }
             }
         }

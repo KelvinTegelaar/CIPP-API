@@ -23,18 +23,11 @@ function Remove-CIPPBecReport {
         [ValidateSet('BEC', 'NHI')][string]$Kind = 'BEC'
     )
     $TablePrefix = if ($Kind -eq 'NHI') { 'Nhi' } else { 'Bec' }
-    $Lookup = Get-CIPPTenantLookup
-    $Tenant = $Lookup["$TenantFilter"]
-    $PartitionKeys = [System.Collections.Generic.List[string]]::new()
-    $SeenKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($Candidate in @($Tenant.customerId, $Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter)) {
-        if ($Candidate -and $SeenKeys.Add([string]$Candidate)) { $PartitionKeys.Add([string]$Candidate) }
-    }
 
     $SafeCaseId = $CaseId -replace "'", "''"
     $Table = Get-CIPPTable -TableName "$($TablePrefix)Reports"
     $Row = $null
-    foreach ($Key in $PartitionKeys) {
+    foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter).All) {
         $Row = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($Key -replace "'", "''")' and RowKey eq '$SafeCaseId'" | Select-Object -First 1
         if ($Row) { break }
     }

@@ -55,15 +55,9 @@ function Get-CIPPBecReport {
             Get-CIPPAzDataTableEntity @Table
         }
     } else {
-        $Tenant = $Lookup["$TenantFilter"]
-        $PartitionKeys = [System.Collections.Generic.List[string]]::new()
-        $SeenKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-        foreach ($Candidate in @($Tenant.customerId, $Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter)) {
-            if ($Candidate -and $SeenKeys.Add([string]$Candidate)) { $PartitionKeys.Add([string]$Candidate) }
-        }
         $Found = [System.Collections.Generic.List[object]]::new()
         $SeenCases = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-        foreach ($Key in $PartitionKeys) {
+        foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter -Lookup $Lookup).All) {
             $Clauses = [System.Collections.Generic.List[string]]::new()
             $Clauses.Add("PartitionKey eq '$($Key -replace "'", "''")'")
             foreach ($Extra in $ExtraClauses) { $Clauses.Add($Extra) }

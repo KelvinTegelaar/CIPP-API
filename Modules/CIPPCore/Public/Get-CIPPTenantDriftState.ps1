@@ -20,12 +20,11 @@ function Get-CIPPTenantDriftState {
         $Lookup
     )
 
-    $Tenant = $(try { ($Lookup ?? (Get-CIPPTenantLookup))[$TenantFilter] } catch { $null })
-    $PartitionKey = if ($Tenant.customerId) { "$($Tenant.customerId)" } else { $TenantFilter }
-    $Keys = @(@($PartitionKey, $Tenant.defaultDomainName, $Tenant.initialDomainName, $TenantFilter) | Where-Object { $_ } | Select-Object -Unique)
+    $Keys = $(try { Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter -Lookup $Lookup } catch { [PSCustomObject]@{ Primary = $TenantFilter; All = @($TenantFilter) } })
+    $PartitionKey = $Keys.Primary
 
     $Table = Get-CippTable -tablename 'tenantDrift'
-    $Rows = @(Get-CIPPAzDataTableEntity @Table -Filter (@($Keys | ForEach-Object { "PartitionKey eq '$_'" }) -join ' or '))
+    $Rows = @(Get-CIPPAzDataTableEntity @Table -Filter (@(foreach ($Key in $Keys.All) { "PartitionKey eq '$($Key -replace "'", "''")'" }) -join ' or '))
 
     $Rank = { param($Row) ($(if ("$($Row.Status)" -and "$($Row.Status)" -ne 'New') { 2 } else { 0 }) + $(if ("$($Row.PartitionKey)" -eq $PartitionKey) { 1 } else { 0 })) }
     $States = @{}
