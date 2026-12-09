@@ -35,7 +35,9 @@ function New-ExoRequest {
         [switch]$AsApp,
         [switch]$UseCertificate,
         # Emit each page as @{ Value } as it arrives instead of returning every page at the end
-        [switch]$StreamPages
+        [switch]$StreamPages,
+        # Send the body as given, for callers that have already filled in the tenant's variables
+        [switch]$SkipTextReplacement
     )
     if ((Get-AuthorisedRequest -TenantID $tenantid) -or $NoAuthCheck -eq $True) {
         if ($Compliance.IsPresent) {
@@ -59,7 +61,7 @@ function New-ExoRequest {
                 Parameters = $Params
             }
         }
-        $ExoBody = Get-CIPPTextReplacement -TenantFilter $tenantid -Text $ExoBody -EscapeForJson
+        if (-not $SkipTextReplacement) { $ExoBody = Get-CIPPTextReplacement -TenantFilter $tenantid -Text $ExoBody -EscapeForJson }
 
         $Tenant = @(Get-Tenants -IncludeErrors -TenantFilter $tenantid)[0]
         if (-not $Tenant -and $NoAuthCheck -eq $true) {

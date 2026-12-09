@@ -5,9 +5,9 @@ function Resolve-CIPPDlpTemplate {
     .DESCRIPTION
         Shared by the deploy and the drift compare, so both see the same values. The template is resolved as JSON, so a
         list variable that is an entry of a list becomes its entries. The advanced conditions and the other rule settings
-        stored as JSON text are resolved as JSON of their own first, and their percent signs are then written as \u0025
-        to protect them during the template pass. Microsoft's documented %%Name%% notification placeholders are left out
-        of the resolution. A template with no text shaped like a %token% is returned as it is.
+        stored as JSON text are resolved as JSON of their own first and are kept out of the template pass. Microsoft's
+        documented %%Name%% notification placeholders are left out of the resolution. A template with no text shaped like
+        a %token% is returned as it is.
 
         Throws an ArgumentException, before anything is written or graded, when a setting the template states through a
         variable says nothing once the variables are filled in, judged by the deploy's own conversion; when the mode is
@@ -45,15 +45,21 @@ function Resolve-CIPPDlpTemplate {
         }
         if ($InnerJson) { break }
     }
+    $InnerValues = [System.Collections.Generic.List[object]]::new()
     if ($InnerJson) {
         $Copy = [CIPP.CippJson]::ConvertFromJson($Json)
-        foreach ($Rule in @($Copy.RuleParams)) {
+        $CopyRules = @($Copy.RuleParams)
+        for ($Index = 0; $Index -lt $CopyRules.Count; $Index++) {
+            $Rule = $CopyRules[$Index]
             if ($null -eq $Rule) { continue }
             foreach ($Field in $JsonFields) {
                 $Value = $Rule.$Field
                 if ($Value -isnot [string] -or $Value -notmatch '^\s*[[{]' -or $Value -notmatch $TokenShape) { continue }
                 if ($Value.Contains('%%')) { $Value = $Value -replace $Placeholder, $EscapedPlaceholder }
-                $Rule.$Field = (Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text $Value -EscapeForJson).Replace('%', '\u0025')
+                $Value = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text $Value -EscapeForJson
+                $Marker = "{cipp-inner-$($InnerValues.Count)}"
+                $InnerValues.Add(@($Index, $Field, ($Value -replace $Placeholder.Replace('%', '\\u0025'), '%%$1%%'), $Marker))
+                $Rule.$Field = $Marker
             }
         }
         $Json = [CIPP.CippJson]::ToJson($Copy, 100) ?? (ConvertTo-Json -InputObject $Copy -Depth 100 -Compress)
@@ -64,6 +70,12 @@ function Resolve-CIPPDlpTemplate {
     $ResolvedRules = @($Resolved.RuleParams)
     if ($ResolvedRules.Count -ne $TemplateRules.Count) {
         throw [System.ArgumentException]::new("A variable changes the number of rules in the template from $($TemplateRules.Count) to $($ResolvedRules.Count) for this tenant. Use a List variable for several values, not a Collection or JSON variable.")
+    }
+    foreach ($Inner in $InnerValues) {
+        if ($ResolvedRules[$Inner[0]].($Inner[1]) -cne $Inner[3]) {
+            throw [System.ArgumentException]::new('A variable changes the rules in the template for this tenant. Use a List variable for several values, not a Collection or JSON variable.')
+        }
+        $ResolvedRules[$Inner[0]].($Inner[1]) = $Inner[2]
     }
 
     $EmptyList = '\[\s*\]'

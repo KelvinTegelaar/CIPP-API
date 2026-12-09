@@ -8,7 +8,7 @@ BeforeAll {
     }
     function New-ExoRequest {
         [CmdletBinding()]
-        param($tenantid, $cmdlet, $cmdParams, [switch]$Compliance, $useSystemMailbox)
+        param($tenantid, $cmdlet, $cmdParams, [switch]$Compliance, $useSystemMailbox, [switch]$SkipTextReplacement)
     }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
     function Get-CippException { param($Exception) [pscustomobject]@{ NormalizedError = "$Exception" } }
@@ -102,7 +102,7 @@ BeforeAll {
         $script:LivePolicy = $Policy
         $script:LiveRules = @($Rules)
         $script:Sent = [System.Collections.Generic.List[object]]::new()
-        Mock New-ExoRequest { $script:Sent.Add([pscustomobject]@{ Cmdlet = $cmdlet; Params = $cmdParams }) }
+        Mock New-ExoRequest { $script:Sent.Add([pscustomobject]@{ Tenant = $tenantid; Cmdlet = $cmdlet; Params = $cmdParams; Skip = $SkipTextReplacement.IsPresent }) }
         Mock New-ExoRequest { @($script:LivePolicy) } -ParameterFilter { $cmdlet -eq 'Get-DlpCompliancePolicy' }
         Mock New-ExoRequest { @($script:LiveRules) } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' }
     }
@@ -1877,8 +1877,9 @@ Describe 'DLP template variables' {
                 })
         }
         function Get-ExoBody {
-            param([string]$Cmdlet)
-            ConvertTo-Json -Depth 20 -Compress -InputObject @{ CmdletInput = @{ CmdletName = $Cmdlet; Parameters = $script:Sent.Where({ $_.Cmdlet -eq $Cmdlet })[0].Params } }
+            param([string]$Cmdlet, $Call = $script:Sent.Where({ $_.Cmdlet -eq $Cmdlet })[0])
+            $Body = ConvertTo-Json -Depth 20 -Compress -InputObject @{ CmdletInput = @{ CmdletName = $Cmdlet; Parameters = $Call.Params } }
+            if ($Call.Skip) { $Body } else { Get-CIPPTextReplacement -TenantFilter $Call.Tenant -Text $Body -EscapeForJson }
         }
         function Get-AdvancedRuleText {
             param([string]$Condition)
@@ -1949,7 +1950,7 @@ Describe 'DLP template variables' {
         $Rule.NotifyEmailCustomText | Should -BeExactly "Never send: $Word"
         $Body = Get-ExoBody 'New-DlpComplianceRule'
         Get-CIPPTextReplacement -TenantFilter 'contoso.com' -Text $Body -EscapeForJson | Should -BeExactly $Body
-        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = $Rule.AdvancedRule.Replace('\u0025', '%'); NotifyEmailCustomText = "Never send: $Word" })
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = $Rule.AdvancedRule; NotifyEmailCustomText = "Never send: $Word" })
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
     }
 
@@ -1994,8 +1995,7 @@ Describe 'DLP template variables' {
         $Template.RuleParams[0] | Add-Member -NotePropertyName ModifySubject -NotePropertyValue '{"ReplaceStrategy":"Prepend","SubjectText":"%subjecttag%"}'
         Set-LiveTenant -Policy $null -Rules @()
         Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
-        $Body = Get-CIPPTextReplacement -TenantFilter 'contoso.com' -Text (Get-ExoBody 'New-DlpComplianceRule') -EscapeForJson
-        $Sent = ($Body | ConvertFrom-Json).CmdletInput.Parameters.ModifySubject | ConvertFrom-Json
+        $Sent = ((Get-ExoBody 'New-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters.ModifySubject | ConvertFrom-Json
         $Sent.SubjectText | Should -BeExactly 'invoice-invoice-%subjecttag%'
         Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ ModifySubject = '{"ReplaceStrategy":"Prepend","SubjectText":"invoice-invoice-%subjecttag%"}' })
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
@@ -2079,6 +2079,132 @@ Describe 'DLP template variables' {
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
     }
 
+    It 'sends Microsoft''s notification placeholders as written when a custom variable has the same name: <Case>' -ForEach @(
+        @{ Case = 'no other variable'; Text = 'Owner: %%SiteAdmin%%. Sent by %%UserEmail%%.'; Expected = 'Owner: %%SiteAdmin%%. Sent by %%UserEmail%%.' }
+        @{ Case = 'beside a variable'; Text = 'Owner: %%SiteAdmin%%. Ask %alertmailbox%.'; Expected = 'Owner: %%SiteAdmin%%. Ask soc@contoso.com.' }
+    ) {
+        Use-TenantVariable @{ siteadmin = 'admin@contoso.com'; useremail = 'user@contoso.com'; alertmailbox = 'soc@contoso.com' }
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyEmailCustomText -NotePropertyValue $Text
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        ((Get-ExoBody 'New-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters.NotifyEmailCustomText | Should -BeExactly $Expected
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyEmailCustomText = 'Owner: the site admin.' })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
+        ((Get-ExoBody 'Set-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters.NotifyEmailCustomText | Should -BeExactly $Expected
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ NotifyEmailCustomText = $Expected })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+    }
+
+    It 'sends a value that still names a variable after resolution as resolved, on every write and on the rule read' {
+        Use-TenantVariable @{ dlptag = 'Fin-%dlptag%' }
+        $Name = 'DLP Fin-Fin-%dlptag%'
+        $Template = New-HandTemplate
+        $Template.Name = 'DLP %dlptag%'
+        $Template | Add-Member -NotePropertyName Comment -NotePropertyValue 'Owned by %dlptag%'
+        $Template.RuleParams[0] | Add-Member -NotePropertyName NotifyEmailCustomText -NotePropertyValue 'Tag %dlptag%'
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Policy = ((Get-ExoBody 'New-DlpCompliancePolicy') | ConvertFrom-Json).CmdletInput.Parameters
+        $Policy.Name | Should -BeExactly $Name
+        $Policy.Comment | Should -BeExactly 'Owned by Fin-Fin-%dlptag%'
+        $Rule = ((Get-ExoBody 'New-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters
+        $Rule.Policy | Should -BeExactly $Name
+        $Rule.NotifyEmailCustomText | Should -BeExactly 'Tag Fin-Fin-%dlptag%'
+        Set-LiveTenant -Policy (New-LivePolicy @{ Name = $Name; Comment = 'Owned by finance' }) -Rules @(New-LiveRule @{ ParentPolicyName = $Name; NotifyEmailCustomText = 'Tag finance' })
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
+        $Policy = ((Get-ExoBody 'Set-DlpCompliancePolicy') | ConvertFrom-Json).CmdletInput.Parameters
+        $Policy.Identity | Should -BeExactly $Name
+        $Policy.Comment | Should -BeExactly 'Owned by Fin-Fin-%dlptag%'
+        ((Get-ExoBody 'Set-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters.NotifyEmailCustomText | Should -BeExactly 'Tag Fin-Fin-%dlptag%'
+        Set-LiveTenant -Policy (New-LivePolicy @{ Name = $Name; Comment = 'Owned by Fin-Fin-%dlptag%' }) -Rules @(New-LiveRule @{ ParentPolicyName = $Name; NotifyEmailCustomText = 'Tag Fin-Fin-%dlptag%' })
+        Mock New-ExoRequest {
+            $Policy = ((Get-ExoBody $cmdlet ([pscustomobject]@{ Tenant = $tenantid; Params = $cmdParams; Skip = $SkipTextReplacement.IsPresent })) | ConvertFrom-Json).CmdletInput.Parameters.Policy
+            @($script:LiveRules).Where({ $_.ParentPolicyName -eq $Policy })
+        } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' }
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+    }
+
+    It 'reads a rule back after clearing a recipient condition by its name as resolved' {
+        Use-TenantVariable @{ dlptag = 'Fin-%dlptag%' }
+        $script:ReadBackName = 'Rule Fin-Fin-%dlptag%'
+        $Template = New-HandTemplate
+        $Template.RuleParams[0].Name = 'Rule %dlptag%'
+        $Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $true
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ Name = $script:ReadBackName; FromMemberOf = @('finance@contoso.com') })
+        Mock New-ExoRequest {
+            $Identity = ((Get-ExoBody $cmdlet ([pscustomobject]@{ Tenant = $tenantid; Params = $cmdParams; Skip = $SkipTextReplacement.IsPresent })) | ConvertFrom-Json).CmdletInput.Parameters.Identity
+            @(New-LiveRule @{ Name = $script:ReadBackName }).Where({ $_.Name -eq $Identity })
+        } -ParameterFilter { $cmdlet -eq 'Get-DlpComplianceRule' -and $cmdParams.Identity }
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeExactly "Updated DLP compliance policy 'Finance DLP' in contoso.com. Rules: updated rule '$($script:ReadBackName)'."
+    }
+
+    It 'sends an advanced rule and a rule setting stored as JSON text with plain percent signs' {
+        Use-TenantVariable @{ pattern = 'invoice'; company = 'Contoso'; policyname = 'replaced' }
+        $Escape = [string][char]92 + 'u0025'
+        $Template = New-HandTemplate
+        $Template.RuleParams[0] = [pscustomobject]@{
+            Name                = 'Finance Rule'
+            BlockAccess         = $true
+            ApplyHtmlDisclaimer = '{"DisclaimerText":"<table width=\"100%\"><tr><td>%company% %20b%</td></tr></table>","FallbackAction":"Wrap","Location":"Append"}'
+            AdvancedRule        = (Get-AdvancedRuleText '{"ConditionName":"SubjectContainsWords","Value":["%pattern%","100%","%20b%","%%PolicyName%%"]}')
+        }
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Wire = ((Get-ExoBody 'New-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters
+        $Wire.AdvancedRule.Contains($Escape) | Should -BeFalse
+        $Wire.ApplyHtmlDisclaimer.Contains($Escape) | Should -BeFalse
+        @(($Wire.AdvancedRule | ConvertFrom-Json).Condition.SubConditions[1].Value) | Should -Be @('invoice', '100%', '%20b%', '%%PolicyName%%')
+        ($Wire.ApplyHtmlDisclaimer | ConvertFrom-Json).DisclaimerText | Should -BeExactly '<table width="100%"><tr><td>Contoso %20b%</td></tr></table>'
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = $Wire.AdvancedRule; ApplyHtmlDisclaimer = $Wire.ApplyHtmlDisclaimer })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+    }
+
+    It 'puts each rule''s advanced rule and JSON text settings back on that rule' {
+        Use-TenantVariable @{ pattern = 'invoice'; company = 'Contoso'; policyname = 'replaced' }
+        $Template = New-HandTemplate
+        $Template.RuleParams = @(
+            [pscustomobject]@{ Name = 'Plain Rule'; SubjectContainsWords = @('payroll'); BlockAccess = $true }
+            [pscustomobject]@{ Name = 'Finance Rule'; BlockAccess = $true; ApplyHtmlDisclaimer = '{"DisclaimerText":"%company% confidential, 100% internal","FallbackAction":"Wrap","Location":"Append"}'; AdvancedRule = (Get-AdvancedRuleText '{"ConditionName":"SubjectContainsWords","Value":["%pattern%","%%PolicyName%%"]}') }
+        )
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Calls = $script:Sent.Where({ $_.Cmdlet -eq 'New-DlpComplianceRule' })
+        $Plain = $Calls.Where({ $_.Params.Name -eq 'Plain Rule' })[0].Params
+        @($Plain.SubjectContainsWords) | Should -Be @('payroll')
+        $Plain.ContainsKey('AdvancedRule') | Should -BeFalse
+        $Plain.ContainsKey('ApplyHtmlDisclaimer') | Should -BeFalse
+        $Wire = ((Get-ExoBody 'New-DlpComplianceRule' $Calls.Where({ $_.Params.Name -eq 'Finance Rule' })[0]) | ConvertFrom-Json).CmdletInput.Parameters
+        ($Wire.ApplyHtmlDisclaimer | ConvertFrom-Json).DisclaimerText | Should -BeExactly 'Contoso confidential, 100% internal'
+        @(($Wire.AdvancedRule | ConvertFrom-Json).Condition.SubConditions[1].Value) | Should -Be @('invoice', '%%PolicyName%%')
+    }
+
+    It 'refuses before any write, and does not grade, when collection variables move a rule that holds an advanced rule: <Case>' -ForEach @(
+        @{ Case = 'another rule shifts into its place'; Rules = @(
+                [ordered]@{ Name = 'Rule 0'; BlockAccess = $true; Comment = '%c0%' }
+                [ordered]@{ Name = 'Rule 1'; BlockAccess = $true; Word = '%w1%' }
+                [ordered]@{ Name = 'Rule 2'; BlockAccess = $true; Comment = '%c2%' }
+            ); Message = '*variable changes the rules in the template*' }
+        @{ Case = 'a rule copied onto another rule'; Rules = @(
+                [ordered]@{ Name = 'Rule 0'; Comment = '%c0%'; Word = '%w0%' }
+                [ordered]@{ Name = '%c2%'; BlockAccess = $true; Word = '%w1%' }
+            ); Message = "*setting 'Comment' of rule 'Rule 0' says nothing*" }
+    ) {
+        Use-TenantVariable @{ c0 = @(); c2 = @('Rule 2A', 'Rule 2B'); w0 = 'ONLY_RULE_0'; w1 = 'ONLY_RULE_1' }
+        foreach ($Name in 'c0', 'c2') { $script:VariableRows.Where({ $_.RowKey -eq $Name })[0].VariableType = 'collection' }
+        $Template = New-HandTemplate
+        $Template.RuleParams = @(foreach ($Rule in $Rules) {
+                $Copy = [ordered]@{}
+                foreach ($Key in $Rule.Keys) { if ($Key -eq 'Word') { $Copy.AdvancedRule = Get-AdvancedRuleText "{`"ConditionName`":`"SubjectContainsWords`",`"Value`":[`"$($Rule.Word)`"]}" } else { $Copy[$Key] = $Rule[$Key] } }
+                [pscustomobject]$Copy
+            })
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*$Message"
+        $script:Sent.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
+        Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule)
+        { Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template } | Should -Throw $Message -ExceptionType ([System.ArgumentException])
+    }
+
     It 'does not replace a resolved advanced rule a second time, and sends free text with a percent sign as written' {
         Use-TenantVariable @{ pattern = 'invoice-%pattern%' }
         $Template = New-HandTemplate
@@ -2088,8 +2214,9 @@ Describe 'DLP template variables' {
         $Rule = Get-SentRule 'New-DlpComplianceRule'
         $Rule.NotifyEmailCustomText | Should -BeExactly 'Up to 100% of the %20b% budget'
         @(($Rule.AdvancedRule | ConvertFrom-Json).Condition.SubConditions[1].Value) | Should -Be @('invoice-invoice-%pattern%')
-        $Body = Get-ExoBody 'New-DlpComplianceRule'
-        Get-CIPPTextReplacement -TenantFilter 'contoso.com' -Text $Body -EscapeForJson | Should -BeExactly $Body
+        $Wire = ((Get-ExoBody 'New-DlpComplianceRule') | ConvertFrom-Json).CmdletInput.Parameters
+        $Wire.NotifyEmailCustomText | Should -BeExactly 'Up to 100% of the %20b% budget'
+        @(($Wire.AdvancedRule | ConvertFrom-Json).Condition.SubConditions[1].Value) | Should -Be @('invoice-invoice-%pattern%')
         Set-LiveTenant -Policy (New-LivePolicy) -Rules @(New-LiveRule @{ IsAdvancedRule = $true; AdvancedRule = (Get-AdvancedRuleText '{"ConditionName":"SubjectContainsWords","Value":["invoice-invoice-%pattern%"]}'); NotifyEmailCustomText = 'Up to 100% of the %20b% budget' })
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
     }

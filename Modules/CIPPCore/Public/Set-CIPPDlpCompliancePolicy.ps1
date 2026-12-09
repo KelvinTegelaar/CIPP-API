@@ -46,7 +46,6 @@ function Set-CIPPDlpCompliancePolicy {
     try {
         $Template = Resolve-CIPPDlpTemplate -Template $Template -TenantFilter $TenantFilter
         $PolicyName = $Template.Name
-        $JsonFields = @('AdvancedRule'; $Fields.HashtableRule)
         $PolicyParams = ConvertTo-CIPPDlpPolicyParams -Source $Template -ErrorAction Stop
         # Pull the location fields too so re-deploys can diff against what the policy already has.
         $ExistingPolicies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -cmdParams @{ IncludeExtendedProperties = $true } -Compliance -ErrorAction Stop
@@ -107,12 +106,6 @@ function Set-CIPPDlpCompliancePolicy {
         foreach ($Rule in $RuleList) {
             $RuleIndex++
             $RuleHash = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults
-            foreach ($Field in $JsonFields) {
-                $Value = $RuleHash[$Field]
-                if ($Value -is [string] -and $Value -match '^\s*[[{]' -and $Value -match '%[^%\s"]+%') {
-                    $RuleHash[$Field] = $Value.Replace('%', '\u0025')
-                }
-            }
             $RuleHash['Policy'] = $PolicyName
             $RuleName = if ($RuleHash.ContainsKey('Name') -and -not [string]::IsNullOrWhiteSpace([string]$RuleHash['Name'])) {
                 $RuleHash['Name']
@@ -234,11 +227,11 @@ function Set-CIPPDlpCompliancePolicy {
             }
             if ($DeltaParams.Count -gt 0) {
                 $SetParams = ConvertTo-CIPPComplianceSetParams -Params $DeltaParams -Identity $PolicyName -AddPrefixFields $LocationFields
-                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-DlpCompliancePolicy' -cmdParams $SetParams -Compliance -useSystemMailbox $true -ErrorAction Stop
+                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-DlpCompliancePolicy' -cmdParams $SetParams -Compliance -useSystemMailbox $true -SkipTextReplacement -ErrorAction Stop
                 $PolicyAction = "Updated DLP compliance policy '$PolicyName' in $TenantFilter."
             }
         } else {
-            $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-DlpCompliancePolicy' -cmdParams $PolicyParams -Compliance -useSystemMailbox $true -ErrorAction Stop
+            $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-DlpCompliancePolicy' -cmdParams $PolicyParams -Compliance -useSystemMailbox $true -SkipTextReplacement -ErrorAction Stop
             $PolicyAction = "Created DLP compliance policy '$PolicyName' in $TenantFilter."
         }
 
@@ -247,7 +240,7 @@ function Set-CIPPDlpCompliancePolicy {
         $TipMessage = "because Microsoft keeps either the tip text or its translations when a rule is changed, not both; delete the rule and deploy again"
         foreach ($Plan in $RulePlans) {
             if (-not $Plan.Update) {
-                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-DlpComplianceRule' -cmdParams $Plan.Params -Compliance -useSystemMailbox $true -ErrorAction Stop
+                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-DlpComplianceRule' -cmdParams $Plan.Params -Compliance -useSystemMailbox $true -SkipTextReplacement -ErrorAction Stop
                 $RulesWritten++
                 $RuleActions.Add("created rule '$($Plan.Name)'")
                 continue
@@ -255,13 +248,13 @@ function Set-CIPPDlpCompliancePolicy {
             if ($Plan.Write) {
                 $SetRuleHash = ConvertTo-CIPPComplianceSetParams -Params $Plan.Params -Identity $Plan.Name
                 $SetRuleHash.Remove('Policy') | Out-Null
-                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-DlpComplianceRule' -cmdParams $SetRuleHash -Compliance -useSystemMailbox $true -ErrorAction Stop
+                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-DlpComplianceRule' -cmdParams $SetRuleHash -Compliance -useSystemMailbox $true -SkipTextReplacement -ErrorAction Stop
                 $RulesWritten++
                 $ReadBackFailure = $null
                 $NotCleared = @(if ($Plan.RecipientClears.Count -gt 0) {
                         try {
                             $ReadBackRule = $null
-                            foreach ($Candidate in New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -cmdParams @{ Identity = $Plan.Name } -Compliance -ErrorAction Stop) {
+                            foreach ($Candidate in New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -cmdParams @{ Identity = $Plan.Name } -Compliance -SkipTextReplacement -ErrorAction Stop) {
                                 if ($Candidate.Name -eq $Plan.Name) { $ReadBackRule = $Candidate; break }
                             }
                             if (-not $ReadBackRule) { throw 'Purview did not return the updated rule.' }

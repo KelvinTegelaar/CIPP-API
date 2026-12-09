@@ -234,7 +234,7 @@ function Compare-CIPPDlpCompliancePolicy {
     }
 
     if (-not $PSBoundParameters.ContainsKey('LiveRules')) {
-        $LiveRules = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -cmdParams @{ Policy = $PolicyName } -Compliance -ErrorAction Stop)
+        $LiveRules = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -cmdParams @{ Policy = $PolicyName } -Compliance -SkipTextReplacement -ErrorAction Stop)
     }
     $PendingDeletionRules = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $LiveRules = @(foreach ($Rule in @($LiveRules)) {
