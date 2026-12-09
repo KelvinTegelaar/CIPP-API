@@ -177,7 +177,7 @@ function Get-TenantGroups {
         }
 
         $FinalResults = $Results | Sort-Object Name
-        $script:TenantGroupsResultCache[$CacheKey] = $FinalResults
+        if ($null -eq $AllowedTenants) { $script:TenantGroupsResultCache[$CacheKey] = $FinalResults }
         return @(& $ApplyScope $FinalResults)
     } else {
         # Return full group details with members
@@ -218,7 +218,7 @@ function Get-TenantGroups {
         }
 
         $FinalResults = $Results | Sort-Object Name
-        $script:TenantGroupsResultCache[$CacheKey] = $FinalResults
+        if ($null -eq $AllowedTenants) { $script:TenantGroupsResultCache[$CacheKey] = $FinalResults }
         return @(& $ApplyScope $FinalResults)
     }
 }

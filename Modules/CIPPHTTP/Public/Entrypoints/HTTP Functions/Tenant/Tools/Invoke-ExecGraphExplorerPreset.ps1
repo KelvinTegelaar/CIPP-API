@@ -14,12 +14,13 @@ function Invoke-ExecGraphExplorerPreset {
     $Username = ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails
 
     $Action = $Request.Body.action ?? ''
+    if ($Action -isnot [string]) { $Action = '' }
 
     Write-Information ($Request.Body | ConvertTo-Json -Depth 10)
 
     switch ($Action) {
         'Copy' {
-            $Id = $Request.Body.preset.id ? $Request.Body.preset.id : (New-Guid).Guid
+            $Id = (New-Guid).Guid
         }
         'Save' {
             $Id = $Request.Body.preset.id

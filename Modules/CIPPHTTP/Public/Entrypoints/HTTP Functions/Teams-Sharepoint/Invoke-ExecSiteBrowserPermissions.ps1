@@ -437,7 +437,7 @@ function Invoke-ExecSiteBrowserPermissions {
         $ErrorMessage = Get-CippException -Exception $_
         $Result = "Failed to run Action '$Action'. Error: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $TenantFilter -message $Result -sev Error -LogData $ErrorMessage
-        $StatusCode = $Outcome.Status ?? [HttpStatusCode]::InternalServerError
+        $StatusCode = $Outcome.Status ?? (Get-CippErrorStatusCode -ErrorRecord $_)
     }
 
     return ([HttpResponseContext]@{

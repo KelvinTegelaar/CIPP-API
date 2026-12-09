@@ -24,6 +24,10 @@ function Resolve-CIPPSharePointRestContext {
     )
 
     $NormalizedSiteUrl = $SiteUrl.TrimEnd('/')
+    # Read from the text, decoded once: [uri] folds '..' and turns '\' into '/' before either can be seen.
+    if ([uri]::UnescapeDataString($NormalizedSiteUrl) -match '[\\?#]|/(\.\.?|_(api|vti_bin)(?![A-Za-z0-9_-])[^/]*)(/|$)') {
+        throw [System.ArgumentException]::new("'$SiteUrl' is not a site URL.")
+    }
     $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $NormalizedSiteUrl
     $Scope = "$($SharePointInfo.SharePointUrl)/.default"
     # Fail here rather than at the first request, so callers never build on a foreign site URL.

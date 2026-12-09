@@ -44,9 +44,9 @@ function Get-CIPPMSPAppInstallCommand {
         if ($Value -is [string]) {
             $Resolved = $Value
         } elseif ($Value -is [System.Collections.IDictionary]) {
-            $Resolved = [string]$Value[$Tenant.customerId]
+            $Resolved = [string]($Value[$Tenant.customerId] ?? $Value['AllTenants'])
         } elseif ($Value -is [pscustomobject]) {
-            $Resolved = [string]$Value.$($Tenant.customerId)
+            $Resolved = [string]($Value.$($Tenant.customerId) ?? $Value.AllTenants)
         } else {
             $Resolved = [string]$Value
         }
@@ -82,7 +82,7 @@ function Get-CIPPMSPAppInstallCommand {
             $uninstallCommandLine = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1'
         }
         'NCentral' {
-            $NCentralPackage = ConvertTo-CIPPSafePwshArg -Value ([string]$PackageName)
+            $NCentralPackage = ConvertTo-CIPPSafePwshArg -Value (Resolve-MSPValue $PackageName)
             $installCommandLine = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -InstallParam $NCentralPackage"
             $uninstallCommandLine = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1'
         }

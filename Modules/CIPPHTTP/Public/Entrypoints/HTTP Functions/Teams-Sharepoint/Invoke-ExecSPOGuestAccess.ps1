@@ -50,12 +50,12 @@ function Invoke-ExecSPOGuestAccess {
     }
 
     try {
-        $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
-        $Scope = "$($SharePointInfo.SharePointUrl)/.default"
+        $RestContext = Resolve-CIPPSharePointRestContext -TenantFilter $TenantFilter -SiteUrl $SiteUrl
+        $Scope = $RestContext.Scope
         $VerboseHeaders = @{ Accept = 'application/json;odata=verbose' }
 
         # Resolve the user first: confirms they exist on this site and are a guest.
-        $SpUser = New-GraphGetRequest -uri "$SiteUrl/_api/web/SiteUsers/GetById(@a)?@a=$SiteUserId&`$select=Id,Title,Email,LoginName,Expiration,IsShareByEmailGuestUser,IsEmailAuthenticationGuestUser" -tenantid $TenantFilter -scope $Scope -extraHeaders @{ Accept = 'application/json;odata=nometadata' } -UseCertificate -AsApp $true
+        $SpUser = New-GraphGetRequest -uri "$($RestContext.BaseUri)/web/SiteUsers/GetById(@a)?@a=$SiteUserId&`$select=Id,Title,Email,LoginName,Expiration,IsShareByEmailGuestUser,IsEmailAuthenticationGuestUser" -tenantid $TenantFilter -scope $Scope -extraHeaders @{ Accept = 'application/json;odata=nometadata' } -UseCertificate -AsApp $true
         if (-not $SpUser) {
             throw [System.Management.Automation.ItemNotFoundException]::new("User $SiteUserId was not found on $SiteUrl.")
         }
@@ -72,13 +72,13 @@ function Invoke-ExecSPOGuestAccess {
                     Expiration = $NewExpiry
                 } | ConvertTo-Json -Compress
 
-                $null = New-GraphPOSTRequest -uri "$SiteUrl/_api/web/SiteUsers/GetById(@a)?@a=$SiteUserId" -tenantid $TenantFilter -scope $Scope -AsApp $true -UseCertificate -type 'POST' -body $Body -contentType 'application/json;odata=verbose' -AddedHeaders ($VerboseHeaders + @{ 'X-HTTP-Method' = 'PATCH' })
+                $null = New-GraphPOSTRequest -uri "$($RestContext.BaseUri)/web/SiteUsers/GetById(@a)?@a=$SiteUserId" -tenantid $TenantFilter -scope $Scope -AsApp $true -UseCertificate -type 'POST' -body $Body -contentType 'application/json;odata=verbose' -AddedHeaders ($VerboseHeaders + @{ 'X-HTTP-Method' = 'PATCH' })
 
                 $Previous = if ($SpUser.Expiration) { $SpUser.Expiration } else { 'none' }
                 $Results = "Extended $Who on $SiteUrl until $NewExpiry (was: $Previous)."
             }
             'Expire' {
-                $null = New-GraphPOSTRequest -uri "$SiteUrl/_api/web/SiteUsers/GetById(@a)/Expire?@a=$SiteUserId" -tenantid $TenantFilter -scope $Scope -AsApp $true -UseCertificate -type 'POST' -body '' -contentType 'application/json;odata=verbose' -AddedHeaders $VerboseHeaders
+                $null = New-GraphPOSTRequest -uri "$($RestContext.BaseUri)/web/SiteUsers/GetById(@a)/Expire?@a=$SiteUserId" -tenantid $TenantFilter -scope $Scope -AsApp $true -UseCertificate -type 'POST' -body '' -contentType 'application/json;odata=verbose' -AddedHeaders $VerboseHeaders
 
                 $Results = "Expired access for $Who on $SiteUrl. Entra account and other sites unchanged."
             }

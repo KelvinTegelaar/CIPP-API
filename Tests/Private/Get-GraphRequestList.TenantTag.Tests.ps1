@@ -88,11 +88,11 @@ Describe 'Get-GraphRequestList -JsonPages' {
 
     It 'looks each tenant up once across pages and attaches what it found' {
         Mock -CommandName New-GraphGetRequest -MockWith {
-            [PSCustomObject]@{ value = @([PSCustomObject]@{ id = '1'; tenantId = 'T1' }, [PSCustomObject]@{ id = '2'; tenantId = 'T2' }) }
-            [PSCustomObject]@{ value = @([PSCustomObject]@{ id = '3'; tenantId = 't1' }, [PSCustomObject]@{ id = '4'; tenantId = 'T3' }) }
+            [PSCustomObject]@{ value = @([PSCustomObject]@{ id = '1'; tenantId = 'AAAAAAAA-0000-0000-0000-000000000001' }, [PSCustomObject]@{ id = '2'; tenantId = 'AAAAAAAA-0000-0000-0000-000000000002' }) }
+            [PSCustomObject]@{ value = @([PSCustomObject]@{ id = '3'; tenantId = 'aaaaaaaa-0000-0000-0000-000000000001' }, [PSCustomObject]@{ id = '4'; tenantId = 'AAAAAAAA-0000-0000-0000-000000000003' }) }
         }
         Mock -CommandName New-GraphBulkRequest -MockWith {
-            foreach ($Request in $Requests) { if ($Request.id -ne 'T3') { [PSCustomObject]@{ id = $Request.id; body = [PSCustomObject]@{ displayName = "Name $($Request.id)" } } } }
+            foreach ($Request in $Requests) { if ($Request.id -notlike '*3') { [PSCustomObject]@{ id = $Request.id; body = [PSCustomObject]@{ displayName = "Name T$($Request.id[-1])" } } } }
         }
 
         $Records = Get-GraphRequestList -TenantFilter 'contoso.com' -Endpoint 'contracts' -SkipCache -JsonPages -ReverseTenantLookup | ForEach-Object { $_ | ConvertFrom-Json }
@@ -101,7 +101,41 @@ Describe 'Get-GraphRequestList -JsonPages' {
         $Records[3].TenantInfo | Should -BeNullOrEmpty
         $Records[0].PSObject.Properties.Name[0] | Should -Be 'TenantInfo'
         Should -Invoke New-GraphBulkRequest -Times 2
-        Should -Invoke New-GraphBulkRequest -Times 1 -ParameterFilter { @($Requests.id) -join ',' -eq 'T3' }
+        Should -Invoke New-GraphBulkRequest -Times 1 -ParameterFilter { @($Requests.id) -join ',' -eq 'AAAAAAAA-0000-0000-0000-000000000003' }
+    }
+}
+
+Describe 'Get-GraphRequestList -ReverseTenantLookup' {
+    BeforeEach {
+        Mock -CommandName New-GraphBulkRequest -MockWith {
+            foreach ($Request in $Requests) { [PSCustomObject]@{ id = $Request.id; body = [PSCustomObject]@{ displayName = "Name $($Request.id)" } } }
+        }
+    }
+
+    It 'looks up only values that are tenant ids, written as plain GUIDs' {
+        Mock -CommandName New-GraphGetRequest -MockWith {
+            [PSCustomObject]@{ id = '1'; tenantId = 'aaaaaaaa-0000-0000-0000-000000000001' }
+            [PSCustomObject]@{ id = '2'; tenantId = '{AAAAAAAA-0000-0000-0000-000000000002}' }
+            [PSCustomObject]@{ id = '3'; tenantId = '/../../users?$select=x&y=' }
+        }
+
+        $Records = @(Get-GraphRequestList -TenantFilter 'contoso.com' -Endpoint 'contracts' -SkipCache -ReverseTenantLookup)
+
+        $Records.TenantInfo.displayName | Should -Be @('Name aaaaaaaa-0000-0000-0000-000000000001', 'Name {AAAAAAAA-0000-0000-0000-000000000002}')
+        $Records[2].TenantInfo | Should -BeNullOrEmpty
+        Should -Invoke New-GraphBulkRequest -Times 1 -Exactly -ParameterFilter {
+            @($Requests.url) -join ',' -ceq "tenantRelationships/findTenantInformationByTenantId(tenantId='aaaaaaaa-0000-0000-0000-000000000001'),tenantRelationships/findTenantInformationByTenantId(tenantId='aaaaaaaa-0000-0000-0000-000000000002')"
+        }
+    }
+
+    It 'sends no lookup when no value is a tenant id' {
+        Mock -CommandName New-GraphGetRequest -MockWith { [PSCustomObject]@{ id = '1'; tenantId = 'contoso.com' } }
+
+        $Records = @(Get-GraphRequestList -TenantFilter 'contoso.com' -Endpoint 'contracts' -SkipCache -ReverseTenantLookup)
+
+        $Records[0].PSObject.Properties.Name[0] | Should -Be 'TenantInfo'
+        $Records[0].TenantInfo | Should -BeNullOrEmpty
+        Should -Invoke New-GraphBulkRequest -Times 0 -Exactly
     }
 }
 

@@ -70,20 +70,16 @@ function New-CIPPIntuneAppDeployment {
         $PackageNameArg = ConvertTo-CIPPSafePwshArg -Value $PackageName
         $IntuneBody.installCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Install.ps1 -InstallChoco -Packagename $PackageNameArg"
         if ($AppConfig.customrepo) {
-            $CustomRepoArg = ConvertTo-CIPPSafePwshArg -Value ([string]$AppConfig.CustomRepo)
+            $CustomRepoArg = ConvertTo-CIPPSafePwshArg -Value (Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text ([string]$AppConfig.CustomRepo))
             $IntuneBody.installCommandLine = $IntuneBody.installCommandLine + " -CustomRepo $CustomRepoArg"
         }
         if ($AppConfig.customArguments) {
-            $CustomArgumentsArg = ConvertTo-CIPPSafePwshArg -Value ([string]$AppConfig.customArguments)
+            $CustomArgumentsArg = ConvertTo-CIPPSafePwshArg -Value (Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text ([string]$AppConfig.customArguments))
             $IntuneBody.installCommandLine = $IntuneBody.installCommandLine + " -CustomArguments $CustomArgumentsArg"
         }
         $IntuneBody.UninstallCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Uninstall.ps1 -Packagename $PackageNameArg"
         $IntuneBody.detectionRules[0].path = "$($ENV:SystemDrive)\programdata\chocolatey\lib"
         $IntuneBody.detectionRules[0].fileOrFolderName = $PackageName
-
-        if ($IntuneBody.installCommandLine -match '%') {
-            $IntuneBody.installCommandLine = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text $IntuneBody.installCommandLine
-        }
     }
 
     # Build IntuneBody from raw config if not pre-built (template/standard path). MSP apps store
@@ -163,7 +159,7 @@ function New-CIPPIntuneAppDeployment {
             }
             if ($AppConfig.Applicationname) { $Params.DisplayName = $AppConfig.Applicationname }
 
-            $NewApp = Add-CIPPPackagedApplication @Params
+            $NewApp = Add-CIPPPackagedApplication @Params -KeepCommandLines
         }
         'MSPApp' {
             $EncryptionInfo = @{
@@ -186,7 +182,7 @@ function New-CIPPIntuneAppDeployment {
             }
             if ($AppConfig.Applicationname) { $Params.DisplayName = $AppConfig.Applicationname }
 
-            $NewApp = Add-CIPPPackagedApplication @Params
+            $NewApp = Add-CIPPPackagedApplication @Params -KeepCommandLines
         }
         'Win32ScriptApp' {
             $Properties = @{

@@ -125,6 +125,53 @@ Describe 'Get-TenantGroups for a role that reaches all tenants except a blocked 
         @($Groups[0].Members) | Should -BeNullOrEmpty
     }
 
+    Context 'when the tenant list follows the caller scope' {
+        BeforeEach {
+            Mock Get-Tenants {
+                $Scope = $script:CippAllowedTenantsStorage.Value
+                foreach ($Tenant in @(
+                        [pscustomobject]@{ customerId = 't-allowed'; displayName = 'Allowed Co'; defaultDomainName = 'allowed.example' }
+                        [pscustomobject]@{ customerId = 't-blocked'; displayName = 'Partner Co'; defaultDomainName = 'partner.example' }
+                    )) {
+                    if (($null -eq $Scope -or $Scope -contains $Tenant.customerId) -and (-not $TenantFilter -or $TenantFilter -eq $Tenant.customerId)) { $Tenant }
+                }
+            }
+        }
+
+        It 'does not keep a result built under a tenant scope for the next caller' {
+            Set-Scope @() @('t-allowed') $true
+            @((Get-TenantGroups -GroupId 'g-mixed').Members.customerId) | Should -Be @('t-allowed')
+            Get-TenantGroups -TenantFilter 't-blocked' | Should -BeNullOrEmpty
+            Set-Scope $null $null $null
+            @((Get-TenantGroups -GroupId 'g-mixed').Members.customerId | Sort-Object) | Should -Be @('t-allowed', 't-blocked')
+            @(Get-TenantGroups -TenantFilter 't-blocked').Name | Should -Be @('Blocked only', 'Mixed')
+            Set-Scope @() @('t-allowed') $true
+            @((Get-TenantGroups -GroupId 'g-mixed').Members.customerId) | Should -Be @('t-allowed')
+        }
+
+        It 'does not keep the group list built for <Caller>' -ForEach @(
+            @{ Caller = 'a tenant-limited caller'; ScopeGroups = @(); ScopeTenants = @('t-allowed'); ByTenant = $true; Names = @('Allowed only', 'Mixed') }
+            @{ Caller = 'a caller entitled to no tenants'; ScopeGroups = @(); ScopeTenants = @(); ByTenant = $true; Names = @() }
+            @{ Caller = 'a caller viewing through a tenant group'; ScopeGroups = $null; ScopeTenants = @('t-allowed'); ByTenant = $false; Names = @('Allowed only', 'Blocked only', 'Mixed') }
+        ) {
+            Set-Scope $ScopeGroups $ScopeTenants $ByTenant
+            $Seen = @(Get-TenantGroups)
+            $Seen.Name | Should -Be $Names
+            $Seen.Members.customerId | Should -Not -Contain 't-blocked'
+            Set-Scope $null $null $null
+            @(@(Get-TenantGroups).Where({ $_.Id -eq 'g-mixed' }).Members.customerId | Sort-Object) | Should -Be @('t-allowed', 't-blocked')
+        }
+
+        It 'does not keep a rebuild made under a tenant scope over a full result' {
+            Set-Scope $null $null $null
+            $null = Get-TenantGroups
+            Set-Scope @() @('t-allowed') $true
+            @(@(Get-TenantGroups -SkipCache).Where({ $_.Id -eq 'g-mixed' }).Members.customerId) | Should -Be @('t-allowed')
+            Set-Scope $null $null $null
+            @(@(Get-TenantGroups).Where({ $_.Id -eq 'g-mixed' }).Members.customerId | Sort-Object) | Should -Be @('t-allowed', 't-blocked')
+        }
+    }
+
     It 'never serves a <First> result to a <Second> caller from the result cache' -ForEach @(
         @{ First = 'wide'; Second = 'narrow' }
         @{ First = 'narrow'; Second = 'wide' }

@@ -99,9 +99,13 @@ function Invoke-ExecCustomData {
                     $StatusCode = [HttpStatusCode]::BadRequest
                     throw 'Schema ID is missing in the request body.'
                 }
+                if ($SchemaId -notmatch '^[\w-]+\z') {
+                    $StatusCode = [HttpStatusCode]::BadRequest
+                    throw 'Schema ID can only contain letters, numbers, underscores and hyphens.'
+                }
 
                 # Retrieve the schema extension entity
-                $SchemaEntity = Get-CIPPAzDataTableEntity @CustomDataTable -Filter "PartitionKey eq 'SchemaExtension'" | Where-Object { $SchemaId -match $_.RowKey }
+                $SchemaEntity = Get-CIPPAzDataTableEntity @CustomDataTable -Filter "PartitionKey eq 'SchemaExtension'" | Where-Object { ($_.JSON | ConvertFrom-Json).id -ceq $SchemaId }
                 if (!$SchemaEntity) {
                     $StatusCode = [HttpStatusCode]::NotFound
                     throw "Schema extension with ID '$SchemaId' not found."
@@ -117,6 +121,8 @@ function Invoke-ExecCustomData {
                 try {
                     $null = New-GraphPOSTRequest -Type DELETE -Uri "https://graph.microsoft.com/v1.0/schemaExtensions/$SchemaId" -AsApp $true -NoAuthCheck $true -tenantid $env:TenantID -Verbose
                 } catch {
+                    $GraphErrorCode = try { ([string]$_.Exception.Data['RawErrorBody'] | ConvertFrom-Json -ErrorAction Stop).error.code } catch { $null }
+                    if ($GraphErrorCode -notin 'Request_ResourceNotFound', 'ResourceNotFound') { throw }
                     Write-Warning "Schema extension '$SchemaId' not found in Microsoft Graph."
                 }
 
@@ -370,10 +376,14 @@ function Invoke-ExecCustomData {
         'DeleteDirectoryExtension' {
             try {
                 $ExtensionName = $Request.Body.name
-                $ExtensionId = $Request.Body.id
+                $ExtensionId = [guid]::Empty
                 if (!$ExtensionName) {
                     $StatusCode = [HttpStatusCode]::BadRequest
                     throw 'Extension name is missing in the request body.'
+                }
+                if (-not [guid]::TryParse([string]$Request.Body.id, [ref]$ExtensionId)) {
+                    $StatusCode = [HttpStatusCode]::BadRequest
+                    throw 'Extension ID is missing or is not a valid object ID.'
                 }
                 $AppId = $env:ApplicationID # Replace with your application ID
                 $Uri = "https://graph.microsoft.com/beta/applications(appId='$AppId')/extensionProperties/$ExtensionId"

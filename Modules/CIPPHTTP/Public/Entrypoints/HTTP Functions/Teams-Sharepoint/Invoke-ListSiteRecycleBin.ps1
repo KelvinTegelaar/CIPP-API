@@ -59,7 +59,7 @@ function Invoke-ListSiteRecycleBin {
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
         $Body = "Failed to list the recycle bin for $($SiteUrl): $($ErrorMessage.NormalizedError)"
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{

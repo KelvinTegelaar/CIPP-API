@@ -80,7 +80,7 @@ Describe 'Instance-wide settings actions' {
             @{ Name = 'adding a schema property'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'AddSchemaProperty' }; Body = $CustomData }
             @{ Name = 'changing a schema state'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'ChangeSchemaState' }; Body = $CustomData }
             @{ Name = 'adding a directory extension'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'AddDirectoryExtension' }; Body = $CustomData }
-            @{ Name = 'deleting a directory extension'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'DeleteDirectoryExtension' }; Body = $CustomData }
+            @{ Name = 'deleting a directory extension'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'DeleteDirectoryExtension' }; Body = @{ id = $KeyId; name = 'a' } }
             @{ Name = 'saving a custom data mapping'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'AddEditMapping' }; Body = $CustomData }
             @{ Name = 'deleting a custom data mapping'; Endpoint = 'ExecCustomData'; Query = @{ Action = 'DeleteMapping' }; Body = $CustomData }
             @{ Name = 'creating a CIPP backup'; Endpoint = 'ExecRunBackup' }

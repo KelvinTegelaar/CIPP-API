@@ -43,7 +43,7 @@ function Invoke-ExecDeleteRecycleBinItems {
         $ErrorMessage = Get-CippException -Exception $_
         $Results = "Failed to delete recycle bin items on $($SiteUrl): $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $TenantFilter -message $Results -sev Error -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{

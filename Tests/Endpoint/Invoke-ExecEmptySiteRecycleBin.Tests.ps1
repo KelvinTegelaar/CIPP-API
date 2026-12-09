@@ -33,6 +33,7 @@ BeforeAll {
     # Like the real helper, read the message from the ErrorRecord's exception.
     function Get-CippException { param($Exception) [PSCustomObject]@{ NormalizedError = $Exception.Exception.Message } }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippBulkStatusCode.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
 
     . $ExecPath
     . $SummaryPath

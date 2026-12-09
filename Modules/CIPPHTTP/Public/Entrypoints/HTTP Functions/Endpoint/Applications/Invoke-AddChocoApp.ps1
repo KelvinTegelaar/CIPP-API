@@ -45,15 +45,6 @@ function Invoke-AddChocoApp {
     $intuneBody.installExperience.runAsAccount = if ($ChocoApp.InstallAsSystem) { 'system' } else { 'user' }
     $intuneBody.installExperience.deviceRestartBehavior = if ($ChocoApp.DisableRestart) { 'suppress' } else { 'allow' }
     $PackageNameArg = ConvertTo-CIPPSafePwshArg -Value $PackageName
-    $intuneBody.installCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Install.ps1 -InstallChoco -Packagename $PackageNameArg"
-    if ($ChocoApp.customrepo) {
-        $CustomRepoArg = ConvertTo-CIPPSafePwshArg -Value ([string]$ChocoApp.CustomRepo)
-        $intuneBody.installCommandLine = $intuneBody.installCommandLine + " -CustomRepo $CustomRepoArg"
-    }
-    if ($ChocoApp.customArguments) {
-        $CustomArgumentsArg = ConvertTo-CIPPSafePwshArg -Value ([string]$ChocoApp.customArguments)
-        $intuneBody.installCommandLine = $intuneBody.installCommandLine + " -CustomArguments $CustomArgumentsArg"
-    }
     $intuneBody.UninstallCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Uninstall.ps1 -Packagename $PackageNameArg"
     $intuneBody.detectionRules[0].path = "$($ENV:SystemDrive)\programdata\chocolatey\lib"
     $intuneBody.detectionRules[0].fileOrFolderName = $PackageName
@@ -64,13 +55,30 @@ function Invoke-AddChocoApp {
         try {
             # Apply CIPP text replacement for tenant-specific variables
             $TenantIntuneBody = $intuneBody | ConvertTo-Json -Depth 15 | ConvertFrom-Json
-            if ($TenantIntuneBody.installCommandLine -match '%') {
-                $TenantIntuneBody.installCommandLine = Get-CIPPTextReplacement -TenantFilter $Tenant -Text $TenantIntuneBody.installCommandLine
+            $TenantIntuneBody.installCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Install.ps1 -InstallChoco -Packagename $PackageNameArg"
+            if ($ChocoApp.customrepo) {
+                $CustomRepoArg = ConvertTo-CIPPSafePwshArg -Value (Get-CIPPTextReplacement -TenantFilter $Tenant -Text ([string]$ChocoApp.CustomRepo))
+                $TenantIntuneBody.installCommandLine = $TenantIntuneBody.installCommandLine + " -CustomRepo $CustomRepoArg"
             }
+            if ($ChocoApp.customArguments) {
+                $CustomArgumentsArg = ConvertTo-CIPPSafePwshArg -Value (Get-CIPPTextReplacement -TenantFilter $Tenant -Text ([string]$ChocoApp.customArguments))
+                $TenantIntuneBody.installCommandLine = $TenantIntuneBody.installCommandLine + " -CustomArguments $CustomArgumentsArg"
+            }
+
+            # All Tenants has no values of its own: the upload builds the body for each tenant from the fields below.
+            $CommandLine = $TenantIntuneBody.installCommandLine
+            if ($Tenant -eq 'AllTenants') { $TenantIntuneBody = $null }
 
             $CompleteObject = [PSCustomObject]@{
                 tenant             = $Tenant
                 ApplicationName    = $ChocoApp.ApplicationName
+                cmdLine            = $CommandLine
+                PackageName        = $PackageName
+                CustomRepo         = $ChocoApp.CustomRepo
+                customArguments    = $ChocoApp.customArguments
+                description        = $ChocoApp.description
+                InstallAsSystem    = $ChocoApp.InstallAsSystem
+                DisableRestart     = $ChocoApp.DisableRestart
                 assignTo           = $AssignTo
                 excludeGroup       = $ExcludeGroup
                 GroupIds           = $GroupIds

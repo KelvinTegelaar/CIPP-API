@@ -107,7 +107,14 @@ function Invoke-ExecPartnerWebhook {
             $Results = New-GraphPOSTRequest -uri 'https://api.partnercenter.microsoft.com/webhooks/v1/registration/validationEvents' -tenantid $PartnerTenantId -NoAuthCheck $true -scope 'https://api.partnercenter.microsoft.com/.default'
         }
         'ValidateTest' {
-            $Results = New-GraphGetRequest -uri "https://api.partnercenter.microsoft.com/webhooks/v1/registration/validationEvents/$($Request.Query.CorrelationId)" -tenantid $PartnerTenantId -NoAuthCheck $true -scope 'https://api.partnercenter.microsoft.com/.default'
+            $CorrelationId = $Request.Query.CorrelationId -as [guid]
+            if ($Request.Query.CorrelationId -and $null -eq $CorrelationId) {
+                return [HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Body       = @{ Results = 'CorrelationId must be the id returned by Send Test.' }
+                }
+            }
+            $Results = New-GraphGetRequest -uri "https://api.partnercenter.microsoft.com/webhooks/v1/registration/validationEvents/$CorrelationId" -tenantid $PartnerTenantId -NoAuthCheck $true -scope 'https://api.partnercenter.microsoft.com/.default'
         }
         default {
             $Results = 'Invalid Action'

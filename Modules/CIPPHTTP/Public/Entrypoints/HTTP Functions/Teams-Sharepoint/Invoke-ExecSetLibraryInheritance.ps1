@@ -74,7 +74,7 @@ function Invoke-ExecSetLibraryInheritance {
         $FailTarget = if ($LibraryName) { "library $LibraryName" } else { 'the library' }
         $Result = "Failed to change permission inheritance on $FailTarget. Error: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $TenantFilter -message $Result -sev Error -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{

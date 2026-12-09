@@ -118,6 +118,7 @@ Function Invoke-ListSiteMembers {
                 }
             }
         } catch {
+            if ($_.Exception -is [System.ArgumentException]) { throw }
             # SharePoint REST unavailable (e.g. no certificate/consent) - fall back to the
             # hidden User Information List via Graph. This lists everyone ever resolved on
             # the site rather than actual role group membership.
@@ -149,7 +150,7 @@ Function Invoke-ListSiteMembers {
         $StatusCode = [HttpStatusCode]::OK
         $Body = @($Members)
     } catch {
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
         $Body = Get-NormalizedError -Message $_.Exception.Message
     }
 

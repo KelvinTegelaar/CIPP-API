@@ -26,11 +26,11 @@ function Resolve-CIPPSharePointLibraryRootUri {
         $SiteUrl = $SiteMeta.webUrl
     }
 
-    $SiteUrl = $SiteUrl.TrimEnd('/')
-    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
-    $Scope = "$($SharePointInfo.SharePointUrl)/.default"
-    $JsonAccept = @{ Accept = 'application/json;odata=nometadata' }
-    $BaseUri = "$SiteUrl/_api"
+    $RestContext = Resolve-CIPPSharePointRestContext -TenantFilter $TenantFilter -SiteUrl $SiteUrl
+    $SiteUrl = $RestContext.SiteUrl
+    $Scope = $RestContext.Scope
+    $JsonAccept = $RestContext.Headers
+    $BaseUri = $RestContext.BaseUri
     $SafeListId = $ListId -replace "'", "''"
 
     $List = New-GraphGetRequest -uri "$BaseUri/web/lists(guid'$SafeListId')?`$select=RootFolder/ServerRelativeUrl&`$expand=RootFolder" `

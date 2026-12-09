@@ -128,7 +128,7 @@ function Invoke-ExecEmptySiteRecycleBin {
         $ErrorMessage = Get-CippException -Exception $_
         $Results = "Failed to empty recycle bin on $($SiteUrl): $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Headers -API $APIName -tenant $TenantFilter -message $Results -sev Error -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
         $Body = @{ Results = $Results }
     }
 

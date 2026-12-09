@@ -421,14 +421,16 @@ function Get-GraphRequestList {
                 if ($null -ne $LookupId -and -not $TenantInfoById.ContainsKey([string]$LookupId)) { [void]$LookupIds.Add([string]$LookupId) }
             }
             if ($LookupIds.Count -gt 0) {
+                $LookupGuid = [guid]::Empty
                 $ReverseLookupRequests = foreach ($LookupId in $LookupIds) {
+                    if (-not [guid]::TryParse($LookupId, [ref]$LookupGuid)) { continue }
                     @{
                         id     = $LookupId
-                        url    = "tenantRelationships/findTenantInformationByTenantId(tenantId='$LookupId')"
+                        url    = "tenantRelationships/findTenantInformationByTenantId(tenantId='$LookupGuid')"
                         method = 'GET'
                     }
                 }
-                $TenantInfo = New-GraphBulkRequest -Requests @($ReverseLookupRequests) -tenantid $env:TenantID -NoAuthCheck $true -asapp $true
+                $TenantInfo = if ($ReverseLookupRequests) { New-GraphBulkRequest -Requests @($ReverseLookupRequests) -tenantid $env:TenantID -NoAuthCheck $true -asapp $true }
                 foreach ($LookupId in $LookupIds) { $TenantInfoById[$LookupId] = $null }
                 foreach ($Info in @($TenantInfo)) {
                     if ($null -ne $Info.id) { $TenantInfoById[[string]$Info.id] = $Info.body }
