@@ -12,15 +12,34 @@ Function Invoke-ListSensitivityLabel {
     $TenantFilter = $Request.Query.tenantFilter
 
     try {
-        $Labels = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Label' -Compliance | Select-Object * -ExcludeProperty *odata*, *data.type*
-        $Policies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-LabelPolicy' -Compliance | Select-Object * -ExcludeProperty *odata*, *data.type*
+        $Labels = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Label' -Compliance -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+        $Policies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-LabelPolicy' -Compliance -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+
+        $LabelsByGuid = @{}
+        foreach ($Label in $Labels) {
+            foreach ($Key in @($Label.Guid, $Label.ImmutableId)) {
+                if ($Key -and -not $LabelsByGuid.ContainsKey("$Key")) { $LabelsByGuid["$Key"] = $Label }
+            }
+        }
+        $PoliciesByLabel = @{}
+        foreach ($Policy in $Policies) {
+            foreach ($Entry in @($Policy.Labels; $Policy.ScopedLabels)) {
+                if (-not $Entry) { continue }
+                $Match = $LabelsByGuid["$Entry"]
+                if (-not $Match) {
+                    foreach ($Label in $Labels) {
+                        if ($Label.Name -eq $Entry) { $Match = $Label; break }
+                    }
+                }
+                if (-not $Match) { continue }
+                $Key = "$($Match.Guid)"
+                if (-not $PoliciesByLabel.ContainsKey($Key)) { $PoliciesByLabel[$Key] = [System.Collections.Generic.List[string]]::new() }
+                if (-not $PoliciesByLabel[$Key].Contains($Policy.Name)) { $PoliciesByLabel[$Key].Add($Policy.Name) }
+            }
+        }
 
         $GraphRequest = $Labels | Select-Object *,
-            @{l = 'PublishedInPolicies'; e = {
-                    $labelGuid = $_.Guid
-                    @($Policies | Where-Object { $_.Labels -contains $labelGuid -or $_.Labels -contains $_.ImmutableId }) | Select-Object -ExpandProperty Name
-                }
-            },
+            @{l = 'PublishedInPolicies'; e = { foreach ($PolicyName in $PoliciesByLabel["$($_.Guid)"]) { $PolicyName } } },
             @{l = 'Color'; e = {
                     # The 'color' advanced setting is only exposed inside the read-only Settings array,
                     # either as a {Key, Value} object or as the serialized string '[color, #RRGGBB]'.
