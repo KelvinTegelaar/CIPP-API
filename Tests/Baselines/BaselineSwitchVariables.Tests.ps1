@@ -35,6 +35,7 @@ BeforeAll {
         variables = [PSCustomObject]@{
             Enabled = [PSCustomObject]@{ type = 'switch'; label = 'Enabled'; default = $false }
             Name    = [PSCustomObject]@{ type = 'textField'; label = 'Name'; omitWhenBlank = $true }
+            Days    = [PSCustomObject]@{ type = 'number'; label = 'Days'; omitWhenBlank = $true; validators = [PSCustomObject]@{ min = [PSCustomObject]@{ value = 30L } } }
             Names   = [PSCustomObject]@{ type = 'autoComplete'; label = 'Names'; multiple = $true }
         }
         expected  = [PSCustomObject]@{ enabled = '%Enabled%' }
@@ -132,5 +133,63 @@ Describe 'Engine: custom variables inside a multi-select variable' {
 
         , $script:HookNames | Should -BeOfType ([array])
         $script:HookNames | Should -Be $Expected
+    }
+}
+
+Describe 'Engine: number variables bound to a custom variable' {
+    BeforeEach {
+        $script:HookDays = 'not called'
+        Mock Get-CIPPBaselineDefinition { $script:Definition }
+        Mock Get-CIPPAzDataTableEntity { @() }
+        Mock Set-CIPPBaselineResult {}
+        Mock Add-CIPPBaselineHistoryEvent {}
+        Mock Send-CIPPBaselineAlert {}
+        Mock Write-LogMessage {}
+        Mock Get-CIPPTenantCapabilities { [PSCustomObject]@{ SHAREPOINTENTERPRISE = $true } }
+        Mock Invoke-CIPPBaselineSwitchProbe {}
+        Mock Get-CIPPTextReplacement { $Text.Replace('%Ninety%', ' 90 ').Replace('%Ten%', '10').Replace('%Words%', 'sometimes').Replace('%Half%', '45.5') }
+        Mock Get-CIPPBaselineSwitchProbeState {
+            $script:HookDays = $Item.Variables.Days
+            @{ Expected = [PSCustomObject]@{ enabled = $true }; Current = [PSCustomObject]@{ enabled = $true } }
+        }
+    }
+
+    It 'hands the hook a whole number for <Value>' -ForEach @(
+        @{ Value = '%Ninety%'; Expected = 90 }
+        @{ Value = 60L; Expected = 60 }
+    ) {
+        $Item = New-EngineItem $true
+        $Item.Variables | Add-Member -NotePropertyName Days -NotePropertyValue $Value
+
+        $null = Invoke-CIPPBaselineStandard -Item $Item -Mode 'compare'
+
+        $script:HookDays | Should -BeOfType ([long])
+        $script:HookDays | Should -Be $Expected
+    }
+
+    It 'hands the hook a decimal for a decimal tenant value' {
+        $Item = New-EngineItem $true
+        $Item.Variables | Add-Member -NotePropertyName Days -NotePropertyValue '%Half%'
+
+        $null = Invoke-CIPPBaselineStandard -Item $Item -Mode 'compare'
+
+        $script:HookDays | Should -BeOfType ([double])
+        $script:HookDays | Should -Be 45.5
+    }
+
+    It 'stops as not configured, without grading or writing, when the tenant value for <Value> is <Reason>' -ForEach @(
+        @{ Value = '%Undefined%'; Reason = 'not a number' }
+        @{ Value = '%Words%'; Reason = 'not a number' }
+        @{ Value = '%Ten%'; Reason = 'outside 30-any' }
+    ) {
+        $Item = New-EngineItem $true
+        $Item.Variables | Add-Member -NotePropertyName Days -NotePropertyValue $Value
+
+        $Result = Invoke-CIPPBaselineStandard -Item $Item -Mode 'run' -Force
+
+        $Result.Outcome | Should -Be 'Error'
+        $script:HookDays | Should -Be 'not called'
+        Should -Invoke Invoke-CIPPBaselineSwitchProbe -Times 0 -Exactly
+        Should -Invoke Set-CIPPBaselineResult -Times 1 -Exactly -ParameterFilter { $Detail -like "Not configured:*Days (*$Reason for this tenant)*" }
     }
 }

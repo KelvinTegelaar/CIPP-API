@@ -243,7 +243,7 @@ Describe 'Invoke-ExecCippReplacemap - variable types' {
             $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'lockseconds' -Value 'not-a-number' -VariableType 'integer')
 
             $Response.StatusCode | Should -Be 400
-            $Response.Body.Results | Should -Match 'not a whole number'
+            $Response.Body.Results | Should -Match 'not a number'
             $script:SavedEntity | Should -BeNullOrEmpty
         }
 
@@ -304,11 +304,11 @@ Describe 'Invoke-ExecCippReplacemap - variable types' {
         }
     }
     Context 'values at the edges of each type' {
-        It 'accepts zero and negative integers' {
-            foreach ($Value in @('0', '-5')) {
+        It 'accepts zero, negative and decimal numbers' {
+            foreach ($Value in @('0', '-5', '1.5', '-0.25')) {
                 $script:SavedEntity = $null
                 $Response = Invoke-ExecCippReplacemap -Request (New-SaveRequest -Name 'n' -Value $Value -VariableType 'integer')
-                $Response.StatusCode | Should -Be 200 -Because "$Value is a whole number"
+                $Response.StatusCode | Should -Be 200 -Because "$Value is a number"
             }
         }
 
@@ -823,6 +823,6 @@ Describe 'Invoke-ExecCippReplacemap - PreviewValue' {
         $Response = Invoke-ExecCippReplacemap -Request (New-PreviewValueRequest -Value 'abc' -VariableType 'integer')
 
         $Response.StatusCode | Should -Be 400
-        $Response.Body.Results | Should -BeLike "*not a whole number*"
+        $Response.Body.Results | Should -BeLike "*not a number*"
     }
 }

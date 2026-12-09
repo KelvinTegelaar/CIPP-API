@@ -87,6 +87,7 @@ Describe 'Get-CIPPTextReplacement' {
         BeforeEach {
             $script:GlobalRows = @(
                 New-VariableRow -Name 'lockseconds' -Value '300' -VariableType 'integer'
+                New-VariableRow -Name 'ratio' -Value ' 1.5 ' -VariableType 'integer'
                 New-VariableRow -Name 'requirepw' -Value 'true' -VariableType 'boolean'
                 New-VariableRow -Name 'allowedapps' -Value '["word.exe","excel.exe"]' -VariableType 'json'
             )
@@ -103,6 +104,11 @@ Describe 'Get-CIPPTextReplacement' {
             # correct literal.
             $Result = Get-CIPPTextReplacement -TenantFilter 'contoso.onmicrosoft.com' -Text '{"v":"%lockseconds%"}'
             $Result | Should -Be '{"v":300}'
+        }
+
+        It 'writes a decimal number variable as a number' {
+            $Result = Get-CIPPTextReplacement -TenantFilter 'contoso.onmicrosoft.com' -Text '{"v":"%ratio%"}' -EscapeForJson
+            $Result | Should -Be '{"v":1.5}'
         }
 
         It 'writes a boolean variable as true or false' {

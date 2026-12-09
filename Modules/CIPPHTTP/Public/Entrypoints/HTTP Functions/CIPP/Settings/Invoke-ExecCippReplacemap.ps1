@@ -242,11 +242,11 @@ function Invoke-ExecCippReplacemap {
                 $TrimmedValue = ([string]$VariableValue).Trim()
                 switch ($VariableType) {
                     'integer' {
-                        $Parsed = [long]0
-                        if (-not [long]::TryParse($TrimmedValue, [ref]$Parsed)) {
+                        $Parsed = [decimal]0
+                        if (-not [decimal]::TryParse($TrimmedValue, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$Parsed)) {
                             return ([HttpResponseContext]@{
                                     StatusCode = [HttpStatusCode]::BadRequest
-                                    Body       = @{ Results = "Variable '$VariableName' is typed as integer, but '$VariableValue' is not a whole number." }
+                                    Body       = @{ Results = "Variable '$VariableName' is typed as a number, but '$VariableValue' is not a number." }
                                 })
                         }
                     }

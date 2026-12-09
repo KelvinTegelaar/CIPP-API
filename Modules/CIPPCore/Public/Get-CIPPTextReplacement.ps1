@@ -60,8 +60,8 @@ function Get-CIPPTextReplacement {
         $Text = ([string]$Value).Trim()
         switch ($VariableType.ToLower()) {
             'integer' {
-                $Parsed = [long]0
-                if ([long]::TryParse($Text, [ref]$Parsed)) { return "$Parsed" }
+                $Parsed = [decimal]0
+                if ([decimal]::TryParse($Text, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$Parsed)) { return $Parsed.ToString([cultureinfo]::InvariantCulture) }
                 return $null
             }
             'boolean' {
