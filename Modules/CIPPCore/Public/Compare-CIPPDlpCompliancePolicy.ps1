@@ -130,7 +130,8 @@ function ConvertTo-CIPPDlpComparable {
     .PARAMETER RuleSource
         The rule collection (template RuleParams, or Get-DlpComplianceRule results).
     .PARAMETER Reference
-        The template's normalized policy parameters, when normalizing the live side.
+        The template's normalized policy parameters, when normalizing the live side. Whether it carries a Copilot
+        location decides whether the rules' Copilot settings are compared, on both sides alike.
     .OUTPUTS
         PSCustomObject with Policy (hashtable of normalized policy params) and Rules (ordered map of
         rule name -> hashtable of normalized rule params).
@@ -143,13 +144,15 @@ function ConvertTo-CIPPDlpComparable {
     $Fields = Get-CIPPDlpComplianceFieldList
     $Policy = ConvertTo-CIPPDlpPolicyParams -Source $PolicySource -Reference $Reference -ErrorAction Stop
     $Policy.Remove('Name') | Out-Null
+    if ($Policy.ContainsKey('Locations')) { $Policy['Locations'] = @([CIPP.CippJson]::ConvertFromJson($Policy['Locations'])) }
 
     $Rules = [ordered]@{}
     $RuleList = @(foreach ($Rule in @($RuleSource)) { if ($Rule) { $Rule } })
     $RuleIndex = 0
+    $Copilot = if ($Reference) { $Reference.ContainsKey('Locations') } else { $Policy.ContainsKey('Locations') }
     foreach ($Rule in $RuleList) {
         $RuleIndex++
-        $RuleParams = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults:$KeepDefaults
+        $RuleParams = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults:$KeepDefaults -Copilot:$Copilot
         $RuleName = [string]$RuleParams['Name']
         if ([string]::IsNullOrWhiteSpace($RuleName)) {
             $RuleName = if ($RuleList.Count -gt 1) { "$($PolicySource.Name) Rule $RuleIndex" } else { "$($PolicySource.Name) Rule" }
@@ -192,8 +195,9 @@ function Compare-CIPPDlpCompliancePolicy {
         The stored template object (already ConvertFrom-Json'd).
     .OUTPUTS
         PSCustomObject: Name, State ('Missing' | 'PendingDeletion' | 'InSync' | 'Drift'), Differences
-        (array of { Scope, Field, Expected, Current }) and Remediable (whether deploying the template changes any of
-        them). A field outside ComparedWhenStated is compared from both sides, with Microsoft's defaults filling the
+        (array of { Scope, Field, Expected, Current }), Remediable (whether deploying the template changes any of
+        them) and LocationRefusal (why the deploy cannot make the policy match: the template has no location, or the
+        template's Copilot location or enforcement plane differs from the policy's, which CIPP does not change). A field outside ComparedWhenStated is compared from both sides, with Microsoft's defaults filling the
         gaps; a ComparedWhenStated field only when the template states it. A template marked CompleteSnapshot owns the
         whole policy: every field is compared from both sides, the deploy clears and removes what the template lacks,
         and a rule under the policy that the template lacks is reported as '(entire rule)' and never remediable. A
@@ -259,7 +263,7 @@ function Compare-CIPPDlpCompliancePolicy {
     $PolicyKeys = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Want.Policy.Keys), [System.StringComparer]::OrdinalIgnoreCase)
     foreach ($Key in $Have.Policy.Keys) { if ($Complete -or -not $Fields.ComparedWhenStated.Contains($Key)) { $null = $PolicyKeys.Add($Key) } }
     foreach ($Key in $PolicyKeys) {
-        if ($Complete -and $Fields.CaptureNotCarried.Contains($Key)) { continue }
+        if ($Key -in @('Locations', 'EnforcementPlanes') -or ($Complete -and $Fields.CaptureNotCarried.Contains($Key))) { continue }
         $Expected = $Want.Policy[$Key]
         $Current = $Have.Policy[$Key]
         $CaseSensitive = $Key -eq 'Comment'
@@ -276,8 +280,30 @@ function Compare-CIPPDlpCompliancePolicy {
             }
         }
     }
+    $LocationRefusal = $null
+    $HaveLocations = @(if ($Have.Policy.ContainsKey('Locations')) { $Have.Policy['Locations'] })
+    $TemplateLocations = @(foreach ($Key in $Want.Policy.Keys) { if ($Key -eq 'Locations' -or ($Key -in $Fields.Location -and $Key -notlike '*Exception')) { $Key } })
+    if ($TemplateLocations.Count -eq 0 -and $HaveLocations.Count -gt 0) {
+        $LocationRefusal = 'the template has no location; capture it again'
+        $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = "Locations ($LocationRefusal)"; Expected = $null; Current = $HaveLocations })
+    } elseif ($Want.Policy.ContainsKey('Locations')) {
+        $Scopes = foreach ($Side in @($Want.Policy, $Have.Policy)) {
+            $Keys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($Entry in @($Side['Locations'])) {
+                if ($null -eq $Entry) { continue }
+                $null = $Keys.Add("location|$($Entry.Workload)|$($Entry.Location)")
+                foreach ($List in @('Inclusions', 'Exclusions')) { foreach ($Member in @($Entry.$List)) { if ($Member) { $null = $Keys.Add("$($Entry.Location)|$List|$($Member.Type)|$($Member.Identity)") } } }
+            }
+            foreach ($Plane in @($Side['EnforcementPlanes'])) { if ($Plane) { $null = $Keys.Add("plane|$Plane") } }
+            , $Keys
+        }
+        if (-not $Scopes[0].SetEquals($Scopes[1])) {
+            $LocationRefusal = 'who or what the policy applies to in the tenant differs from the template, and CIPP does not change the location of an existing Copilot policy; remove the policy and deploy the template again'
+            $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = "Locations ($LocationRefusal)"; Expected = @($Want.Policy['Locations']); Current = $HaveLocations })
+        }
+    }
     if ($Complete) {
-        foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $LivePolicy -Carried $Fields.PolicyLookup -KnownOnly) {
+        foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $LivePolicy -Carried $Fields.PolicyLookup -KnownOnly -Copilot:$Have.Policy.ContainsKey('Locations')) {
             $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = $Name; Expected = $Fields.CaptureDefaults[$Name]; Current = $LivePolicy.$Name })
         }
     }
@@ -296,7 +322,7 @@ function Compare-CIPPDlpCompliancePolicy {
         $WantRule = $Want.Rules[$RuleName]
         $HaveRule = $Have.Rules[$RuleName]
         $LiveRule = $LiveRulesByName[$RuleName]
-        $UncopiedRuleFields = @(if ($LiveRule) { Get-CIPPDlpUncopiedSetting -Item $LiveRule -Carried $Fields.RuleLookup -KnownOnly })
+        $UncopiedRuleFields = @(if ($LiveRule) { Get-CIPPDlpUncopiedSetting -Item $LiveRule -Carried $Fields.RuleLookup -KnownOnly -Copilot:$Want.Policy.ContainsKey('Locations') })
         $KeepAlert = $HaveRule['GenerateAlert'] -and -not $WantRule['GenerateAlert'] -and 'AlertProperties' -in $UncopiedRuleFields
         $Dependents = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($Parent in $Fields.RuleClearing.Keys) {
@@ -343,5 +369,6 @@ function Compare-CIPPDlpCompliancePolicy {
     }
 
     $State = if ($Differences.Count -eq 0) { 'InSync' } else { 'Drift' }
-    return [pscustomobject]@{ Name = $PolicyName; State = $State; Differences = @($Differences); Remediable = $Remediable }
+    if ($LocationRefusal) { $Remediable = $false }
+    return [pscustomobject]@{ Name = $PolicyName; State = $State; Differences = @($Differences); Remediable = $Remediable; LocationRefusal = $LocationRefusal }
 }

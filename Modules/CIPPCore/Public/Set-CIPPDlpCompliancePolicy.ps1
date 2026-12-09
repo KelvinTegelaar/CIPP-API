@@ -21,6 +21,9 @@ function Set-CIPPDlpCompliancePolicy {
         that differs from the template is written. A template marked CompleteSnapshot also clears the settings and
         removes the locations it does not have, and reports a rule it does not have, or a setting it cannot copy, as a
         failure without deleting or clearing it. A recipient condition it clears is read back once after the rule write.
+        A template that states a Copilot location which cannot be read for the tenant (it does not parse, or a variable
+        is left in it or stands for all of it), or whose Copilot location or enforcement plane differs from an existing
+        policy's, is refused before anything is written.
     .FUNCTIONALITY
         Internal
     #>
@@ -44,9 +47,16 @@ function Set-CIPPDlpCompliancePolicy {
     $RuleActions = $null
     $RulesWritten = 0
     try {
+        $StatedLocations = $Template.Locations
         $Template = Resolve-CIPPDlpTemplate -Template $Template -TenantFilter $TenantFilter
         $PolicyName = $Template.Name
         $PolicyParams = ConvertTo-CIPPDlpPolicyParams -Source $Template -ErrorAction Stop
+        $LocationsText = @(foreach ($Value in @($StatedLocations, $Template.Locations)) { if ($Value -is [string]) { $Value } elseif ($null -ne $Value) { [CIPP.CippJson]::ToJson($Value, 10) ?? (ConvertTo-Json -InputObject $Value -Depth 10 -Compress) } }) -join ' '
+        $NamesCopilot = @(foreach ($Name in $Fields.CopilotLocationNames) { if ($LocationsText.Contains($Name, [StringComparison]::OrdinalIgnoreCase)) { $Name } }).Count -gt 0
+        $Unread = -not $PolicyParams.ContainsKey('Locations') -and ($NamesCopilot -or "$($Template.Locations)" -match '^\s*%[^%\s"]+%\s*$')
+        if ($Unread -or "$($PolicyParams['Locations'])" -match '%[^%\s"]+%') {
+            throw [System.ArgumentException]::new('Nothing was written: the template''s Copilot location could not be read for this tenant. Check the template and its variables.')
+        }
         # Pull the location fields too so re-deploys can diff against what the policy already has.
         $ExistingPolicies = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpCompliancePolicy' -cmdParams @{ IncludeExtendedProperties = $true } -Compliance -ErrorAction Stop
 
@@ -83,6 +93,7 @@ function Set-CIPPDlpCompliancePolicy {
         if ($ExistingPolicy) {
             $Comparison = Compare-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -LivePolicy $ExistingPolicy -LiveRules $PolicyRules -TemplateResolved -ErrorAction Stop
             if ($Comparison.State -eq 'PendingDeletion') { $Refusals.Add("the policy is pending deletion in $TenantFilter") }
+            if ($Comparison.LocationRefusal) { $Refusals.Add($Comparison.LocationRefusal) }
             foreach ($Difference in @($Comparison.Differences)) {
                 if (-not $DriftByScope.ContainsKey($Difference.Scope)) { $DriftByScope[$Difference.Scope] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase) }
                 $null = $DriftByScope[$Difference.Scope].Add($Difference.Field)
@@ -105,7 +116,7 @@ function Set-CIPPDlpCompliancePolicy {
         $RuleIndex = 0
         foreach ($Rule in $RuleList) {
             $RuleIndex++
-            $RuleHash = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults
+            $RuleHash = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults -Copilot:$PolicyParams.ContainsKey('Locations')
             $RuleHash['Policy'] = $PolicyName
             $RuleName = if ($RuleHash.ContainsKey('Name') -and -not [string]::IsNullOrWhiteSpace([string]$RuleHash['Name'])) {
                 $RuleHash['Name']
@@ -133,7 +144,7 @@ function Set-CIPPDlpCompliancePolicy {
                     $Refusals.Add("rule '$RuleName' cannot be created for '$PolicyName' because the name is already used by '$($ExistingRule.ParentPolicyName)'")
                     continue
                 }
-                $LiveRule = ConvertTo-CIPPDlpRuleParams -Source $ExistingRule
+                $LiveRule = ConvertTo-CIPPDlpRuleParams -Source $ExistingRule -Copilot:$PolicyParams.ContainsKey('Locations')
                 if ($LiveRule.ContainsKey('AdvancedRule') -and -not $RuleHash.ContainsKey('AdvancedRule')) {
                     $Refusals.Add("rule '$RuleName' was changed to advanced conditions, which cannot be changed back to the template's simple conditions; delete the rule in Purview and deploy again")
                     continue
@@ -258,7 +269,7 @@ function Set-CIPPDlpCompliancePolicy {
                                 if ($Candidate.Name -eq $Plan.Name) { $ReadBackRule = $Candidate; break }
                             }
                             if (-not $ReadBackRule) { throw 'Purview did not return the updated rule.' }
-                            $ReadBackParams = ConvertTo-CIPPDlpRuleParams -Source $ReadBackRule -ErrorAction Stop
+                            $ReadBackParams = ConvertTo-CIPPDlpRuleParams -Source $ReadBackRule -Copilot:$PolicyParams.ContainsKey('Locations') -ErrorAction Stop
                             foreach ($Key in $Plan.RecipientClears) { if ($ReadBackParams.ContainsKey($Key)) { $Key } }
                         } catch {
                             $ReadBackFailure = (Get-CippException -Exception $_).NormalizedError

@@ -212,7 +212,7 @@ function Get-CIPPDlpComplianceFieldList {
         Rule           = $Rule
         PolicyLookup   = [System.Collections.Generic.HashSet[string]]::new([string[]]$Policy, [System.StringComparer]::OrdinalIgnoreCase)
         RuleLookup     = [System.Collections.Generic.HashSet[string]]::new([string[]]$Rule, [System.StringComparer]::OrdinalIgnoreCase)
-        ComparedWhenStated = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Scope; $WhenStatedSettings; $WhenStatedConditions), [System.StringComparer]::OrdinalIgnoreCase)
+        ComparedWhenStated = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Scope; $WhenStatedSettings; $WhenStatedConditions; 'RestrictAccess'; 'RestrictWebGrounding'), [System.StringComparer]::OrdinalIgnoreCase)
         RuleConditions = $RuleConditions
         RuleDefaults   = $RuleDefaults
         RuleClearing   = $RuleClearing
@@ -229,6 +229,8 @@ function Get-CIPPDlpComplianceFieldList {
         # Valid -Mode input values for New-/Set-DlpCompliancePolicy. Transient/output-only states such as
         # 'PendingDeletion' are NOT accepted as input and must be dropped before deploy.
         ValidPolicyModes = @('Enable', 'TestWithNotifications', 'TestWithoutNotifications', 'Disable')
+        CopilotLocationNames = @('470f2276-e011-4e9d-a6ec-20768be3a4b0', 'Copilot.M365')
+        CopilotSettings = @('Locations', 'EnforcementPlanes', 'RestrictAccess', 'RestrictWebGrounding')
     }
     return $script:CIPPDlpComplianceFieldList
 }

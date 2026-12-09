@@ -52,7 +52,7 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
         $AssociatedRules = @(foreach ($Rule in @($SourceRules)) { if ($Rule -and $Rule.Mode -ne 'PendingDeletion') { $Rule } })
         if ($AssociatedRules.Count -gt 0) {
             $RuleParams = foreach ($Rule in $AssociatedRules) {
-                $RuleClean = ConvertTo-CIPPDlpRuleParams -Source $Rule
+                $RuleClean = ConvertTo-CIPPDlpRuleParams -Source $Rule -Copilot:$Clean.ContainsKey('Locations')
                 $RuleClean.Remove('Policy') | Out-Null  # added at deploy time, not stored
                 [pscustomobject]$RuleClean
             }
@@ -61,7 +61,7 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
             $Clean['RuleParams'] = @(foreach ($Rule in @($Source.RuleParams)) {
                     if (-not $Rule) { continue }
                     if ($Rule -isnot [System.Management.Automation.PSCustomObject]) { throw [System.ArgumentException]::new('Each rule in RuleParams must be a JSON object of settings.') }
-                    $RuleClean = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults
+                    $RuleClean = ConvertTo-CIPPDlpRuleParams -Source $Rule -KeepDefaults -Copilot:$Clean.ContainsKey('Locations')
                     $RuleClean.Remove('Policy') | Out-Null
                     [pscustomobject]$RuleClean
                 })
@@ -88,9 +88,9 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
                     }
                 }
             }
-            foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $Source -Carried $Fields.PolicyLookup) { $Dropped.Add("policy: $Name") }
+            foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $Source -Carried $Fields.PolicyLookup -Copilot:$Clean.ContainsKey('Locations')) { $Dropped.Add("policy: $Name") }
             foreach ($Rule in @($AssociatedRules)) {
-                foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $Rule -Carried $Fields.RuleLookup) { $Dropped.Add("rule '$($Rule.Name)': $Name") }
+                foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $Rule -Carried $Fields.RuleLookup -Copilot:$Clean.ContainsKey('Locations')) { $Dropped.Add("rule '$($Rule.Name)': $Name") }
             }
             foreach ($Rule in @($Ordered['RuleParams'])) {
                 if ($null -eq $Rule) { continue }

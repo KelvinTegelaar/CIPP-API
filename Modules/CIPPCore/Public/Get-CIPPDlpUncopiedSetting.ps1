@@ -7,6 +7,10 @@ function Get-CIPPDlpUncopiedSetting {
         empty) and not the plain value in CaptureDefaults. A name in the carried list counts only when CaptureNotCarried
         holds it. By default every property is checked, so a property CIPP does not know counts too, except CaptureIgnored
         and Microsoft's type annotations. With -KnownOnly only the names in CaptureUncopied are checked.
+    .PARAMETER Copilot
+        The policy, or the rule's policy, is a Copilot policy whose Locations a template carries
+        (ConvertTo-CIPPDlpPolicyParams keeps them): Locations, EnforcementPlanes, RestrictAccess and RestrictWebGrounding
+        are then carried and do not count.
     .PARAMETER Item
         The policy or rule as Microsoft returns it.
     .PARAMETER Carried
@@ -20,12 +24,14 @@ function Get-CIPPDlpUncopiedSetting {
     param(
         [Parameter(Mandatory)] $Item,
         [Parameter(Mandatory)] $Carried,
-        [switch] $KnownOnly
+        [switch] $KnownOnly,
+        [switch] $Copilot
     )
 
     $Fields = Get-CIPPDlpComplianceFieldList
     $Names = if ($KnownOnly) { $Fields.CaptureUncopied } else { foreach ($Property in $Item.PSObject.Properties) { $Property.Name } }
     foreach ($Name in $Names) {
+        if ($Copilot -and $Name -in $Fields.CopilotSettings) { continue }
         if ($Carried.Contains($Name)) {
             if (-not $Fields.CaptureNotCarried.Contains($Name)) { continue }
         } elseif ($Fields.CaptureIgnored.Contains($Name) -or (-not $KnownOnly -and ($Name -like '*@odata*' -or $Name -like '*data.type*'))) {

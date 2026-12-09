@@ -1,0 +1,267 @@
+{
+  "Template": {
+    "Comment": "Copilot copy",
+    "EnforcementPlanes": [
+      "CopilotExperiences"
+    ],
+    "Locations": "[{\"Workload\":\"Applications\",\"Location\":\"470f2276-e011-4e9d-a6ec-20768be3a4b0\",\"Inclusions\":[{\"Type\":\"Tenant\",\"Identity\":\"All\"}]}]",
+    "Mode": "TestWithoutNotifications",
+    "Name": "Copilot Copy",
+    "RuleParams": [
+      {
+        "BlockAccess": false,
+        "Comment": "Copilot copy",
+        "ContentContainsSensitiveInformation": [
+          {
+            "minCount": "400",
+            "name": "Credit Card Number"
+          }
+        ],
+        "Disabled": false,
+        "Name": "Copilot Copy Rule",
+        "ReportSeverityLevel": "Low",
+        "RestrictAccess": [
+          {
+            "setting": "UploadText",
+            "value": "Block"
+          }
+        ]
+      }
+    ]
+  },
+  "Policy": {
+    "Comment": "Copilot copy",
+    "CompletedLocations": 0,
+    "CreationTimeUtc": "2026-12-09T08:32:48.9",
+    "DirectoryObjectVersion": 0,
+    "DisplayName": "Copilot Copy",
+    "DistributionStatus": "Pending",
+    "DistributionSyncStatus": "Pending",
+    "Enabled": true,
+    "EnforcementPlanes": [
+      "CopilotExperiences"
+    ],
+    "ExchangeVersion": "0.20 (15.0.0.0)",
+    "ExpectedLocations": 0,
+    "ExtendedProperties": "{\"HasBindings\":false,\"DlpBindings\":{\"Inclusions\":[{\"DisplayName\":\"All\",\"Name\":\"All\",\"ImmutableIdentity\":\"All\",\"Type\":1,\"Status\":2,\"Workload\":1048576,\"SourceType\":\"470f2276-e011-4e9d-a6ec-20768be3a4b0\",\"SourceTypeDisplayName\":null,\"SchemaVersion\":0,\"Resources\":null}],\"Exclusions\":[],\"InvalidInclusionCount\":0,\"InvalidExclusionCount\":0},\"PolicyBlob\":\"{\\\"DisplayName\\\":\\\"Copilot Copy\\\",\\\"SharedBy\\\":[],\\\"SharedByMemberOf\\\":[],\\\"ExceptIfSharedBy\\\":[],\\\"ExceptIfSharedByMemberOf\\\":[],\\\"OneDriveSharedBy\\\":[],\\\"ExceptIfOneDriveSharedBy\\\":[],\\\"OneDriveSharedByMemberOf\\\":[],\\\"ExceptIfOneDriveSharedByMemberOf\\\":[],\\\"PolicyTemplateInfo\\\":null,\\\"AutoEnableAfter\\\":null,\\\"IsFromSmartInsights\\\":null,\\\"EnforcementPlanes\\\":[\\\"CopilotExperiences\\\"]}\"}",
+    "FailedLocations": 0,
+    "ForceValidate": false,
+    "GlobalListType": "None",
+    "IsColdDataSimulationPolicy": false,
+    "IsSimulationPolicy": true,
+    "IsValid": true,
+    "ItemStatistics": "{}",
+    "LocationInclusions": [
+      "All"
+    ],
+    "Locations": "[{\"Workload\":\"Applications\",\"Location\":\"Copilot.M365\",\"LocationDisplayName\":null,\"LocationSource\":\"Unknown\",\"LocationType\":\"Unknown\",\"Inclusions\":[{\"Type\":\"Tenant\",\"Identity\":\"All\",\"DisplayName\":\"All\",\"Name\":\"All\",\"ScopingGroup\":\"Unknown\",\"LocationType\":\"Unknown\",\"LocationSource\":\"Unknown\"}]}]",
+    "MatchedItemsCount": 0,
+    "Mode": "TestWithoutNotifications",
+    "Mode(Mode)": "Audit",
+    "ModificationTimeUtc": "2026-12-09T08:32:48.9",
+    "Name": "Copilot Copy",
+    "ObjectClass": [
+      "msExchUnifiedPolicy"
+    ],
+    "PolicyCategory": "ApplicableToAI",
+    "PolicyConstraints": "{\"AdministrativeUnit\":[]}",
+    "Priority": 10,
+    "ReadOnly": false,
+    "RuleMatchBlob": "{}",
+    "SimulationStatus": "NotCompleted",
+    "Summary": false,
+    "TopNLocationStatistics": "{\"Applications\":{}}",
+    "TotalItemsCount": 0,
+    "Type": "Dlp",
+    "WhenChanged": "2026-12-09T08:32:48+00:00",
+    "WhenChangedUTC": "2026-12-09T08:32:48Z",
+    "WhenCreated": "2026-12-09T08:32:48+00:00",
+    "WhenCreatedUTC": "2026-12-09T08:32:48Z",
+    "Workload": "Exchange, SharePoint, OneDriveForBusiness, Applications",
+    "WorkloadStatistics": "{\"Applications\":{}}"
+  },
+  "Rule": {
+    "AdvancedRule": "{\r\n  \"Version\": \"1.0\",\r\n  \"Condition\": {\r\n    \"Operator\": \"And\",\r\n    \"SubConditions\": [\r\n      {\r\n        \"ConditionName\": \"ContentContainsSensitiveInformation\",\r\n        \"Value\": [\r\n          {\r\n            \"id\": \"50842eb7-edc8-4019-85dd-5a5c1f2bb085\",\r\n            \"maxconfidence\": \"100\",\r\n            \"name\": \"Credit Card Number\",\r\n            \"maxcount\": \"-1\",\r\n            \"minconfidence\": \"85\",\r\n            \"classifiertype\": \"Content\",\r\n            \"mincount\": \"400\",\r\n            \"confidencelevel\": \"High\"\r\n          }\r\n        ]\r\n      }\r\n    ]\r\n  }\r\n}",
+    "AttachmentIsNotLabeled": false,
+    "BlockAccess": false,
+    "BlockDomainsOrUsers": false,
+    "Comment": "Copilot copy",
+    "ContentContainsSensitiveInformation": [
+      [
+        {
+          "_key": "id",
+          "_value": "50842eb7-edc8-4019-85dd-5a5c1f2bb085"
+        },
+        {
+          "_key": "maxconfidence",
+          "_value": "100"
+        },
+        {
+          "_key": "name",
+          "_value": "Credit Card Number"
+        },
+        {
+          "_key": "maxcount",
+          "_value": "-1"
+        },
+        {
+          "_key": "minconfidence",
+          "_value": "85"
+        },
+        {
+          "_key": "classifiertype",
+          "_value": "Content"
+        },
+        {
+          "_key": "mincount",
+          "_value": "400"
+        },
+        {
+          "_key": "confidencelevel",
+          "_value": "High"
+        }
+      ]
+    ],
+    "ContentIsNotLabeled": false,
+    "ContentIsShared": false,
+    "DirectoryObjectVersion": 0,
+    "Disabled": false,
+    "DisplayName": "Copilot Copy Rule",
+    "DocumentIsPasswordProtected": false,
+    "DocumentIsUnsupported": false,
+    "EnforcePortalAccess": true,
+    "EvaluateRulePerComponent": false,
+    "ExceptIfContentIsShared": false,
+    "ExceptIfDocumentIsPasswordProtected": false,
+    "ExceptIfDocumentIsUnsupported": false,
+    "ExceptIfHasSenderOverride": false,
+    "ExceptIfProcessingLimitExceeded": false,
+    "ExchangeVersion": "0.20 (15.0.0.0)",
+    "HasSenderOverride": false,
+    "IsAdvancedRule": false,
+    "IsValid": true,
+    "MaximumBlobRuleLength": 0,
+    "MessageIsNotLabeled": false,
+    "Mode": "Enforce",
+    "MoveToQuarantineLocation": false,
+    "Name": "Copilot Copy Rule",
+    "NotifyEmailExchangeIncludeAttachment": true,
+    "ObjectClass": [
+      "msExchUnifiedRule"
+    ],
+    "ParentPolicyName": "Copilot Copy",
+    "Priority": 0,
+    "ProcessingLimitExceeded": false,
+    "Quarantine": false,
+    "ReadOnly": false,
+    "RemoveRMSTemplate": false,
+    "ReportSeverityLevel": "Low",
+    "RestrictBrowserAccess": false,
+    "RestrictWebGrounding": true,
+    "SPMoveToQuarantineLocation": false,
+    "StopPolicyProcessing": false,
+    "WhenChanged": "2026-12-09T08:43:20+00:00",
+    "WhenChangedUTC": "2026-12-09T08:43:20Z",
+    "WhenCreated": "2026-12-09T08:35:02+00:00",
+    "WhenCreatedUTC": "2026-12-09T08:35:02Z",
+    "Workload": "Exchange, SharePoint, OneDriveForBusiness, Applications"
+  },
+  "RuleAfter": {
+    "AdvancedRule": "{\r\n  \"Version\": \"1.0\",\r\n  \"Condition\": {\r\n    \"Operator\": \"And\",\r\n    \"SubConditions\": [\r\n      {\r\n        \"ConditionName\": \"ContentContainsSensitiveInformation\",\r\n        \"Value\": [\r\n          {\r\n            \"id\": \"50842eb7-edc8-4019-85dd-5a5c1f2bb085\",\r\n            \"maxconfidence\": \"100\",\r\n            \"name\": \"Credit Card Number\",\r\n            \"maxcount\": \"-1\",\r\n            \"minconfidence\": \"85\",\r\n            \"classifiertype\": \"Content\",\r\n            \"mincount\": \"400\",\r\n            \"confidencelevel\": \"High\"\r\n          }\r\n        ]\r\n      }\r\n    ]\r\n  }\r\n}",
+    "AttachmentIsNotLabeled": false,
+    "BlockAccess": false,
+    "BlockDomainsOrUsers": false,
+    "Comment": "Copilot copy",
+    "ContentContainsSensitiveInformation": [
+      [
+        {
+          "_key": "id",
+          "_value": "50842eb7-edc8-4019-85dd-5a5c1f2bb085"
+        },
+        {
+          "_key": "maxconfidence",
+          "_value": "100"
+        },
+        {
+          "_key": "name",
+          "_value": "Credit Card Number"
+        },
+        {
+          "_key": "maxcount",
+          "_value": "-1"
+        },
+        {
+          "_key": "minconfidence",
+          "_value": "85"
+        },
+        {
+          "_key": "classifiertype",
+          "_value": "Content"
+        },
+        {
+          "_key": "mincount",
+          "_value": "400"
+        },
+        {
+          "_key": "confidencelevel",
+          "_value": "High"
+        }
+      ]
+    ],
+    "ContentIsNotLabeled": false,
+    "ContentIsShared": false,
+    "DirectoryObjectVersion": 0,
+    "Disabled": false,
+    "DisplayName": "Copilot Copy Rule",
+    "DocumentIsPasswordProtected": false,
+    "DocumentIsUnsupported": false,
+    "EnforcePortalAccess": true,
+    "EvaluateRulePerComponent": false,
+    "ExceptIfContentIsShared": false,
+    "ExceptIfDocumentIsPasswordProtected": false,
+    "ExceptIfDocumentIsUnsupported": false,
+    "ExceptIfHasSenderOverride": false,
+    "ExceptIfProcessingLimitExceeded": false,
+    "ExchangeVersion": "0.20 (15.0.0.0)",
+    "HasSenderOverride": false,
+    "IsAdvancedRule": false,
+    "IsValid": true,
+    "MaximumBlobRuleLength": 0,
+    "MessageIsNotLabeled": false,
+    "Mode": "Enforce",
+    "MoveToQuarantineLocation": false,
+    "Name": "Copilot Copy Rule",
+    "NotifyEmailExchangeIncludeAttachment": true,
+    "ObjectClass": [
+      "msExchUnifiedRule"
+    ],
+    "ParentPolicyName": "Copilot Copy",
+    "Priority": 0,
+    "ProcessingLimitExceeded": false,
+    "Quarantine": false,
+    "ReadOnly": false,
+    "RemoveRMSTemplate": false,
+    "ReportSeverityLevel": "Low",
+    "RestrictAccess": [
+      [
+        {
+          "_key": "setting",
+          "_value": "UploadText"
+        },
+        {
+          "_key": "value",
+          "_value": "Block"
+        }
+      ]
+    ],
+    "RestrictBrowserAccess": false,
+    "RestrictWebGrounding": true,
+    "SPMoveToQuarantineLocation": false,
+    "StopPolicyProcessing": false,
+    "WhenChanged": "2026-12-09T08:43:20+00:00",
+    "WhenChangedUTC": "2026-12-09T08:43:20Z",
+    "WhenCreated": "2026-12-09T08:35:02+00:00",
+    "WhenCreatedUTC": "2026-12-09T08:35:02Z",
+    "Workload": "Exchange, SharePoint, OneDriveForBusiness, Applications"
+  }
+}

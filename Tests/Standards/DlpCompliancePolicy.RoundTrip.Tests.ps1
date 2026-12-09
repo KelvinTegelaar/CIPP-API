@@ -2645,3 +2645,286 @@ Describe 'DLP template variables' {
         (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
     }
 }
+
+Describe 'DLP Copilot policies' {
+    BeforeAll {
+        $script:CopilotAll = '{"Type":"Tenant","Identity":"All","DisplayName":"All","Name":"All","ScopingGroup":"Unknown","LocationType":"Unknown","LocationSource":"Unknown"}'
+        $script:CopilotAdele = '{"Type":"IndividualResource","Identity":"6c1d0000-0000-4000-8000-000000000001","DisplayName":"Adele Vance","Name":"adele@contoso.com","ScopingGroup":"Unknown","LocationType":"Unknown","LocationSource":"Unknown"}'
+        $script:CopilotBob = '{"Type":"IndividualResource","Identity":"6c1d0000-0000-4000-8000-000000000002","DisplayName":"Bob Kelly","Name":"bob@contoso.com","ScopingGroup":"Unknown","LocationType":"Unknown","LocationSource":"Unknown"}'
+        $script:CopilotGroup = '{"Type":"Group","Identity":"a1b20000-0000-4000-8000-000000000003","DisplayName":"Finance","Name":"finance@contoso.com","ScopingGroup":"Unknown","LocationType":"Unknown","LocationSource":"Unknown"}'
+        $script:CopilotId = '470f2276-e011-4e9d-a6ec-20768be3a4b0'
+        function New-CopilotPolicy {
+            param([string[]]$Members = @($script:CopilotAll), [string[]]$Excluded = @(), [string]$Location = 'Copilot.M365', [hashtable]$Settings = @{})
+            $Exclusions = if ($Excluded.Count -gt 0) { ',"Exclusions":[' + ($Excluded -join ',') + ']' } else { '' }
+            $Policy = @{
+                Name = 'Copilot DLP'; Mode = 'TestWithNotifications'; ExchangeLocation = @(); ExchangeSenderMemberOf = @(); EnforcementPlanes = @('CopilotExperiences')
+                PolicyCategory = 'ApplicableToAI'; LocationInclusions = @('All'); PolicyConstraints = '{"AdministrativeUnit":[]}'
+                Locations = '[{"Workload":"Applications","Location":"' + $Location + '","LocationDisplayName":null,"LocationSource":"PurviewConfig","LocationType":"Group","Inclusions":[' + ($Members -join ',') + ']' + $Exclusions + '}]'
+            }
+            foreach ($Key in $Settings.Keys) { $Policy[$Key] = $Settings[$Key] }
+            New-LivePolicy $Policy
+        }
+        function New-CopilotRule {
+            param([hashtable]$Settings = @{})
+            $Rule = @{
+                Name = 'Copilot Rule'; ParentPolicyName = 'Copilot DLP'; BlockAccess = $false; RestrictWebGrounding = $false
+                RestrictAccess = @(, @(
+                        [pscustomobject]@{ '@odata.type' = '#Exchange.GenericHashTable'; _key = 'setting'; _value = 'UploadText' },
+                        [pscustomobject]@{ '@odata.type' = '#Exchange.GenericHashTable'; _key = 'value'; _value = 'Block' }))
+            }
+            foreach ($Key in $Settings.Keys) { $Rule[$Key] = $Settings[$Key] }
+            New-LiveRule $Rule
+        }
+        function Get-CopilotCapture {
+            param($Policy, $Rules = @(New-CopilotRule))
+            Set-LiveTenant -Policy $Policy -Rules $Rules
+            $Response = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Copilot DLP'; AssociatedRules = @() }
+            [pscustomobject]@{ Response = $Response; Saved = $script:LastEntity.JSON | ConvertFrom-Json; Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity }
+        }
+        function Get-SentPolicy {
+            param([string]$Cmdlet = 'Set-DlpCompliancePolicy')
+            $script:Sent.Where({ $_.Cmdlet -eq $Cmdlet })[0].Params
+        }
+    }
+
+    It 'keeps the Copilot location, enforcement plane and rule actions when it captures a policy, without the fields Microsoft adds for display' {
+        $Capture = Get-CopilotCapture -Policy (New-CopilotPolicy) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $true })
+        $Capture.Response.StatusCode | Should -Be 200
+        foreach ($Name in @('Locations', 'EnforcementPlanes', 'RestrictAccess', 'RestrictWebGrounding')) { $Capture.Response.Body.Results | Should -Not -BeLike "*$Name*" }
+        $Capture.Saved.Locations | Should -BeExactly ('[{"Workload":"Applications","Location":"' + $script:CopilotId + '","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]')
+        @($Capture.Saved.EnforcementPlanes) | Should -Be @('CopilotExperiences')
+        $Rule = @($Capture.Saved.RuleParams)[0]
+        @($Rule.RestrictAccess).Count | Should -Be 1
+        @($Rule.RestrictAccess)[0].setting | Should -Be 'UploadText'
+        @($Rule.RestrictAccess)[0].value | Should -Be 'Block'
+        $Rule.RestrictWebGrounding | Should -BeTrue
+
+        $Scoped = Get-CopilotCapture -Policy (New-CopilotPolicy -Members @($script:CopilotAdele, $script:CopilotGroup))
+        $Scoped.Saved.Locations | Should -BeExactly ('[{"Workload":"Applications","Location":"' + $script:CopilotId + '","Inclusions":[{"Type":"IndividualResource","Identity":"adele@contoso.com"},{"Type":"Group","Identity":"a1b20000-0000-4000-8000-000000000003"}]}]')
+        @($Scoped.Saved.RuleParams)[0].PSObject.Properties.Name | Should -Not -Contain 'RestrictWebGrounding'
+    }
+
+    It 'creates the policy with its Copilot location and enforcement plane and the rule with its actions, then grades the copy in sync' {
+        $Capture = Get-CopilotCapture -Policy (New-CopilotPolicy) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $true })
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Policy = Get-SentPolicy 'New-DlpCompliancePolicy'
+        $Policy.Locations | Should -BeExactly $Capture.Saved.Locations
+        @($Policy.EnforcementPlanes) | Should -Be @('CopilotExperiences')
+        $Rule = Get-SentRule 'New-DlpComplianceRule'
+        @($Rule.RestrictAccess).Count | Should -Be 1
+        @($Rule.RestrictAccess)[0].setting | Should -Be 'UploadText'
+        @($Rule.RestrictAccess)[0].value | Should -Be 'Block'
+        $Rule.RestrictWebGrounding | Should -BeTrue
+
+        Set-LiveTenant -Policy (New-CopilotPolicy) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $true })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'grades a rule that lost its action as drift the deploy repairs, and compares the location in any order and either spelling' {
+        $Template = (Get-CopilotCapture -Policy (New-CopilotPolicy -Members @($script:CopilotAdele, $script:CopilotGroup))).Template
+        Set-LiveTenant -Policy (New-CopilotPolicy -Members @($script:CopilotGroup, $script:CopilotAdele) -Location $script:CopilotId) -Rules @(New-CopilotRule)
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+
+        Set-LiveTenant -Policy (New-CopilotPolicy -Members @($script:CopilotGroup, $script:CopilotAdele)) -Rules @(New-CopilotRule @{ RestrictAccess = $null })
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Result.State | Should -Be 'Drift'
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @("Rule 'Copilot Rule'/RestrictAccess")
+        $Result.Remediable | Should -BeTrue
+    }
+
+    It 'updates only the rules of a policy whose location matches the template, and sends no location' {
+        $Template = (Get-CopilotCapture -Policy (New-CopilotPolicy -Members @($script:CopilotAdele, $script:CopilotGroup)) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $true })).Template
+        Set-LiveTenant -Policy (New-CopilotPolicy -Members @($script:CopilotGroup, $script:CopilotAdele)) -Rules @(New-CopilotRule)
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Updated DLP compliance policy 'Copilot DLP' in contoso.com. Rules: updated rule 'Copilot Rule'."
+        @($script:Sent.Cmdlet) | Should -Be @('Set-DlpComplianceRule')
+        (Get-SentRule).RestrictWebGrounding | Should -BeTrue
+        foreach ($Call in $script:Sent) { $Call.Params.Keys | Should -Not -Contain 'Locations' }
+    }
+
+    It 'refuses before any write, and grades drift the template cannot fix, when who or what the policy applies to differs: <Case>' -ForEach @(
+        @{ Case = 'different people'; Settings = @{ Locations = '[{"Workload":"Applications","Location":"Copilot.M365","Inclusions":[{"Type":"IndividualResource","Identity":"6c1d0000-0000-4000-8000-000000000002","Name":"bob@contoso.com"}]}]' } }
+        @{ Case = 'no location, as a copy made before this change'; Settings = @{ Locations = '[]'; EnforcementPlanes = $null } }
+        @{ Case = 'another location'; Settings = @{ Locations = '[{"Workload":"Applications","Location":"b1f3c2d4-0000-4000-8000-00000000000a","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]'; EnforcementPlanes = @('Browser') } }
+        @{ Case = 'restricted to an administrative unit'; Settings = @{ PolicyRBACScopes = @('5e6f0000-0000-4000-8000-00000000000d') } }
+        @{ Case = 'another enforcement plane'; Settings = @{ EnforcementPlanes = @('CopilotExperiences', 'Browser') } }
+    ) {
+        $Template = (Get-CopilotCapture -Policy (New-CopilotPolicy)).Template
+        Set-LiveTenant -Policy (New-CopilotPolicy -Settings $Settings) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $true })
+        $Reason = 'who or what the policy applies to in the tenant differs from the template, and CIPP does not change the location of an existing Copilot policy; remove the policy and deploy the template again'
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Result.State | Should -Be 'Drift'
+        $Result.Remediable | Should -BeFalse
+        $Result.Differences.Field | Should -Contain "Locations ($Reason)"
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*Nothing was written: $Reason."
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'refuses before any write when the template states a Copilot location that cannot be read for the tenant: <Case>' -ForEach @(
+        @{ Case = 'a variable with no value'; Locations = '%copilotlocations%' }
+        @{ Case = 'a value that does not parse'; Locations = '[{"Workload":"Applications","Location":"470f2276-e011-4e9d-a6ec-20768be3a4b0","Inclusions":[' }
+        @{ Case = 'a variable left inside'; Locations = '[{"Workload":"Applications","Location":"470f2276-e011-4e9d-a6ec-20768be3a4b0","Inclusions":[{"Type":"IndividualResource","Identity":"%copilotuser%"}]}]' }
+    ) {
+        Mock Get-Tenants { [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com'; displayName = 'Contoso Ltd' } }
+        $script:CIPPVariableMemo = $null
+        $Template = (Get-CopilotCapture -Policy (New-CopilotPolicy)).Template
+        $Template.Locations = $Locations
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*Nothing was written: the template's Copilot location could not be read for this tenant. Check the template and its variables."
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'keeps a rule action the Purview portal stores with a value and no setting, and sends it as stored' {
+        $PortalRule = New-CopilotRule @{ RestrictAccess = @(, @([pscustomobject]@{ '@odata.type' = '#Exchange.GenericHashTable'; _key = 'value'; _value = 'Block' })) }
+        $Capture = Get-CopilotCapture -Policy (New-CopilotPolicy) -Rules @($PortalRule)
+        $Stored = @(@($Capture.Saved.RuleParams)[0].RestrictAccess)
+        $Stored.Count | Should -Be 1
+        $Stored[0].value | Should -Be 'Block'
+        $Stored[0].PSObject.Properties.Name | Should -Not -Contain 'setting'
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Sent = @((Get-SentRule 'New-DlpComplianceRule')['RestrictAccess'])
+        $Sent.Count | Should -Be 1
+        $Sent[0].value | Should -Be 'Block'
+    }
+
+    It 'refuses a deploy with an incomplete Copilot rule action before creating its policy' {
+        $Template = (Get-CopilotCapture -Policy (New-CopilotPolicy)).Template
+        $Template.RuleParams[0].RestrictAccess = @([pscustomobject]@{ setting = 'UploadText' })
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike "Could not deploy*DLP rule setting 'RestrictAccess' must be a list of objects with a setting and a value.*"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'creates a policy from a template that states a location which is not the Copilot location as before: <Case>' -ForEach @(
+        @{ Case = 'a browser location'; Locations = '[{"Workload":"Applications","Location":"b1f3c2d4-0000-4000-8000-00000000000a","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]' }
+        @{ Case = 'a value that does not parse and names no Copilot location'; Locations = '[{"Workload":"Applications","Location":"b1f3c2d4-0000-4000-8000-00000000000a",' }
+    ) {
+        $Template = [pscustomobject]@{ Name = 'Browser DLP'; Mode = 'TestWithoutNotifications'; Locations = $Locations; EnforcementPlanes = @('Browser'); RuleParams = @([pscustomobject]@{ Name = 'Browser Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number' }) }) }
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        (Get-SentPolicy 'New-DlpCompliancePolicy').Keys | Should -Not -Contain 'Locations'
+        (Get-SentPolicy 'New-DlpCompliancePolicy').Keys | Should -Not -Contain 'EnforcementPlanes'
+    }
+
+    It 'keeps a policy whose locations are not only the Copilot location as before: not copied, named in the answer, never sent or compared: <Case>' -ForEach @(
+        @{ Case = 'another location'; Extra = $null; Location = 'b1f3c2d4-0000-4000-8000-00000000000a' }
+        @{ Case = 'the Copilot location and another'; Extra = ',{"Workload":"Applications","Location":"b1f3c2d4-0000-4000-8000-00000000000a","Inclusions":[{"Type":"Tenant","Identity":"All"}]}'; Location = 'Copilot.M365' }
+    ) {
+        $Live = New-CopilotPolicy -Location $Location -Settings @{ EnforcementPlanes = @('Browser') }
+        if ($Extra) { $Live.Locations = $Live.Locations.TrimEnd(']') + $Extra + ']' }
+        $Capture = Get-CopilotCapture -Policy $Live
+        foreach ($Name in @('Locations', 'EnforcementPlanes')) { $Capture.Response.Body.Results | Should -BeLike "*partial copy*policy: $Name[,.]*" }
+        $Capture.Saved.PSObject.Properties.Name | Should -Not -Contain 'Locations'
+        $Capture.Saved.PSObject.Properties.Name | Should -Not -Contain 'EnforcementPlanes'
+        Set-LiveTenant -Policy $null -Rules @()
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test'
+        (Get-SentPolicy 'New-DlpCompliancePolicy').Keys | Should -Not -Contain 'Locations'
+        (Get-SentPolicy 'New-DlpCompliancePolicy').Keys | Should -Not -Contain 'EnforcementPlanes'
+        $Other = New-CopilotPolicy -Members @($script:CopilotAdele) -Location 'c2a40000-0000-4000-8000-00000000000b' -Settings @{ EnforcementPlanes = @('Network') }
+        Set-LiveTenant -Policy $Other -Rules @(New-CopilotRule)
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template).State | Should -Be 'InSync'
+    }
+
+    It 'keeps an Entra application policy and its rule action as before: not copied, named in the answer, never sent or compared' {
+        $EntraLocations = '[{"Workload":"Applications","Location":"d3c4b5a6-0000-4000-8000-00000000000c","LocationDisplayName":"Contoso app","LocationSource":"Entra","LocationType":"Individual","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]'
+        $Template = [pscustomobject]@{
+            Name = 'Test Entra DLP'; Mode = 'Enable'; Locations = $EntraLocations; EnforcementPlanes = @('Application')
+            RuleParams = @([pscustomobject]@{
+                    Name = 'Test Entra Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'credit card number' }); GenerateAlert = $true
+                    GenerateIncidentReport = @('siteadmin'); NotifyUser = @('admin@contoso.onmicrosoft.com'); RestrictAccess = @(@{ setting = 'UploadText'; value = 'Block' })
+                })
+        }
+        Set-LiveTenant -Policy $null -Rules @()
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        (Get-SentPolicy 'New-DlpCompliancePolicy').Keys | Should -Not -Contain 'Locations'
+        (Get-SentPolicy 'New-DlpCompliancePolicy').Keys | Should -Not -Contain 'EnforcementPlanes'
+        (Get-SentRule 'New-DlpComplianceRule').Keys | Should -Not -Contain 'RestrictAccess'
+
+        $Rule = New-CopilotRule @{ Name = 'Test Entra Rule'; ParentPolicyName = 'Test Entra DLP' }
+        $Live = New-LivePolicy @{ Name = 'Test Entra DLP'; Mode = 'Enable'; ExchangeLocation = @(); ExchangeSenderMemberOf = @(); Locations = $EntraLocations; EnforcementPlanes = @('Application') }
+        Set-LiveTenant -Policy $Live -Rules @($Rule)
+        $Response = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Test Entra DLP'; AssociatedRules = @() }
+        $Response.Body.Results | Should -BeLike "*partial copy*rule 'Test Entra Rule': RestrictAccess*"
+        @(($script:LastEntity.JSON | ConvertFrom-Json).RuleParams)[0].PSObject.Properties.Name | Should -Not -Contain 'RestrictAccess'
+        $Stored = [pscustomobject]@{ Name = 'Test Entra DLP'; Mode = 'Enable'; RuleParams = @([pscustomobject]@{ Name = 'Test Entra Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ Name = 'Credit Card Number' }); BlockAccess = $false }) }
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Stored).State | Should -Be 'InSync'
+    }
+
+    It 'does not copy a Copilot policy restricted to administrative units as one that covers everyone: <Field>' -ForEach @(
+        @{ Field = 'PolicyRBACScopes'; Value = @('5e6f0000-0000-4000-8000-00000000000d') }
+        @{ Field = 'PolicyConstraints'; Value = '{"AdministrativeUnit":["5e6f0000-0000-4000-8000-00000000000d"]}' }
+    ) {
+        $Capture = Get-CopilotCapture -Policy (New-CopilotPolicy -Settings @{ $Field = $Value })
+        foreach ($Name in @("policy: $Field", 'policy: Locations', 'policy: EnforcementPlanes', "rule 'Copilot Rule': RestrictAccess")) { $Capture.Response.Body.Results | Should -BeLike "*partial copy*$($Name)[,.]*" }
+        $Capture.Saved.PSObject.Properties.Name | Should -Not -Contain 'Locations'
+        $Capture.Saved.PSObject.Properties.Name | Should -Not -Contain 'EnforcementPlanes'
+        @($Capture.Saved.RuleParams)[0].PSObject.Properties.Name | Should -Not -Contain 'RestrictAccess'
+    }
+
+    It 'repairs a lost action once and leaves a web search block the template does not state alone, as seen live' {
+        $Fixture = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $PSCommandPath)) 'Fixtures/Dlp/copilot-web-grounding.json') -Raw | ConvertFrom-Json -Depth 50
+        Set-LiveTenant -Policy $Fixture.Policy -Rules @($Fixture.Rule)
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Fixture.Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @("Rule 'Copilot Copy Rule'/RestrictAccess")
+        $Result.Remediable | Should -BeTrue
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Fixture.Template -APIName 'Test' | Should -BeLike "Updated*updated rule 'Copilot Copy Rule'*"
+        @($script:Sent.Cmdlet) | Should -Be @('Set-DlpComplianceRule')
+        @((Get-SentRule).RestrictAccess)[0].setting | Should -Be 'UploadText'
+        (Get-SentRule).Keys | Should -Not -Contain 'RestrictWebGrounding'
+
+        Set-LiveTenant -Policy $Fixture.Policy -Rules @($Fixture.RuleAfter)
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Fixture.Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Fixture.Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'grades a missing web search block as drift when the template states it, and the deploy sends it' {
+        $Fixture = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $PSCommandPath)) 'Fixtures/Dlp/copilot-web-grounding.json') -Raw | ConvertFrom-Json -Depth 50
+        $Fixture.Template.RuleParams[0] | Add-Member -NotePropertyName RestrictWebGrounding -NotePropertyValue $true
+        $Fixture.RuleAfter.RestrictWebGrounding = $false
+        Set-LiveTenant -Policy $Fixture.Policy -Rules @($Fixture.RuleAfter)
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Fixture.Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @("Rule 'Copilot Copy Rule'/RestrictWebGrounding")
+        $Result.Remediable | Should -BeTrue
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Fixture.Template -APIName 'Test'
+        (Get-SentRule).RestrictWebGrounding | Should -BeTrue
+    }
+
+    It 'leaves a rule action the template does not state alone' {
+        $Template = (Get-CopilotCapture -Policy (New-CopilotPolicy) -Rules @(New-CopilotRule @{ RestrictAccess = $null; RestrictWebGrounding = $true })).Template
+        Set-LiveTenant -Policy (New-CopilotPolicy) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $true })
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'stores no web search block in a capture of a rule that does not block web searches' {
+        $Capture = Get-CopilotCapture -Policy (New-CopilotPolicy) -Rules @(New-CopilotRule @{ RestrictWebGrounding = $false })
+        @($Capture.Saved.RuleParams)[0].PSObject.Properties.Name | Should -Not -Contain 'RestrictWebGrounding'
+        @($Capture.Saved.RuleParams)[0].PSObject.Properties.Name | Should -Contain 'RestrictAccess'
+    }
+
+    It 'reports a Copilot template saved before locations were copied as needing a new capture, and writes nothing from the deploy, the baseline or the classic standard' {
+        $Old = [pscustomobject]@{
+            Name = 'Copilot DLP'; Mode = 'TestWithNotifications'
+            RuleParams = @([pscustomobject]@{ Name = 'Copilot Rule'; ContentContainsSensitiveInformation = @([pscustomobject]@{ name = 'Credit Card Number'; mincount = '1' }); Disabled = $false; BlockAccess = $false; BlockAccessScope = 'All'; ReportSeverityLevel = 'Low' })
+        }
+        Set-LiveTenant -Policy (New-CopilotPolicy -Settings @{ Mode = 'Enable' }) -Rules @(New-CopilotRule)
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Old
+        $Result.State | Should -Be 'Drift'
+        $Result.Remediable | Should -BeFalse
+        $Result.Differences.Field | Should -Contain 'Locations (the template has no location; capture it again)'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Old -APIName 'Test' | Should -BeLike 'Could not deploy*Nothing was written: the template has no location; capture it again.'
+        $script:Sent.Count | Should -Be 0
+
+        $script:StoredRow = [pscustomobject]@{ RowKey = 'row-1'; JSON = (ConvertTo-Json -InputObject $Old -Depth 10 -Compress) }
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item ([pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }) -TenantFilter 'contoso.com'
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate $true -TenantFilter 'contoso.com' -Current $Prepared.Current } | Should -Throw '*cannot fix*Policy/Locations (the template has no location; capture it again)*'
+        Invoke-CIPPStandardDlpCompliancePolicyTemplate -Tenant 'contoso.com' -Settings ([pscustomobject]@{ dlpCompliancePolicyTemplate = @('row-1'); remediate = $true })
+        $script:Sent.Count | Should -Be 0
+    }
+}
