@@ -14,7 +14,8 @@ BeforeAll {
     function Get-CippException { param($Exception) [pscustomobject]@{ Message = $Exception.Exception.Message } }
     function Get-CIPPTable { param($TableName) @{} }
     function Get-CIPPAzDataTableEntity { param($Filter) }
-    function Get-ExtensionAPIKey { param($Extension) $script:Secrets[$Extension] }
+    $script:KeyAddress = @{}
+    function Get-ExtensionAPIKey { param($Extension, $Address) $script:KeyAddress[$Extension] = $Address; $script:Secrets[$Extension] }
 
     function New-HttpError([int]$Status, [hashtable]$Headers = @{}, [string]$Content = '') {
         $Dictionary = [System.Collections.Generic.Dictionary[string, string[]]]::new()
@@ -238,6 +239,7 @@ Describe 'CIPPPwPush' {
             $Connection = New-PwPushConnection -Configuration ([pscustomobject]@{ BaseUrl = 'https://push.example'; UseBearerAuth = $true })
             $Connection.Headers['Authorization'] | Should -Be 'Bearer pester-token'
             $script:Calls[0].Headers.ContainsKey('Authorization') | Should -BeFalse
+            $script:KeyAddress.PWPush | Should -Be 'https://push.example'
         }
 
         It 'uses the key as a Bearer token for legacy email configs' {
@@ -258,6 +260,7 @@ Describe 'CIPPPwPush' {
                 $Connection.Headers['CF-Access-Client-Id'] | Should -Be 'cf-id'
                 $Connection.Headers['CF-Access-Client-Secret'] | Should -Be 'pester-cf-secret'
                 $script:Calls[0].Headers['CF-Access-Client-Secret'] | Should -Be 'pester-cf-secret'
+                $script:KeyAddress.CFZTNA | Should -Be 'https://push.example'
             }
         }
     }
@@ -285,6 +288,20 @@ Describe 'CIPPPwPush' {
             $Sent = ($script:Calls[-1].Body | ConvertFrom-Json -AsHashtable).password
             $Sent.retrieval_step | Should -BeExactly $false
             $Sent.deletable_by_viewer | Should -BeExactly $false
+        }
+
+        It 'sends the default passphrase <Name>' -ForEach @(
+            @{ Name = 'read from the key store when the settings hold the marker'; Saved = 'SentToKeyVault'; Expected = 'placeholder-passphrase-1' }
+            @{ Name = 'as saved when the settings still hold the value'; Saved = 'placeholder-passphrase-2'; Expected = 'placeholder-passphrase-2' }
+        ) {
+            $script:Secrets.PWPushDefaultPassphrase = 'placeholder-passphrase-1'
+            Set-TestPwPushConfig @{ Enabled = $true; BaseUrl = 'https://push.example'; DefaultPassphrase = $Saved }
+            $script:Queue.Enqueue([pscustomobject]@{ url_token = 't'; html_url = 'https://push.example/p/t' })
+
+            $null = New-PwPushLink -Payload 'x'
+
+            ($script:Calls[-1].Body | ConvertFrom-Json).password.passphrase | Should -Be $Expected
+            if ($Saved -eq 'SentToKeyVault') { $script:KeyAddress.PWPushDefaultPassphrase | Should -Be 'https://push.example' }
         }
 
         It 'returns $false on failure and rethrows with -ThrowOnError' {

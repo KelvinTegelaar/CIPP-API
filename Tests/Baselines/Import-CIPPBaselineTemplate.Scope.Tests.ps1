@@ -140,3 +140,30 @@ Describe 'Import-CIPPBaselineTemplate without the baselines permission' {
         $script:Saved.assignedTenants.value | Should -Be 'victim.com'
     }
 }
+
+Describe 'Import-CIPPBaselineTemplate referenced template path' {
+    BeforeAll {
+        . (Join-Path $RepoRoot 'Modules/CippExtensions/Public/GitHub/Get-GitHubFileContents.ps1')
+        . (Join-Path $RepoRoot 'Modules/CippExtensions/Public/GitHub/Get-GitHubFileTree.ps1')
+        . (Join-Path $RepoRoot 'Modules/CippExtensions/Private/GitHub/ConvertTo-GitHubUriPath.ps1')
+        . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GitHub/Test-CIPPRepoSource.ps1')
+        function Invoke-GitHubApiRequest { param($Path, $Method) }
+        function Import-CommunityTemplate { param($Template, $SHA, $Source, $Path, [switch]$Force, [switch]$ManualImport) }
+    }
+    BeforeEach {
+        $script:Existing = $null
+        $script:CallerPermissions = $null
+        Mock Import-CommunityTemplate { }
+        Mock Invoke-GitHubApiRequest { [pscustomobject]@{ tree = @([pscustomobject]@{ path = 'CATemplate/Block_legacy.json' }) } } -ParameterFilter { $Path -like 'repos/owner/repo/git/trees/*' }
+        Mock Invoke-GitHubApiRequest { [pscustomobject]@{ sha = 's'; encoding = 'base64'; content = 'e30=' } } -ParameterFilter { $Path -like 'repos/owner/repo/contents/*' }
+        Mock Invoke-GitHubApiRequest { throw "unexpected request $Path" }
+    }
+
+    It 'finds a referenced template by name when its stored path has a .. segment' {
+        $Baseline = [pscustomobject]@{ templateName = 'Hardening'; assignedTenants = @(); stages = @(); referencedTemplates = @([pscustomobject]@{ path = '../../other/repo/contents/a.json'; partition = 'CATemplate'; displayName = 'Block legacy' }) }
+        $null = Import-CIPPBaselineTemplate -Baseline $Baseline -FullName 'owner/repo' -Branch 'main' -SHA 'new' -Path 'b.json'
+        Should -Invoke Import-CommunityTemplate -Times 1 -Exactly -ParameterFilter { $Path -eq 'CATemplate/Block_legacy.json' }
+        Should -Invoke Invoke-GitHubApiRequest -Times 1 -Exactly -ParameterFilter { $Path -eq 'repos/owner/repo/contents/CATemplate/Block_legacy.json?ref=main' }
+        Should -Invoke Invoke-GitHubApiRequest -Times 2 -Exactly
+    }
+}

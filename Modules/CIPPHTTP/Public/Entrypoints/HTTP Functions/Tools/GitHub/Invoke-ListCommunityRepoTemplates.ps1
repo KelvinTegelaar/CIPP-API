@@ -17,13 +17,16 @@ function Invoke-ListCommunityRepoTemplates {
     # Preview mode: return the contents of a single file
     if ($Request.Query.Path) {
         try {
+            if (-not (Test-CIPPCommunityRepo -FullName $Request.Query.FullName)) {
+                throw [System.Management.Automation.ItemNotFoundException]::new("Repository '$($Request.Query.FullName)' is not in the community repositories list.")
+            }
             $Branch = $Request.Query.Branch
             if (!$Branch) { $Branch = 'main' }
             $File = Get-GitHubFileContents -FullName $Request.Query.FullName -Path $Request.Query.Path -Branch $Branch
             $Body = @{ Results = $File }
             $StatusCode = [HttpStatusCode]::OK
         } catch {
-            $StatusCode = [HttpStatusCode]::InternalServerError
+            $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
             $Body = @{
                 Results = @(@{
                         resultText = "Unable to retrieve file contents: $($_.Exception.Message)"
@@ -121,7 +124,7 @@ function Invoke-ListCommunityRepoTemplates {
 
             # One extra call per repository (not per file) for the branch head commit
             try {
-                $BranchInfo = Invoke-GitHubApiRequest -Path "repos/$($Repo.FullName)/branches/$Branch"
+                $BranchInfo = Get-GitHubBranch -FullName $Repo.FullName -Branch $Branch
                 $RepoMetadata.Add([PSCustomObject]@{
                         FullName            = $Repo.FullName
                         LatestCommitMessage = [string](($BranchInfo.commit.commit.message -split "`n")[0])

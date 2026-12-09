@@ -64,6 +64,15 @@ function Invoke-ExecPartnerWebhook {
             }
         }
         'CreateSubscription' {
+            try {
+                Assert-CippTenantAccess -Request $Request -TenantFilter 'AllTenants' -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+            } catch {
+                return [HttpResponseContext]@{
+                    StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+                    Body       = @{ Results = 'Saving Automated Onboarding needs a role that holds CIPP.AppSettings.ReadWrite for all tenants. Ask a CIPP admin to save it.' }
+                }
+            }
+
             if ($Request.Body.EventType.value) {
                 $Request.Body.EventType = $Request.Body.EventType.value
             }

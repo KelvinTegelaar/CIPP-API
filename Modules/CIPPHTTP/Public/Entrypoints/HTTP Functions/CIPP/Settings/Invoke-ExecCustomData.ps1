@@ -18,14 +18,15 @@ function Invoke-ExecCustomData {
 
     Write-Information "Executing action '$Action'"
 
-    # AnyTenant: mapping writes re-register per-tenant sync tasks estate-wide, so they
-    # require an unrestricted tenant scope
-    if ($Action -in @('AddEditMapping', 'DeleteMapping')) {
+    # AnyTenant: mapping writes re-register per-tenant sync tasks estate-wide, and schema and
+    # directory extension writes change the partner tenant, so anything but a read requires
+    # an unrestricted tenant scope
+    if ($Action -notin @('ListSchemaExtensions', 'ListDirectoryExtensions', 'ListAvailableAttributes', 'ListMappings', 'GetMapping')) {
         $AllowedTenants = Test-CIPPAccess -Request $Request -TenantList
         if ($AllowedTenants -notcontains 'AllTenants') {
             return ([HttpResponseContext]@{
                     StatusCode = [HttpStatusCode]::Forbidden
-                    Body       = @{ Results = @(@{ state = 'error'; resultText = 'Editing custom data mappings requires unrestricted tenant access' }) }
+                    Body       = @{ Results = @(@{ state = 'error'; resultText = 'Editing custom data requires unrestricted tenant access' }) }
                 })
         }
     }

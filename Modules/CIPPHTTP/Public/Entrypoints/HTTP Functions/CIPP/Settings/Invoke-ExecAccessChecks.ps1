@@ -22,6 +22,13 @@ function Invoke-ExecAccessChecks {
     # body - reading only the query left both empty and returned an empty result for every Type.
     $Type = $Request.Query.Type ?? $Request.Body.Type
 
+    if ($Type -ne 'Tenants' -and @(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = 'Access to this CIPP API endpoint is not allowed, the Permissions and GDAP checks require access to all tenants.'
+            })
+    }
+
     # Trigger a fresh run of the check instead of serving the cached result. The run repopulates
     # the cache and the response only acknowledges it, so a follow-up call without SkipCache is
     # what returns the updated result.

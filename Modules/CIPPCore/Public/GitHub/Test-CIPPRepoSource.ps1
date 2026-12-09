@@ -13,5 +13,5 @@ function Test-CIPPRepoSource {
     [OutputType([bool])]
     param([string]$Source)
 
-    return ($Source -match '^[\w.-]+/[\w.-]+$')
+    return ($Source -cmatch '^[A-Za-z0-9_-]{1,39}/(?!\.{1,2}\z)[A-Za-z0-9._-]{1,100}\z')
 }

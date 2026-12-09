@@ -279,7 +279,7 @@ function Send-CIPPAlert {
         }
 
         if ($SendStoredCredentials -and $Configuration.CFZTNA.WebhookEnabled -eq $true -and $Configuration.CFZTNA.Enabled -eq $true) {
-            $CFAPIKey = Get-ExtensionAPIKey -Extension 'CFZTNA'
+            $CFAPIKey = Get-ExtensionAPIKey -Extension 'CFZTNA' -Address $Config.webhook
             $RequestHeaders['CF-Access-Client-Id'] = $Configuration.CFZTNA.ClientId
             $RequestHeaders['CF-Access-Client-Secret'] = "$CFAPIKey"
             Write-Information 'CF-Access-Client-Id and CF-Access-Client-Secret headers added to webhook API request'

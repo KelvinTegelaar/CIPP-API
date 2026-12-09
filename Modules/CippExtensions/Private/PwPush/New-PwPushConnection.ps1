@@ -23,7 +23,7 @@ function New-PwPushConnection {
     $Headers = @{ Accept = 'application/json' }
     if ($Configuration.CFEnabled -eq $true -and $FullConfiguration.CFZTNA.Enabled -eq $true) {
         $Headers['CF-Access-Client-Id'] = "$($FullConfiguration.CFZTNA.ClientId)"
-        $Headers['CF-Access-Client-Secret'] = "$(Get-ExtensionAPIKey -Extension 'CFZTNA')"
+        $Headers['CF-Access-Client-Secret'] = "$(Get-ExtensionAPIKey -Extension 'CFZTNA' -Address $BaseUrl)"
     }
 
     # Probe before adding auth: an unrecognised token is rejected even on anonymous endpoints
@@ -31,7 +31,7 @@ function New-PwPushConnection {
 
     # Bearer works on v1 and v2; legacy email-based configs keep their key as the token
     if ($Configuration.UseBearerAuth -eq $true -or -not [string]::IsNullOrEmpty($Configuration.EmailAddress)) {
-        $ApiKey = Get-ExtensionAPIKey -Extension 'PWPush'
+        $ApiKey = Get-ExtensionAPIKey -Extension 'PWPush' -Address $BaseUrl
         if (-not [string]::IsNullOrEmpty($ApiKey)) { $Headers['Authorization'] = "Bearer $ApiKey" }
     }
 

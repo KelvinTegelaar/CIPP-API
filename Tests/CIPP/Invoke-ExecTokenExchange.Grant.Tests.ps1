@@ -25,15 +25,17 @@ BeforeAll {
     function New-CIPPCertificateAssertion { param($TenantId, $AppId, $Certificate, $Audience) 'assertion' }
     function Write-LogMessage { param($API, $message, $Sev) }
 
+    . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Functions/Get-CIPPHostname.ps1')
     . $FunctionPath
 
     $script:GoodUrl = 'https://login.microsoftonline.com/organizations/oauth2/v2.0/token'
 
     function New-Req {
-        param($TokenRequest, $TokenUrl = $script:GoodUrl)
+        param($TokenRequest, $TokenUrl = $script:GoodUrl, $OriginalUrl = 'https://cipp/api/ExecTokenExchange')
         [pscustomobject]@{
-            Params = @{ CIPPEndpoint = 'ExecTokenExchange' }
-            Body   = [pscustomobject]@{ tokenRequest = $TokenRequest; tokenUrl = $TokenUrl; tenantId = 'app-id' }
+            Params  = @{ CIPPEndpoint = 'ExecTokenExchange' }
+            Headers = @{ 'x-ms-original-url' = $OriginalUrl }
+            Body    = [pscustomobject]@{ tokenRequest = $TokenRequest; tokenUrl = $TokenUrl; tenantId = 'app-id' }
         }
     }
 }
@@ -94,5 +96,27 @@ Describe 'Invoke-ExecTokenExchange grant and field locking' {
         $resp.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
         $resp.Body.access_token | Should -Be 'token'
         Should -Invoke Invoke-RestMethod -Times 1
+    }
+
+    It 'rejects <Case> without ever calling the token endpoint' -ForEach @(
+        @{ Case = 'a redirect_uri on another host'; RedirectUri = 'https://other.example/authredirect' }
+        @{ Case = 'a redirect_uri on this host that is not /authredirect'; RedirectUri = 'https://cipp/elsewhere' }
+        @{ Case = 'a redirect_uri that is not an absolute URL'; RedirectUri = '/authredirect' }
+        @{ Case = 'a missing redirect_uri'; RedirectUri = $null }
+    ) {
+        $req = New-Req ([pscustomobject]@{ grant_type = 'authorization_code'; code = 'c'; redirect_uri = $RedirectUri; code_verifier = 'v' })
+        $resp = Invoke-ExecTokenExchange -Request $req
+        $resp.StatusCode | Should -Be ([System.Net.HttpStatusCode]::BadRequest)
+        $resp.Body.error | Should -Be 'invalid_request'
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'completes the exchange on a local development address, where the browser uses http' {
+        $req = New-Req ([pscustomobject]@{ grant_type = 'authorization_code'; code = 'c'; redirect_uri = 'http://localhost:5196/authredirect'; code_verifier = 'v' }) `
+            -OriginalUrl 'https://localhost:5196/api/ExecTokenExchange'
+        $resp = Invoke-ExecTokenExchange -Request $req
+        $resp.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        $script:Captured['redirect_uri'] | Should -Be 'http://localhost:5196/authredirect'
+        Should -Invoke Invoke-RestMethod -Times 1 -Exactly
     }
 }

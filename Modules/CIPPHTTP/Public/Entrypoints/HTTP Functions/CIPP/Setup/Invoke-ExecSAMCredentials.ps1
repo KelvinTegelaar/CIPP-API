@@ -13,6 +13,14 @@ function Invoke-ExecSAMCredentials {
     $APIName = $Request.Params.CIPPEndpoint
     $Headers = $Request.Headers
     $Action = $Request.Body.Action ?? $Request.Query.Action ?? 'Status'
+
+    if ($Action -ne 'Status' -and @(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = @{ Results = 'Changing the CIPP-SAM credentials requires access to all tenants.' }
+            })
+    }
+
     $PlaceholderPattern = '^(LongApplicationId|AppSecret|RefreshToken|tenantId)$'
     $GuidPattern = '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
     $IsDevMode = $env:AzureWebJobsStorage -eq 'UseDevelopmentStorage=true' -or $env:NonLocalHostAzurite -eq 'true'

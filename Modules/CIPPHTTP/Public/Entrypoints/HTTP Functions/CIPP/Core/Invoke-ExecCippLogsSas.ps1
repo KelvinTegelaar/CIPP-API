@@ -13,6 +13,14 @@ function Invoke-ExecCippLogsSas {
     param($Request, $TriggerMetadata)
 
     $APIName = $Request.Params.CIPPEndpoint
+
+    if (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = @{ Results = 'Generating a link to the CIPP logs requires access to all tenants.' }
+            })
+    }
+
     Write-LogMessage -headers $Request.Headers -API $APIName -message 'Generating CippLogs readonly SAS token' -Sev Info
 
     try {

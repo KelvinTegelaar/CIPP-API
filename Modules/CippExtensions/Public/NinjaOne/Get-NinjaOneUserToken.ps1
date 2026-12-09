@@ -15,14 +15,14 @@ function Get-NinjaOneUserToken {
     $Table = Get-CIPPTable -TableName Extensionsconfig
     $Configuration = ((Get-CIPPAzDataTableEntity @Table).config | ConvertFrom-Json).NinjaOne
 
-    $RefreshToken = try { Get-ExtensionAPIKey -Extension 'NinjaOneRefreshToken' } catch { $null }
+    $RefreshToken = try { Get-ExtensionAPIKey -Extension 'NinjaOneRefreshToken' -Address "$($Configuration.Instance) $($Configuration.ClientID)" } catch { $null }
     if ([string]::IsNullOrWhiteSpace($RefreshToken)) { return $null }
 
     $Body = @{
         grant_type    = 'refresh_token'
         refresh_token = $RefreshToken
         client_id     = $Configuration.ClientID
-        client_secret = (Get-ExtensionAPIKey -Extension 'NinjaOne')
+        client_secret = (Get-ExtensionAPIKey -Extension 'NinjaOne' -Address $Configuration.Instance)
     }
     $Instance = $Configuration.Instance -replace '/ws', '' -replace 'https://', ''
     $Token = Invoke-RestMethod -Uri "https://$Instance/ws/oauth/token" -Method POST -Body $Body -ContentType 'application/x-www-form-urlencoded'

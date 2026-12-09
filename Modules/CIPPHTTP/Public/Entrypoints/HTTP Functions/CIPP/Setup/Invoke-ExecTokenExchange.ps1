@@ -63,6 +63,19 @@ function Invoke-ExecTokenExchange {
             })
     }
 
+    $ParsedRedirectUri = $null
+    # The wizard always returns to /authredirect on the address this request was made to.
+    if (-not [System.Uri]::TryCreate([string]$TokenRequest.redirect_uri, [System.UriKind]::Absolute, [ref]$ParsedRedirectUri) -or
+        -not $ParsedRedirectUri.Host.Equals([string](Get-CIPPHostname -Headers $Request.Headers), [System.StringComparison]::OrdinalIgnoreCase) -or
+        -not $ParsedRedirectUri.AbsolutePath.Equals('/authredirect', [System.StringComparison]::Ordinal)) {
+        Write-LogMessage -API $APIName -message "Blocked token exchange with disallowed redirect_uri: $($TokenRequest.redirect_uri)" -Sev 'Warning'
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Body       = @{ error = 'invalid_request'; error_description = 'Invalid redirect_uri. Only the /authredirect page of this CIPP instance is allowed.' }
+                Headers    = @{'Content-Type' = 'application/json' }
+            })
+    }
+
     $StatusCode = [HttpStatusCode]::OK
     try {
         Write-LogMessage -API $APIName -message "Making token request to $TokenUrl" -Sev 'Info'

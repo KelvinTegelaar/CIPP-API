@@ -2,7 +2,7 @@
 
 BeforeAll {
     $BackendRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
-    function Get-ExtensionAPIKey { param([string]$Extension, [switch]$Force) }
+    function Get-ExtensionAPIKey { param([string]$Extension, [switch]$Force, [string]$Address) }
     function Set-ExtensionAPIKey { param([string]$Extension, [string]$APIKey) }
     function Get-CIPPTable { param($TableName) @{ TableName = $TableName } }
     function Get-CIPPAzDataTableEntity { param($TableName, $Filter) }
@@ -37,6 +37,8 @@ Describe 'Get-NinjaOneUserToken' {
         $script:Request.Body.refresh_token | Should -Be 'refresh-1'
         $script:Request.Body.client_id | Should -Be 'client-id'
         $script:Request.Body.client_secret | Should -Be 'client-secret'
+        Should -Invoke -CommandName Get-ExtensionAPIKey -Times 1 -Exactly -ParameterFilter { $Extension -eq 'NinjaOneRefreshToken' -and $Address -eq 'eu.ninjarmm.com client-id' }
+        Should -Invoke -CommandName Get-ExtensionAPIKey -Times 1 -Exactly -ParameterFilter { $Extension -eq 'NinjaOne' -and $Address -eq 'eu.ninjarmm.com' }
     }
 
     It 'stores a rotated refresh token and leaves an unchanged one alone' {

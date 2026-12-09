@@ -13,6 +13,36 @@ Describe 'Test-CIPPRepoSource' {
         Test-CIPPRepoSource -Source 'j0eyv/Conditional.Access-Baseline_v2' | Should -BeTrue
     }
 
+    It 'accepts the built-in repository <_>' -ForEach @((Get-Content -Raw (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Config/CommunityRepos.json') | ConvertFrom-Json).FullName) {
+        Test-CIPPRepoSource -Source $_ | Should -BeTrue
+    }
+
+    It 'accepts <_>' -ForEach @(
+        'Contoso-MSP/CIPP.Templates_v2'
+        'contoso_emu/.github'
+        "$('o' * 39)/$('r' * 100)"
+    ) {
+        Test-CIPPRepoSource -Source $_ | Should -BeTrue
+    }
+
+    It 'rejects <_>' -ForEach @(
+        '../..'
+        'x/..'
+        'x/.'
+        './x'
+        'o/r/extra'
+        'o/r?'
+        'o/r#'
+        'o r/r'
+        'contoso.msp/r'
+        "o/r`n"
+        "o/r$([char]0x212A)"
+        "$('o' * 40)/r"
+        "o/$('r' * 101)"
+    ) {
+        Test-CIPPRepoSource -Source $_ | Should -BeFalse
+    }
+
     It 'rejects the baseline migration marker' {
         Test-CIPPRepoSource -Source 'StandardsTemplateV2:9c4c44c0-7e0d-4e5d-a018-dd64619c49bc' | Should -BeFalse
     }

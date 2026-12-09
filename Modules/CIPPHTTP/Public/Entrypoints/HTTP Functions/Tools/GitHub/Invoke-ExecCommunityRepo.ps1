@@ -47,8 +47,10 @@ function Invoke-ExecCommunityRepo {
         'Add' {
             try {
                 if ($Id) {
+                    if ("$Id" -cnotmatch '^[0-9]+\z') { throw [System.ArgumentException]::new("'$Id' is not a GitHub repository id.") }
                     $Repo = Invoke-GitHubApiRequest -Path "repositories/$($Id)"
                 } else {
+                    if (-not (Test-CIPPRepoSource -Source $Request.Body.FullName)) { throw [System.ArgumentException]::new("'$($Request.Body.FullName)' is not a GitHub repository (owner/repo).") }
                     $Repo = Invoke-GitHubApiRequest -Path "repos/$($Request.Body.FullName)"
                 }
                 # The anonymous fallback answers a 404 with a null result instead of throwing;
@@ -81,7 +83,7 @@ function Invoke-ExecCommunityRepo {
                     state      = 'success'
                 }
             } catch {
-                $StatusCode = $FailCode ?? [HttpStatusCode]::InternalServerError
+                $StatusCode = $FailCode ?? (Get-CippErrorStatusCode -ErrorRecord $_)
                 $Results = @{
                     resultText = "Unable to add repository: $($_.Exception.Message)"
                     state      = 'error'
@@ -108,6 +110,7 @@ function Invoke-ExecCommunityRepo {
         }
         'Update' {
             if ($RepoEntity) {
+                if ("$Id" -cnotmatch '^[0-9]+\z') { throw [System.ArgumentException]::new("'$Id' is not a GitHub repository id.") }
                 $Repo = Invoke-GitHubApiRequest -Path "repositories/$($Id)"
                 if (-not $Repo.id) { throw "Repository $($Id) was not found on GitHub." }
                 $Update = @{
@@ -251,7 +254,7 @@ function Invoke-ExecCommunityRepo {
                     }
                 }
             } catch {
-                $StatusCode = $_.Exception -is [System.UnauthorizedAccessException] ? [HttpStatusCode]::Forbidden : [HttpStatusCode]::InternalServerError
+                $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
                 $Results = @{
                     resultText = "Error importing template: $($_.Exception.Message)"
                     state      = 'error'
@@ -348,7 +351,7 @@ function Invoke-ExecCommunityRepo {
                     state      = 'success'
                 }
             } catch {
-                $StatusCode = $FailCode ?? [HttpStatusCode]::InternalServerError
+                $StatusCode = $FailCode ?? (Get-CippErrorStatusCode -ErrorRecord $_)
                 $Results = @{
                     resultText = "Error importing custom test: $($_.Exception.Message)"
                     state      = 'error'

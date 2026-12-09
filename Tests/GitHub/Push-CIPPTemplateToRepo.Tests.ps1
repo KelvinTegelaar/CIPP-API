@@ -166,3 +166,29 @@ Describe 'Push-CIPPTemplateToRepo repo file contents' {
         $script:Stamped.ContainsKey('ManualImport') | Should -BeTrue
     }
 }
+
+Describe 'Push-CIPPTemplateToRepo repository name' {
+    BeforeAll {
+        . (Join-Path $BackendRoot 'Modules/CippExtensions/Public/GitHub/Push-GitHubContent.ps1')
+        . (Join-Path $BackendRoot 'Modules/CippExtensions/Private/GitHub/ConvertTo-GitHubUriPath.ps1')
+        . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/GitHub/Test-CIPPRepoSource.ps1')
+        function Invoke-GitHubApiRequest { param($Path, $Method, $Body) }
+    }
+    BeforeEach {
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ RowKey = 'guid-1'; PartitionKey = 'StandardsTemplateV2'; JSON = '{"templateName":"My Template"}' } }
+        Mock Add-CIPPAzDataTableEntity { }
+        Mock Invoke-GitHubApiRequest { @{ content = @{ sha = 'newsha123' } } }
+    }
+
+    It 'refuses a name that is not owner/repo and writes nothing' {
+        { Push-CIPPTemplateToRepo -GUID 'guid-1' -FullName 'o/r/a/b?x=' -Branch 'main' } | Should -Throw -ExceptionType ([System.ArgumentException])
+        Should -Invoke Invoke-GitHubApiRequest -Times 0 -Exactly
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 0 -Exactly
+    }
+
+    It 'writes the template file to the repository' {
+        $Result = Push-CIPPTemplateToRepo -GUID 'guid-1' -FullName 'Org/repo' -Branch 'release/2026.1'
+        $Result.state | Should -Be 'success'
+        Should -Invoke Invoke-GitHubApiRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'PUT' -and $Path -eq 'repos/Org/repo/contents/StandardsTemplateV2/My_Template.json' }
+    }
+}

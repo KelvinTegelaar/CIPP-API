@@ -56,7 +56,7 @@ function Invoke-ExternalCSPRequest {
 
     # The extension store holds one secret, so it is the bearer token, basic password, API key value
     # or custom headers JSON depending on the type.
-    $Secret = ([string](Get-ExtensionAPIKey -Extension 'ExternalCSP')).Trim()
+    $Secret = ([string](Get-ExtensionAPIKey -Extension 'ExternalCSP' -Address "$($Config.TestUrl) $($Config.CatalogUrl) $($Config.SubscriptionsUrl) $($Config.OrderUrl) $($Config.QuantityUrl) $($Config.CancelUrl)")).Trim()
     if (-not $Secret) {
         throw [System.ArgumentException]::new('The External CSP authentication secret is not set.')
     }

@@ -4,7 +4,8 @@ function Get-GradientToken {
     )
     if ($Configuration.vendorKey) {
         $partnerApiKey = Get-ExtensionAPIKey -Extension 'Gradient'
-        $authorizationToken = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($configuration.vendorKey):$($partnerApiKey)"))
+        $VendorKey = if ($Configuration.vendorKey -eq 'SentToKeyVault') { Get-ExtensionAPIKey -Extension 'GradientVendorKey' } else { $Configuration.vendorKey }
+        $authorizationToken = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($VendorKey):$($partnerApiKey)"))
 
         $headers = [hashtable]@{
             'Accept'         = 'application/json'

@@ -74,13 +74,12 @@ function Invoke-AddStandardsTemplate {
     $Table.Force = $true
     Add-CIPPAzDataTableEntity @Table -Entity $Entity
 
-    $AddObject = @{
-        PartitionKey = 'InstanceProperties'
-        RowKey       = 'CIPPURL'
-        Value        = [string]([System.Uri]$Headers.'x-ms-original-url').Host
+    try {
+        Assert-CippTenantAccess -Request $Request -TenantFilter 'AllTenants' -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+        $null = Get-CIPPHostname -Headers $Headers -PreferCustomDomain -Save
+    } catch [System.UnauthorizedAccessException] {
+        Write-Information 'Instance address not stored: no role of the caller holds CIPP.AppSettings.ReadWrite for all tenants.'
     }
-    $ConfigTable = Get-CIPPTable -tablename 'Config'
-    Add-AzDataTableEntity @ConfigTable -Entity $AddObject -Force
 
     Write-LogMessage -headers $Request.Headers -API $APINAME -message "Standards Template $($Request.body.templateName) with GUID $GUID added/edited." -Sev 'Info'
 

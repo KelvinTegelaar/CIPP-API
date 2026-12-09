@@ -71,7 +71,8 @@ function New-PwPushLink {
                     Write-LogMessage -API PwPush -Message "Ignoring ExpireAfterViews '$($Configuration.ExpireAfterViews)': PWPush accepts 1 to 100 views" -Sev 'Warning'
                 }
             }
-            if (![string]::IsNullOrEmpty($Configuration.DefaultPassphrase)) { $PushParams.Passphrase = $Configuration.DefaultPassphrase }
+            $Passphrase = if ($Configuration.DefaultPassphrase -eq 'SentToKeyVault') { Get-ExtensionAPIKey -Extension 'PWPushDefaultPassphrase' -Address $Connection.BaseUrl } else { $Configuration.DefaultPassphrase }
+            if (![string]::IsNullOrEmpty($Passphrase)) { $PushParams.Passphrase = $Passphrase }
             # An account id is only valid on an authenticated session, so a stale or placeholder
             # selection saved while bearer auth is off must not be passed on.
             if ($Configuration.UseBearerAuth -eq $true -and -not [string]::IsNullOrEmpty($Configuration.AccountId.value)) {

@@ -82,7 +82,7 @@ function Invoke-ExecExtensionOAuth {
                 $Body = @{
                     grant_type    = 'authorization_code'
                     client_id     = $Configuration.ClientID
-                    client_secret = (Get-ExtensionAPIKey -Extension "$Extension")
+                    client_secret = (Get-ExtensionAPIKey -Extension "$Extension" -Address $Configuration.Instance)
                     code          = $Code
                     redirect_uri  = $RedirectUri
                 }

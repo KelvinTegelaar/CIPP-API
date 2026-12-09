@@ -31,6 +31,7 @@ BeforeAll {
     function Get-NormalizedError { param($message) $message }
     function Test-CIPPAccess { param($Request, [switch]$TenantList) $script:CippAllowedTenantsStorage.Value ?? @('AllTenants') }
     function Add-AzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
+    function Get-CIPPHostname { param($Headers, [switch]$Save, [switch]$PreferCustomDomain) }
     function Get-AzDataTableEntity { param($TableName, $Filter) $script:Rows }
     function New-CIPPStandardsRun { param($TenantFilter, $TemplateID, $runManually, [switch]$Force) 'instance' }
     # Request-scoped like the real one: a group outside the caller's groups is invisible.

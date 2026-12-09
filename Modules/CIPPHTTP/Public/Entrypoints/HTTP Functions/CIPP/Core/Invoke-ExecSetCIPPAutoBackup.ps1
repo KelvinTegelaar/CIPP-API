@@ -7,6 +7,12 @@ function Invoke-ExecSetCIPPAutoBackup {
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
+    if (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = [pscustomobject]@{ 'Results' = 'Changing the automatic CIPP backup requires access to all tenants.' }
+            })
+    }
     $unixtime = [int64](([datetime]::UtcNow) - (Get-Date '1/1/1970')).TotalSeconds
     if ($Request.Body.Enabled -eq $true) {
         $Table = Get-CIPPTable -TableName 'ScheduledTasks'

@@ -22,6 +22,7 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($Context, $Filter, $Property, [switch]$Force) }
     function Add-CIPPAzDataTableEntity { param($Context, $Entity, [switch]$Force) }
     function Add-AzDataTableEntity { param($Context, $Entity, [switch]$Force) }
+    function Get-CIPPHostname { param($Headers, [switch]$Save, [switch]$PreferCustomDomain) }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
     function Push-CIPPTemplateToRepo { param($GUID, $FullName, $Message, $Branch) }
 

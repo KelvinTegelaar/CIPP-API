@@ -26,9 +26,12 @@ function Push-GitHubContent {
         [string]$Message
     )
 
+    if (-not (Test-CIPPRepoSource -Source $FullName)) { throw [System.ArgumentException]::new("'$FullName' is not a GitHub repository (owner/repo).") }
+    $ContentPath = "repos/$($FullName)/contents/$(ConvertTo-GitHubUriPath -Path $Path)"
+    $Ref = ConvertTo-GitHubUriPath -Path $Branch
     $ContentBase64 = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Content))
     try {
-        $ContentSha = (Invoke-GitHubApiRequest -Path "repos/$($FullName)/contents/$($Path)?ref=$($Branch)").sha
+        $ContentSha = (Invoke-GitHubApiRequest -Path "$($ContentPath)?ref=$Ref" -FunctionAppPath "repos/$($FullName)/contents/$($Path)?ref=$($Branch)").sha
     } catch {
         $ContentSha = $null
     }
@@ -43,5 +46,5 @@ function Push-GitHubContent {
         $Body.sha = $ContentSha
     }
 
-    Invoke-GitHubApiRequest -Path "repos/$($FullName)/contents/$($Path)" -Method PUT -Body $Body
+    Invoke-GitHubApiRequest -Path $ContentPath -FunctionAppPath "repos/$($FullName)/contents/$($Path)" -Method PUT -Body $Body
 }

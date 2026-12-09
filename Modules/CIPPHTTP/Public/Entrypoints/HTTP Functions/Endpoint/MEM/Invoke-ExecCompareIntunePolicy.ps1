@@ -285,7 +285,12 @@ function Invoke-ExecCompareIntunePolicy {
                     throw "$Label : fullName, branch, and path are required for community repo sources"
                 }
 
-                $FileContent = Get-GitHubFileContents -FullName $Source.fullName -Path $Source.path -Branch $Source.branch
+                if (-not (Test-CIPPCommunityRepo -FullName $Source.fullName)) {
+                    $FailureStatus.Code = [HttpStatusCode]::NotFound
+                    throw "$Label : Repository '$($Source.fullName)' is not in the community repositories list"
+                }
+
+                $FileContent = try { Get-GitHubFileContents -FullName $Source.fullName -Path $Source.path -Branch $Source.branch } catch { $FailureStatus.Code = Get-CippErrorStatusCode -ErrorRecord $_; throw }
                 if (-not $FileContent -or -not $FileContent.content) {
                     $FailureStatus.Code = [HttpStatusCode]::NotFound
                     throw "$Label : Could not retrieve file '$($Source.path)' from '$($Source.fullName)' branch '$($Source.branch)'"

@@ -40,7 +40,11 @@ function Invoke-ExecServicePrincipals {
                 )
                 $Action = 'Create'
 
-                if ($Request.Query.AppId -match '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') {
+                if (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+                    $Results = 'Creating a service principal in the partner tenant requires access to all tenants.'
+                    $Success = $false
+                    $StatusCode = [HttpStatusCode]::Forbidden
+                } elseif ($Request.Query.AppId -match '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') {
 
                     if ($BlockList -contains $Request.Query.AppId) {
                         $Results = 'Service Principal creation is blocked for this AppId'
