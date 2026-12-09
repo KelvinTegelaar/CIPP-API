@@ -30,6 +30,7 @@ BeforeAll {
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
     function Get-CippException { param($Exception) }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantLookup.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/ConvertTo-CippReportFileName.ps1')
     . $FunctionPath
 

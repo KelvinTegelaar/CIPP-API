@@ -44,23 +44,25 @@ function Invoke-ExecGetReportBuilderPdf {
         # The request carries only the report id, so the framework has no tenant to check (AnyTenant).
         # The row is partitioned by the tenant it was generated for; a restricted caller only gets PDFs
         # of tenants they can access, and the same 404 otherwise so ids of other tenants' reports leak nothing.
+        $Lookup = Get-CIPPTenantLookup
+        $RowTenant = $Lookup["$($Row.PartitionKey)"]
         $AllowedTenants = Test-CIPPAccess -Request $Request -TenantList
         if ($AllowedTenants -notcontains 'AllTenants') {
-            $AllowedDomains = @(Get-Tenants -IncludeErrors | Where-Object { $_.customerId -in $AllowedTenants } | ForEach-Object { [string]$_.defaultDomainName })
-            if ([string]$Row.PartitionKey -notin $AllowedDomains) {
+            if (-not $RowTenant -or $RowTenant.customerId -notin $AllowedTenants) {
                 return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::NotFound; Body = 'This report has no rendered PDF. Regenerate it to produce one.' })
             }
         }
 
         if ($Report) {
+            $ReportDomain = $RowTenant.defaultDomainName ?? $Report.TenantFilter ?? $Report.PartitionKey
             $Settings = if ($Report.Settings) { try { ConvertFrom-Json -InputObject $Report.Settings } catch { $null } }
             $PresetId = [string]$Settings.brandingPresetId
             $GeneratedAt = [DateTimeOffset]::MinValue
             $RenderParams = @{
                 Blocks           = $Report.Blocks
                 BrandingPresetId = $PresetId
-                TenantName       = Get-CippReportTenantName -TenantFilter $Report.PartitionKey -BrandingPresetId $PresetId
-                TenantFilter     = $Report.PartitionKey
+                TenantName       = Get-CippReportTenantName -TenantFilter $ReportDomain -BrandingPresetId $PresetId
+                TenantFilter     = $ReportDomain
                 ReportName       = $Report.TemplateName ?? 'Report'
                 PageSize         = if ($Settings.size) { [string]$Settings.size } else { 'A4' }
                 Landscape        = "$($Settings.orientation)" -eq 'landscape'
@@ -73,7 +75,7 @@ function Invoke-ExecGetReportBuilderPdf {
             $Row = @{
                 PartitionKey = $Report.PartitionKey
                 RowKey       = [string]$ReportGUID
-                FileName     = ConvertTo-CippReportFileName -Name "$($Report.TemplateName ?? 'Report')_$($Report.PartitionKey)" -Extension 'pdf'
+                FileName     = ConvertTo-CippReportFileName -Name "$($Report.TemplateName ?? 'Report')_$ReportDomain" -Extension 'pdf'
                 Pdf          = [Convert]::ToBase64String($PdfBytes)
             }
             # Cache it so the report renders once; a failed write only costs a re-render next time.

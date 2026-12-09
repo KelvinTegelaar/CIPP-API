@@ -21,6 +21,7 @@ BeforeAll {
     . (Find-Module1 'Get-CippReportDateFormat.ps1')
     . (Find-Module1 'Resolve-CippReportDataToken.ps1')
     . (Find-Module1 'Push-ExecGenerateReportBuilderReport.ps1')
+    . (Find-Module1 'Get-CIPPTenantPartitionKey.ps1')
 
     # Static stubs for the storage/data helpers the generator calls. The Add stub captures the stored
     # entity per table so the test can assert on where the PDF went. No pass-through mocks.
@@ -31,6 +32,7 @@ BeforeAll {
     function Get-CIPPBrandingSettings { @{ colour = '#F77F00' } }
     function Get-CIPPBrandingPreset { param($Id, [switch]$SkipImageData) @() }
     function Get-Tenants { param($TenantFilter) @{ displayName = 'Contoso' } }
+    function Get-CIPPTenantLookup { @{} }
     function New-CIPPDbRequest { param($TenantFilter, $Type, $Fields) @() }
     function Get-CIPPTextReplacement { param($TenantFilter, $Text, [switch]$EscapeForJson) $Text }
     function Write-LogMessage { param([Parameter(ValueFromRemainingArguments = $true)]$Rest) }

@@ -546,11 +546,14 @@ function Test-CIPPAuditLogRules {
                     $script:AuditRuleListCache.Remove($CachedTenant)
                 }
             }
-            $ExcludedUsers = Get-CIPPAzDataTableEntity @AuditLogUserExclusions -Filter "PartitionKey eq '$TenantFilter'"
+            $ListTenantLookup = Get-CIPPTenantLookup
+            $ExcludedUsers = @(foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter -Lookup $ListTenantLookup).All) {
+                    Get-CIPPAzDataTableEntity @AuditLogUserExclusions -Filter "PartitionKey eq '$($Key -replace "'", "''")'"
+                })
             # Trusted and Blocked entries, single addresses and CIDR ranges alike. Blocked ones matter
             # here only because the most specific range wins: a blocked address inside a trusted
             # range must stay untrusted.
-            $IPListEntries = @(Get-CIPPIPAllowBlockList -TenantFilter $TenantFilter)
+            $IPListEntries = @(Get-CIPPIPAllowBlockList -TenantFilter $TenantFilter -Lookup $ListTenantLookup)
             $script:AuditRuleListCache[$TenantFilter] = [PSCustomObject]@{
                 Expires       = $ListNow.AddMinutes(2)
                 ExcludedUsers = $ExcludedUsers

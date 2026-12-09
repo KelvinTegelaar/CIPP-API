@@ -29,6 +29,7 @@ BeforeAll {
     function New-GraphGetRequest { param($uri, $tenantid, $AsApp, [switch]$Stream, $ComplexFilter, $NoPagination) }
     function Add-CIPPApplicationPermission { param($RequiredResourceAccess, $ApplicationId, $TenantFilter) }
     function Get-CIPPPartnerUserLookup { @{} }
+    function Get-CIPPTenantLookup { @{} }
     function Get-Tenants { param($TenantFilter) [pscustomobject]@{ customerId = 'cid-contoso'; defaultDomainName = 'contoso.com' } }
     function Get-CIPPTenantGroupVariables { param($CustomerId) @{} }
     function Get-CIPPVendorTenantMap {
@@ -41,6 +42,7 @@ BeforeAll {
     # The IP allow/block list helpers run for real (over the mocked table reads) so the CIDR and
     # most-specific-range matching is exercised end to end.
     foreach ($Helper in @(
+            'Get-CIPPTenantPartitionKey.ps1'
             'Authentication/Get-CIPPIPAllowBlockList.ps1'
             'Authentication/Resolve-CIPPIPAllowBlockList.ps1'
             'Authentication/Test-IpInRange.ps1'
@@ -930,6 +932,13 @@ Describe 'Test-CIPPAuditLogRules record shaping' {
             )
             $data = @((Test-CIPPAuditLogRules -TenantFilter 'contoso.com' -Rows @(New-AuditRow)).DataToProcess)[0]
             $data.CIPPGeoLocation | Should -Be 'Unknown'
+        }
+
+        It 'builds the tenant lookup once when it refreshes the exclusions and the IP list' {
+            Mock Get-CIPPTenantLookup { @{} }
+            $script:TrustedIpRows = @()
+            $null = Test-CIPPAuditLogRules -TenantFilter 'contoso.com' -Rows @(New-AuditRow)
+            Should -Invoke Get-CIPPTenantLookup -Times 1 -Exactly
         }
     }
 

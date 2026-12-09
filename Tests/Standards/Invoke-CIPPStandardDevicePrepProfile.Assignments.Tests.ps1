@@ -27,12 +27,14 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { [CmdletBinding()] param($Filter, $Property) }
     function Add-CIPPAzDataTableEntity { [CmdletBinding()] param($Entity, [switch]$Force) }
     function Remove-AzDataTableEntity { [CmdletBinding()] param($Entity, [switch]$Force) }
+    function Get-CIPPTenantLookup { @{} }
 
     # The assignment helpers are pure apart from the group lookup, so use the real ones - the
     # Device Preparation target shape they produce is exactly what these tests exist to pin down.
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPIntuneAssignTarget.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPIntuneAssignmentTarget.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Compare-CIPPIntuneAssignments.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantPartitionKey.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPEnrollmentTimeDeviceMembershipTarget.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Set-CIPPEnrollmentTimeDeviceMembershipTarget.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Remove-CIPPEnrollmentTimeDeviceMembershipMarker.ps1')
@@ -354,6 +356,7 @@ Describe 'Invoke-CIPPStandardDevicePrepProfile assignment handling' {
         It 'forgets the marker when it deletes the policy for recreation' {
             # The recreated profile gets a new id, so a surviving marker would answer for a
             # policy that no longer exists.
+            $script:Marker = [PSCustomObject]@{ PartitionKey = $script:Tenant; RowKey = 'policy-1'; GroupId = 'device-group-1' }
             Invoke-CIPPStandardDevicePrepProfile -Tenant $script:Tenant -Settings (New-ProfileSettings -DeviceGroupName 'DEVICE_PREP_DEVICES' -Timeout 20)
 
             Should -Invoke Remove-AzDataTableEntity -Times 1 -Exactly -ParameterFilter {
@@ -426,20 +429,36 @@ Describe 'Set-CIPPEnrollmentTimeDeviceMembershipTarget' {
 Describe 'Remove-CIPPEnrollmentTimeDeviceMembershipMarker' {
     BeforeEach {
         Mock -CommandName Get-CIPPTable -MockWith { @{} }
+        Mock -CommandName Get-CIPPTenantLookup -MockWith {
+            $T = [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = $script:Tenant }
+            @{ $T.customerId = $T; 'contoso.com' = $T; $script:Tenant = $T }
+        }
     }
 
-    It 'asks for the 404 to be terminating so a missing row reaches the catch' {
-        # The table module reports a missing row with a NON-terminating error, which would walk
-        # straight past try/catch and surface on every recreation of an unmarked profile.
+    It 'removes the marker from the customerId and legacy domain partitions, terminating on errors' {
+        # The table module reports failures with a NON-terminating error, which would walk
+        # straight past try/catch.
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { }
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { [pscustomobject]@{ PartitionKey = 'x'; RowKey = 'policy-1' } } -ParameterFilter { $Filter -like "PartitionKey eq '11111111-*" -or $Filter -like "PartitionKey eq '$($script:Tenant)'*" }
         Mock -CommandName Remove-AzDataTableEntity -MockWith { }
 
         Remove-CIPPEnrollmentTimeDeviceMembershipMarker -PolicyId 'policy-1' -TenantFilter $script:Tenant
 
-        Should -Invoke Remove-AzDataTableEntity -Times 1 -Exactly -ParameterFilter { $ErrorAction -eq 'Stop' }
+        Should -Invoke Remove-AzDataTableEntity -Times 2 -Exactly -ParameterFilter { $ErrorAction -eq 'Stop' }
+    }
+
+    It 'removes nothing when the policy has no marker' {
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { }
+        Mock -CommandName Remove-AzDataTableEntity -MockWith { }
+
+        Remove-CIPPEnrollmentTimeDeviceMembershipMarker -PolicyId 'policy-1' -TenantFilter $script:Tenant
+
+        Should -Invoke Remove-AzDataTableEntity -Times 0
     }
 
     It 'swallows a removal failure rather than failing the recreation' {
-        Mock -CommandName Remove-AzDataTableEntity -MockWith { throw 'The specified entity does not exist' }
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { [pscustomobject]@{ PartitionKey = 'x'; RowKey = 'policy-1' } }
+        Mock -CommandName Remove-AzDataTableEntity -MockWith { throw 'Storage unavailable' }
 
         { Remove-CIPPEnrollmentTimeDeviceMembershipMarker -PolicyId 'policy-1' -TenantFilter $script:Tenant } |
             Should -Not -Throw

@@ -53,6 +53,7 @@ BeforeAll {
     function New-GraphBulkRequest { param($Requests, $AsApp, $TenantId) }
     function New-GraphGetRequest { param($uri, $tenantid, $AsApp, [switch]$Stream, $ComplexFilter, $NoPagination) }
     function Get-CIPPPartnerUserLookup { @{} }
+    function Get-CIPPTenantLookup { @{} }
     function Get-Tenants { param($TenantFilter) [pscustomobject]@{ customerId = '8d6a4ab1-ca4b-4899-b961-c13b1fe0323d'; defaultDomainName = 'contoso.onmicrosoft.com' } }
     function Get-CIPPTenantGroupVariables { param($CustomerId) @{} }
     function Get-CIPPVendorTenantMap {
@@ -75,6 +76,7 @@ BeforeAll {
     }
 
     foreach ($Helper in @(
+            'Get-CIPPTenantPartitionKey.ps1'
             'Authentication/Get-CIPPIPAllowBlockList.ps1'
             'Authentication/Resolve-CIPPIPAllowBlockList.ps1'
             'Authentication/Test-IpInRange.ps1'

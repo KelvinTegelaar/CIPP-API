@@ -226,6 +226,7 @@ function Push-ExecGenerateReportBuilderReport {
         $PdfFileName = ConvertTo-CippReportFileName -Name "$($TemplateName ?? 'Report')_$TenantFilter" -Extension 'pdf'
 
         $ReportGUID = (New-Guid).GUID
+        $PartitionKey = (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter).Primary
 
         # The finished PDF goes in its own table, keyed by the report GUID, so listing reports never pulls
         # the base64. Add-CIPPAzDataTableEntity auto-splits the oversized property across part rows, so a
@@ -235,7 +236,7 @@ function Push-ExecGenerateReportBuilderReport {
             try {
                 $PdfTable = Get-CippTable -tablename 'ReportBuilderPdfs'
                 Add-CIPPAzDataTableEntity @PdfTable -Force -Entity @{
-                    PartitionKey = $TenantFilter
+                    PartitionKey = $PartitionKey
                     RowKey       = [string]$ReportGUID
                     FileName     = $PdfFileName
                     Pdf          = $PdfBase64
@@ -250,7 +251,7 @@ function Push-ExecGenerateReportBuilderReport {
         # The PDF holds the rendered content, so the blocks are only kept for reports without one
         $ReportTable = Get-CippTable -tablename 'ReportBuilderReports'
         $ReportEntity = @{
-            PartitionKey   = $TenantFilter
+            PartitionKey   = $PartitionKey
             RowKey         = [string]$ReportGUID
             TemplateName   = [string]($TemplateName ?? 'Scheduled Report')
             TenantFilter   = [string]$TenantFilter

@@ -14,6 +14,7 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($TableName, $Filter) }
     function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Remove-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
+    function Get-CIPPTenantLookup { @{} }
     function Get-CIPPGroupType { param($GroupId, $TenantFilter, $FallbackGroupType) }
     function New-GraphGetRequest { param($uri, $tenantid) }
     function Resolve-CIPPDirectoryId { param($Identity, $TenantFilter) }
@@ -22,6 +23,7 @@ BeforeAll {
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantPartitionKey.ps1')
     . $FunctionPath
 }
 

@@ -42,10 +42,11 @@ function Get-CIPPShadowAIReport {
     $SanctionedTools = @{}
     try {
         $SanctionTable = Get-CIPPTable -TableName 'ShadowAIConfig'
-        $EscapedTenant = $TenantFilter -replace "'", "''"
-        foreach ($Row in @(Get-CIPPAzDataTableEntity @SanctionTable -Filter "PartitionKey eq '$EscapedTenant'")) {
-            $ToolName = if ($Row.Tool) { $Row.Tool } else { $Row.RowKey }
-            if ($ToolName) { $SanctionedTools[$ToolName.ToLower()] = $true }
+        foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter).All) {
+            foreach ($Row in @(Get-CIPPAzDataTableEntity @SanctionTable -Filter "PartitionKey eq '$($Key -replace "'", "''")'")) {
+                $ToolName = if ($Row.Tool) { $Row.Tool } else { $Row.RowKey }
+                if ($ToolName) { $SanctionedTools[$ToolName.ToLower()] = $true }
+            }
         }
     } catch {
         Write-LogMessage -API 'ShadowAI' -tenant $TenantFilter -message "Could not load sanctioned AI tools: $($_.Exception.Message)" -Sev 'Warning'

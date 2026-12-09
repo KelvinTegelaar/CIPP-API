@@ -9,11 +9,14 @@ BeforeAll {
     function Get-CIPPTable { param($TableName) }
     function Get-CIPPAzDataTableEntity { param($Filter) }
     function Add-CIPPAzDataTableEntity { param($Entity, [switch]$Force) }
+    function Remove-CIPPAzDataTableEntity { param($Entity, [switch]$Force) }
+    function Get-CIPPTenantLookup { @{} }
     function Get-CippException { param($Exception) }
     function Write-AlertMessage { param($tenant, $message) }
     function Write-AlertTrace { param($cmdletName, $tenantFilter, $data) }
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-AlertContentHash.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantPartitionKey.ps1')
     . (Join-Path $RepoRoot 'Modules/CippExtensions/Public/HIBP/New-BreachTenantSearch.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPAlerts/Public/Alerts/Get-CippAlertBreachAlert.ps1')
 
@@ -43,7 +46,7 @@ Describe 'Breach alert' {
         $script:Traced = 0
         $script:StoredSum = $null
         Mock Get-CIPPTable { @{} }
-        Mock Get-CIPPAzDataTableEntity { if ($null -ne $script:StoredSum) { [pscustomobject]@{ sum = $script:StoredSum } } }
+        Mock Get-CIPPAzDataTableEntity { if ($null -ne $script:StoredSum) { [pscustomobject]@{ PartitionKey = 'contoso.onmicrosoft.com'; sum = $script:StoredSum } } }
         Mock Add-CIPPAzDataTableEntity {}
         Mock Write-AlertMessage {}
         Mock Write-AlertTrace {
@@ -84,6 +87,18 @@ Describe 'Breach alert' {
         $First[0] | Should -Not -Be $First[1]
         $Second | Should -Be $First
         $script:Captured[0].Message | Should -Be 'adele@contoso.com was found in the Odido.nl breach (2026-02-12)'
+    }
+
+    It 'moves a changed domain row to the customerId partition and removes the old domain-keyed row' {
+        Mock Get-CIPPTenantLookup {
+            $T = [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' }
+            @{ $T.customerId = $T; 'contoso.com' = $T; 'contoso.onmicrosoft.com' = $T }
+        }
+        Mock Remove-CIPPAzDataTableEntity {}
+        $script:StoredSum = 1
+        Get-CippAlertBreachAlert -TenantFilter 'contoso.onmicrosoft.com'
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { @($Entity)[0].PartitionKey -eq '11111111-1111-1111-1111-111111111111' }
+        Should -Invoke Remove-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { @($Entity)[0].PartitionKey -eq 'contoso.onmicrosoft.com' }
     }
 
     It 'reports an empty run when the feed has no breaches, so open items resolve' {

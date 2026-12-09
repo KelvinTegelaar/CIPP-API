@@ -39,6 +39,8 @@ function Set-CIPPVacationGroupMembership {
     )
 
     $Table = Get-CIPPTable -tablename 'VacationGroupMembers'
+    $Keys = Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter
+    $PartitionKey = $Keys.Primary
 
     try {
         if ($Action -eq 'Add') {
@@ -63,7 +65,7 @@ function Set-CIPPVacationGroupMembership {
             }
 
             Add-CIPPAzDataTableEntity @Table -Entity ([PSCustomObject]@{
-                    PartitionKey = $TenantFilter
+                    PartitionKey = $PartitionKey
                     RowKey       = $MembershipKey
                     GroupId      = $GroupId
                     Users        = [string](ConvertTo-Json -InputObject @($AddedUsers) -Compress)
@@ -74,7 +76,12 @@ function Set-CIPPVacationGroupMembership {
             return $Result
         }
 
-        $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $TenantFilter)' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $MembershipKey)'"
+        $SafeMembershipKey = ConvertTo-CIPPODataFilterValue -Value $MembershipKey
+        $Entity = $null
+        foreach ($Key in $Keys.All) {
+            $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Key)' and RowKey eq '$SafeMembershipKey'" | Select-Object -First 1
+            if ($Entity) { break }
+        }
         if (-not $Entity) {
             # Without a record we cannot tell vacation members from standing ones, so remove nothing.
             $Result = "No vacation membership record found for group $GroupId. No members were removed."
