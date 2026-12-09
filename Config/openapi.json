@@ -1366,6 +1366,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "AlsoAvailable": {
+                    "type": "string"
+                  },
                   "ApplicationName": {
                     "type": "string"
                   },
@@ -5515,6 +5518,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "AlsoAvailable": {
+                    "type": "string"
+                  },
                   "AssignTo": {
                     "type": "string"
                   },
@@ -7556,6 +7562,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "AlsoAvailable": {
+                    "type": "string"
+                  },
                   "ApplicationName": {
                     "type": "string"
                   },
@@ -8905,6 +8914,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "AlsoAvailable": {
+                    "type": "string"
+                  },
                   "ApplicationName": {
                     "type": "string",
                     "description": "Validate required fields"
