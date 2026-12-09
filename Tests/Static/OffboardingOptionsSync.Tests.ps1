@@ -69,7 +69,7 @@ Describe 'Offboarding options stay in sync' {
     }
 
     It 'the defaults editors hold no option the validator does not know' -Skip:(-not $HasFrontend) {
-        $Known = $DefaultKeys + $Companions
+        $Known = $DefaultKeys + $CollectionActions + $Companions
         @([regex]::Matches($DefaultPanel + $SideBar, 'offboardingDefaults\??\.(\w+)').ForEach({ $_.Groups[1].Value }) |
             Sort-Object -Unique | Where-Object { $_ -notin $Known -and $_ -ne 'postExecution' }) | Should -BeNullOrEmpty
     }
