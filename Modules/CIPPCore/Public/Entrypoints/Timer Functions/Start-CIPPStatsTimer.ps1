@@ -139,6 +139,7 @@ function Start-CIPPStatsTimer {
             rgid                   = $env:WEBSITE_SITE_NAME
             SetupComplete          = $SetupComplete
             Hosted                 = $env:CIPP_HOSTED -eq 'true'
+            SubscriptionId         = Get-CIPPAzFunctionAppSubId
             CIPPNG                 = $CIPPNG
             OffloadingEnabled      = $OffloadingEnabled
             RunningVersionAPI      = $APIVersion.trim()
