@@ -17930,6 +17930,9 @@
                   "type": "object",
                   "description": "Derived from the fields the endpoint selects onto each record. The response may carry more; these are the ones known to exist.",
                   "properties": {
+                    "Metadata": {
+                      "x-cipp-field-source": "backend"
+                    },
                     "Results": {
                       "x-cipp-field-source": "backend"
                     }

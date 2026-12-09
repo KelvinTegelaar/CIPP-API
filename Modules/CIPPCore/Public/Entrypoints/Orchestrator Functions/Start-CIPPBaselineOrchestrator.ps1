@@ -20,7 +20,9 @@ function Start-CIPPBaselineOrchestrator {
         $TemplateId,
         [ValidateSet('run', 'compare', 'oneoff')]$Mode = 'run',
         $TriggeredBy = 'schedule',
-        [switch]$Force
+        [switch]$Force,
+        # Return the queued count together with the QueueId, so the caller can follow the run.
+        [switch]$PassThru
     )
 
     # The host scheduler fires every CIPPTimers.json entry regardless of feature flags, so the
@@ -30,7 +32,7 @@ function Start-CIPPBaselineOrchestrator {
         $BaselinesFlag = $(try { Get-CIPPFeatureFlag -Id 'Baselines' } catch { $null })
         if ($BaselinesFlag.Enabled -ne $true) {
             Write-Information 'Start-CIPPBaselineOrchestrator: skipped the scheduled baseline run - the Baselines feature is disabled.'
-            return 0
+            return ($PassThru ? [pscustomobject]@{ Queued = 0; QueueId = $null } : 0)
         }
     }
 
@@ -133,7 +135,7 @@ function Start-CIPPBaselineOrchestrator {
 
     if ($WorkItems.Count -eq 0) {
         Write-Information 'Start-CIPPBaselineOrchestrator: no baseline work items resolved - nothing to do.'
-        return 0
+        return ($PassThru ? [pscustomobject]@{ Queued = 0; QueueId = $null } : 0)
     }
 
     # One RunId for the whole orchestration: every log line, history row and queue entry
@@ -186,5 +188,6 @@ function Start-CIPPBaselineOrchestrator {
     Write-LogMessage -API 'Baselines' -message "Baseline $Mode started by ${TriggeredBy}: $($WorkItems.Count) (tenant, standard) checks queued - Run $RunId" -Sev 'Info'
 
     Set-CippBaselineRunContext -RunId $null
+    if ($PassThru) { return [pscustomobject]@{ Queued = $WorkItems.Count; QueueId = $Queue.RowKey } }
     return $WorkItems.Count
 }

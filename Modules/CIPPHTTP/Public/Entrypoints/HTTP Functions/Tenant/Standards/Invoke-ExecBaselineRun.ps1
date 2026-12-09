@@ -45,16 +45,17 @@ function Invoke-ExecBaselineRun {
         # A manual run always carries the force flag: if remediation applies, we write 100%.
         # TriggeredBy carries the operator so run history reads "triggered by <user>".
         $User = $(try { ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Request.Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails } catch { $null }) ?? 'manual'
-        $Queued = Start-CIPPBaselineOrchestrator -TenantFilter $TenantFilter -StandardName $StandardName -TemplateId $TemplateId -Mode $Mode -TriggeredBy $User -Force
+        $Run = Start-CIPPBaselineOrchestrator -TenantFilter $TenantFilter -StandardName $StandardName -TemplateId $TemplateId -Mode $Mode -TriggeredBy $User -Force -PassThru
+        $Queued = [int]$Run.Queued
 
         $Target = $TemplateId ? "baseline $TemplateId" : ("$($StandardName ? "$($StandardName -join ', ') on " : '')$($TenantFilter ?? 'all tenants')")
-        if ([int]$Queued -eq 0) {
+        if ($Queued -eq 0) {
             # Never claim a run started when nothing resolved - that is undiagnosable from the UI.
             Write-LogMessage -headers $Request.Headers -API $APIName -message "Baseline $Mode for $Target resolved nothing - no checks queued." -Sev 'Warning'
             $Results = [pscustomobject]@{ Results = "Nothing ran: no assigned baseline (or tenant override) resolves $Target. Check the baseline's standards, assignment, and exclusions." }
         } else {
             Write-LogMessage -headers $Request.Headers -API $APIName -message "Started baseline $Mode for $Target ($Queued checks)." -Sev 'Info'
-            $Results = [pscustomobject]@{ Results = "Started the ${Mode}: $Queued check$($Queued -eq 1 ? '' : 's') queued. Results appear on the alignment page as each check completes." }
+            $Results = [pscustomobject]@{ Results = "Started the ${Mode}: $Queued check$($Queued -eq 1 ? '' : 's') queued. Results appear on the alignment page as each check completes."; Metadata = @{ QueueId = $Run.QueueId } }
         }
         $StatusCode = [HttpStatusCode]::OK
     } catch {
