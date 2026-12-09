@@ -78,13 +78,12 @@ function Start-CIPPStatsTimer {
             $OffboardingTable = Get-CippTable -tablename 'OffboardingSnapshots'
             @(Get-CIPPAzDataTableEntity @OffboardingTable -Property PartitionKey, RowKey).Count
         } catch { $null }
-        $TemplateCounts = @{}
-        try {
+        $TemplateRows = try {
             $TemplatesTable = Get-CippTable -tablename 'templates'
-            Get-CIPPAzDataTableEntity @TemplatesTable -Property PartitionKey, RowKey | Group-Object -Property PartitionKey | ForEach-Object {
-                $TemplateCounts[$_.Name] = $_.Count
-            }
-        } catch { }
+            Get-CIPPAzDataTableEntity @TemplatesTable -Property PartitionKey, RowKey
+        } catch { $null }
+        $TemplateCounts = @{}
+        $TemplateRows | Group-Object -Property PartitionKey | ForEach-Object { $TemplateCounts[$_.Name] = $_.Count }
         $CatalogRepositories = try {
             $ReposTable = Get-CippTable -tablename 'CommunityRepos'
             @(Get-CIPPAzDataTableEntity @ReposTable -Filter "PartitionKey eq 'CommunityRepos'" -Property PartitionKey, RowKey).Count
