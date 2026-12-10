@@ -76,13 +76,18 @@ Function Invoke-EditRoomMailbox {
         Identity = $MailboxObject.roomId
     }
 
-    $CalendarConfiguration = @(
-        'WorkDays', 'WorkHoursStartTime', 'WorkHoursEndTime', 'WorkingHoursTimeZone'
-    )
+    # Exchange parameter name = request field name
+    $CalendarConfiguration = @{
+        WorkDays              = 'WorkDays'
+        WorkingHoursStartTime = 'WorkHoursStartTime'
+        WorkingHoursEndTime   = 'WorkHoursEndTime'
+        WorkingHoursTimeZone  = 'WorkingHoursTimeZone'
+    }
 
-    foreach ($prop in $CalendarConfiguration) {
-        if (![string]::IsNullOrWhiteSpace($MailboxObject.$prop)) {
-            $UpdateCalendarConfigParams[$prop] = $MailboxObject.$prop
+    foreach ($Param in $CalendarConfiguration.Keys) {
+        $Value = $MailboxObject.($CalendarConfiguration[$Param])
+        if (![string]::IsNullOrWhiteSpace($Value)) {
+            $UpdateCalendarConfigParams[$Param] = $Value
         }
     }
 
