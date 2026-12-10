@@ -50,10 +50,7 @@ function Invoke-SherwebScheduledLicenseRemoval {
         # license overview. If the product cannot be matched unambiguously, do nothing - a
         # wrong-SKU decrease is worse than a skipped one.
         $LicenseOverview = @(New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'LicenseOverview')
-        $Matched = @($LicenseOverview | Where-Object { $_.License -eq $ProductName })
-        if ($Matched.Count -eq 0) {
-            $Matched = @($LicenseOverview | Where-Object { $_.License -and ($_.License -like "*$ProductName*" -or $ProductName -like "*$($_.License)*") })
-        }
+        $Matched = @(Get-SherwebLicenseMatch -ProductName $ProductName -LicenseOverview $LicenseOverview)
         if ($Matched.Count -ne 1) {
             $Result = "Scheduled license decrease skipped for '$ProductName' ($SKU): could not unambiguously match the product to a Microsoft 365 SKU (found $($Matched.Count) matches in the license overview), so the unassigned license check cannot be performed. No changes were made."
             Write-LogMessage -API 'Scheduler_Sherweb' -tenant $TenantFilter -message $Result -sev Warning

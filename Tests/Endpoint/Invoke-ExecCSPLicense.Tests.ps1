@@ -32,6 +32,7 @@ BeforeAll {
     function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
 
     . $FunctionPath
+    . (Join-Path $RepoRoot 'Modules/CippExtensions/Public/Sherweb/Add-SherwebScheduledLicenseRemoval.ps1')
 
     function New-ScheduleRequest {
         param([hashtable]$Body = @{})

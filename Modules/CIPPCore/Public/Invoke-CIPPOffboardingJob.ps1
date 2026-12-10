@@ -393,6 +393,20 @@ function Invoke-CIPPOffboardingJob {
                 }
             }
             @{
+                # Runs before removal so the user's licences can still be read.
+                Title      = 'Schedule Sherweb licence decreases'
+                Condition  = { $Options.RemoveLicenses -eq $true -and $Options.SherwebDecrease -eq $true }
+                Cmdlet     = 'Add-CIPPSherwebLicenseDecrease'
+                Parameters = @{
+                    UserID       = $UserID
+                    Username     = $Username
+                    TenantFilter = $TenantFilter
+                    KeepLicenses = $AddLicenseSkuIds
+                    APIName      = $APIName
+                    Headers      = $Headers
+                }
+            }
+            @{
                 Title      = 'Remove licenses'
                 Condition  = { $Options.RemoveLicenses -eq $true -and -not $OneDriveCopySelected }
                 Cmdlet     = 'Remove-CIPPLicense'
