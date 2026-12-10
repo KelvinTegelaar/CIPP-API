@@ -5,6 +5,7 @@ BeforeAll {
     . (Join-Path $CaFolder 'New-CIPPCAGapFinding.ps1')
     . (Join-Path $CaFolder 'Test-CIPPCAGapMicrosoftGuidance.ps1')
     . (Join-Path $CaFolder 'Get-CIPPCAPersonaMatrix.ps1')
+    . (Join-Path $CaFolder 'Get-CIPPCAPolicyGuestCoverage.ps1')
     function Test-CIPPCAPolicyPhishingResistant { param($Policy, $Context) $false }
 
     $DataFolder = Join-Path $RepoRoot 'Config/SecuritySimulations/CAAnalysis'
@@ -158,5 +159,71 @@ Describe 'Get-CIPPCAPersonaMatrix admin coverage from All-users policies' {
     It 'stops counting it when a privileged role is excluded, whatever the casing of the role id' {
         $Matrix = Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-LegacyAuthBlockPolicy -ExcludeRoles @($script:GlobalAdminRole.ToUpperInvariant())))
         (Get-AdminLegacyAuthCell $Matrix).state | Should -Be 'Missing'
+    }
+}
+
+Describe 'Get-CIPPCAPersonaMatrix guest coverage from All-users policies' {
+    BeforeAll {
+        function New-CountryBlockPolicy {
+            param($ExcludeGuests, [string[]]$IncludeUsers = @('All'), $IncludeGuests, [string]$Name = 'Block outside trusted countries')
+            [pscustomobject]@{
+                id              = [guid]::NewGuid().ToString()
+                displayName     = $Name
+                state           = 'enabled'
+                conditions      = [pscustomobject]@{
+                    users        = [pscustomobject]@{ includeUsers = $IncludeUsers; includeGuestsOrExternalUsers = $IncludeGuests; excludeGuestsOrExternalUsers = $ExcludeGuests }
+                    applications = [pscustomobject]@{ includeApplications = @('All') }
+                    locations    = [pscustomobject]@{ includeLocations = @('All'); excludeLocations = @('33333333-3333-3333-3333-333333333333') }
+                }
+                grantControls   = [pscustomobject]@{ operator = 'OR'; builtInControls = @('block') }
+                sessionControls = $null
+            }
+        }
+        function Get-GuestCountryCell {
+            param($Matrix)
+            $Label = "$($script:CoverageControls.BlockCountries.label)"
+            $Matrix.cells | Where-Object { $_.persona -eq 'Guests' -and $_.control -eq $Label }
+        }
+    }
+
+    It 'marks guests enforced when the policy exempts no guests' {
+        (Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-CountryBlockPolicy)))).state | Should -Be 'Enforced'
+    }
+
+    It 'marks guests partly covered when service providers from specific tenants are exempt, and says so' {
+        $Exclusion = [pscustomobject]@{ guestOrExternalUserTypes = 'serviceProvider'; externalTenants = [pscustomobject]@{ membershipKind = 'enumerated'; members = @('44444444-4444-4444-4444-444444444444') } }
+        $Cell = Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-CountryBlockPolicy -ExcludeGuests $Exclusion)))
+        $Cell.state | Should -Be 'Partial'
+        $Cell.policies | Should -Be @('Block outside trusted countries (applies to Service provider users from only some external organizations)')
+    }
+
+    It 'marks guests partly covered when every guest type is exempt but only for specific tenants' {
+        $Exclusion = [pscustomobject]@{ guestOrExternalUserTypes = (@($script:Reference.guestTypeOrder) -join ','); externalTenants = [pscustomobject]@{ membershipKind = 'enumerated'; members = @('44444444-4444-4444-4444-444444444444') } }
+        (Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-CountryBlockPolicy -ExcludeGuests $Exclusion)))).state | Should -Be 'Partial'
+    }
+
+    It 'marks guests partly covered when one guest type is exempt for all tenants' {
+        $Exclusion = [pscustomobject]@{ guestOrExternalUserTypes = 'b2bCollaborationGuest'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } }
+        $Cell = Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-CountryBlockPolicy -ExcludeGuests $Exclusion)))
+        $Cell.state | Should -Be 'Partial'
+        $Cell.policies | Should -Be @('Block outside trusted countries (does not apply to Collaboration guests)')
+    }
+
+    It 'marks guests partly covered by a guest policy that names only some guest types' {
+        $Include = [pscustomobject]@{ guestOrExternalUserTypes = 'b2bCollaborationGuest,b2bCollaborationMember'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } }
+        (Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-CountryBlockPolicy -IncludeUsers @() -IncludeGuests $Include)))).state | Should -Be 'Partial'
+    }
+
+    It 'marks guests enforced when another policy covers every guest' {
+        $Exclusion = [pscustomobject]@{ guestOrExternalUserTypes = 'serviceProvider'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } }
+        $Policies = @((New-CountryBlockPolicy -ExcludeGuests $Exclusion), (New-CountryBlockPolicy -IncludeUsers @('GuestsOrExternalUsers') -Name 'Block guests outside trusted countries'))
+        $Cell = Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies $Policies))
+        $Cell.state | Should -Be 'Enforced'
+        $Cell.policies | Should -Be @('Block guests outside trusted countries')
+    }
+
+    It 'drops guests when every guest type is excluded for all external tenants' {
+        $Exclusion = [pscustomobject]@{ guestOrExternalUserTypes = (@($script:Reference.guestTypeOrder) -join ','); externalTenants = [pscustomobject]@{ membershipKind = 'all' } }
+        (Get-GuestCountryCell (Get-CIPPCAPersonaMatrix -Context (New-Context -RawPolicies @(New-CountryBlockPolicy -ExcludeGuests $Exclusion)))).state | Should -Be 'Missing'
     }
 }

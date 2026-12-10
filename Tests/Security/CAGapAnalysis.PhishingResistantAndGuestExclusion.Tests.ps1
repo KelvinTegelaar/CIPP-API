@@ -8,7 +8,7 @@
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
-    foreach ($Name in 'Test-CIPPCAPolicyPhishingResistant', 'Test-CIPPCAGapGuestExclusion', 'New-CIPPCAGapFinding') {
+    foreach ($Name in 'Test-CIPPCAPolicyPhishingResistant', 'Test-CIPPCAGapGuestExclusion', 'New-CIPPCAGapFinding', 'Get-CIPPCAPolicyGuestCoverage') {
         $FunctionPath = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter "$Name.ps1" -File -ErrorAction SilentlyContinue |
             Select-Object -First 1 -ExpandProperty FullName
         if (-not $FunctionPath) { throw "Could not locate $Name.ps1 under Modules/" }
@@ -49,6 +49,7 @@ BeforeAll {
     }
 
     function Get-RollUp { param($Findings) @($Findings | Where-Object { $_.title -like '*face no multifactor requirement*' }) }
+    function Get-PolicyFinding { param($Findings, $Name) @($Findings | Where-Object { $_.affectedPolicies -contains $Name -and $_.title -like '*exempt from this policy*' }) }
 }
 
 Describe 'Test-CIPPCAPolicyPhishingResistant' {
@@ -145,5 +146,62 @@ Describe 'Test-CIPPCAGapGuestExclusion roll-up' {
         $Policy = New-MfaPolicy -Name 'MFA for all users' -ExcludeGuests $SomeTypes
 
         (Get-RollUp (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies @($Policy)))).Count | Should -Be 0
+    }
+}
+
+Describe 'Test-CIPPCAGapGuestExclusion other-policy coverage' {
+    It 'counts another policy that covers the exempt guest type for every organization' {
+        $Policies = @(
+            (New-MfaPolicy -Name 'MFA for all users' -ExcludeGuests ([pscustomobject]@{ guestOrExternalUserTypes = 'serviceProvider'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } })),
+            (New-MfaPolicy -Name 'Block legacy auth' -Controls @('block') -ExcludeGuests ([pscustomobject]@{ guestOrExternalUserTypes = 'b2bDirectConnectUser'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } }))
+        )
+        $Finding = Get-PolicyFinding (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies $Policies)) 'MFA for all users'
+        $Finding.title | Should -Not -BeLike '*no other policy covering them*'
+    }
+
+    It 'does not count a guest policy that names only some of the exempt guest types' {
+        $Policies = @(
+            (New-MfaPolicy -Name 'MFA for all users' -ExcludeUsers @('GuestsOrExternalUsers')),
+            (New-MfaPolicy -Name 'MFA for collaboration guests' -IncludeUsers @() -IncludeGuests ([pscustomobject]@{ guestOrExternalUserTypes = 'b2bCollaborationGuest'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } }))
+        )
+        $Finding = Get-PolicyFinding (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies $Policies)) 'MFA for all users'
+        $Finding.title | Should -BeLike '*no other policy covering them*'
+        $Finding.severity | Should -Be 'High'
+    }
+
+    It 'does not count a policy that covers the exempt guests only for some organizations' {
+        $Policies = @(
+            (New-MfaPolicy -Name 'MFA for all users' -ExcludeGuests ([pscustomobject]@{ guestOrExternalUserTypes = 'serviceProvider'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } })),
+            (New-MfaPolicy -Name 'Block legacy auth' -Controls @('block') -ExcludeGuests ([pscustomobject]@{ guestOrExternalUserTypes = 'serviceProvider'; externalTenants = [pscustomobject]@{ membershipKind = 'enumerated'; members = @('11111111-1111-1111-1111-111111111111') } }))
+        )
+        $Finding = Get-PolicyFinding (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies $Policies)) 'MFA for all users'
+        $Finding.title | Should -BeLike '*no other policy covering them*'
+    }
+}
+
+Describe 'Test-CIPPCAGapGuestExclusion wording' {
+    BeforeAll {
+        $script:ServiceProviders = [pscustomobject]@{ guestOrExternalUserTypes = 'serviceProvider'; externalTenants = [pscustomobject]@{ membershipKind = 'all' } }
+    }
+
+    It 'says when a risk-based MFA policy applies instead of claiming a password alone is enough' {
+        $Policy = New-MfaPolicy -Name 'MFA on risky sign-ins' -ExcludeGuests $script:ServiceProviders
+        $Policy.conditions | Add-Member -NotePropertyName signInRiskLevels -NotePropertyValue @('high')
+        $Finding = Get-PolicyFinding (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies @($Policy))) 'MFA on risky sign-ins'
+        $Finding.description | Should -BeLike 'This policy requires multifactor authentication for every application on risky sign-ins, yet Service provider users from all external organizations are exempt from it and are not asked for it even then.*'
+    }
+
+    It 'says a location block only blocks from the locations it targets' {
+        $Policy = New-MfaPolicy -Name 'Block outside trusted countries' -Controls @('block') -ExcludeGuests $script:ServiceProviders
+        $Policy.conditions | Add-Member -NotePropertyName locations -NotePropertyValue ([pscustomobject]@{ includeLocations = @('All'); excludeLocations = @('33333333-3333-3333-3333-333333333333') })
+        $Finding = Get-PolicyFinding (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies @($Policy))) 'Block outside trusted countries'
+        $Finding.description | Should -BeLike 'This policy blocks access to every application from the locations it targets, yet *'
+    }
+
+    It 'keeps the password-alone wording for an MFA policy with no conditions' {
+        $Policy = New-MfaPolicy -Name 'MFA for all users' -ExcludeGuests $script:ServiceProviders
+        $Policy.conditions | Add-Member -NotePropertyName clientAppTypes -NotePropertyValue @('all')
+        $Finding = Get-PolicyFinding (Test-CIPPCAGapGuestExclusion -Context (New-Context -Policies @($Policy))) 'MFA for all users'
+        $Finding.description | Should -BeLike '*exempt from it and can sign in with a password alone.*'
     }
 }
