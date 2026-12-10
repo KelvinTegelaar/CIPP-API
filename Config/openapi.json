@@ -60195,10 +60195,54 @@
         "tags": [
           "Email-Exchange > Transport"
         ],
-        "description": "Lists inbound and outbound mail flow connectors configured in Exchange Online.",
+        "description": "Lists inbound and outbound mail flow connectors configured in Exchange Online. Supports UseReportDB=true to read the reporting database cache; AllTenants always reads the cache.",
         "parameters": [
           {
-            "$ref": "#/components/parameters/tenantFilter"
+            "name": "manualPagination",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "nextLink",
+            "in": "query",
+            "description": "Continuation token from the previous page's Metadata.nextLink; opaque to callers.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "description": "Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tenantFilter",
+            "in": "query",
+            "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantGroup"
+          },
+          {
+            "name": "UseReportDB",
+            "in": "query",
+            "description": "Serve from the reporting database cache instead of live Exchange. Required for AllTenants.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -60210,10 +60254,10 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "description": "Derived from the fields the endpoint selects onto each record, and the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
                     "properties": {
                       "cippconnectortype": {
-                        "x-cipp-field-source": "backend,frontend"
+                        "x-cipp-field-source": "frontend"
                       },
                       "Comment": {
                         "x-cipp-field-source": "frontend"
@@ -60253,9 +60297,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -60263,7 +60304,8 @@
             "bearerAuth": []
           }
         ],
-        "x-cipp-role": "Exchange.Connector.Read"
+        "x-cipp-role": "Exchange.Connector.Read",
+        "x-cipp-tenant-group": true
       }
     },
     "/api/ListExcludedLicenses": {
