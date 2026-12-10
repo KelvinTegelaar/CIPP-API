@@ -278,22 +278,7 @@ function Invoke-CIPPOnboardingJob {
             @{
                 Key   = 'SetWorkingHours'
                 Title = 'Set working hours'
-                Run   = {
-                    $WeekDays = 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'
-                    $Days = @($WeekDays | Where-Object { $_ -in $P.Days })
-                    $TimePattern = '^([01]\d|2[0-3]):[0-5]\d$'
-                    if ($Days.Count -eq 0 -or $Days.Count -ne $P.Days.Count -or $P.StartTime -notmatch $TimePattern -or $P.EndTime -notmatch $TimePattern) {
-                        throw 'Working hours need work days, a start time and an end time, for example monday to friday, 09:00 and 17:00.'
-                    }
-                    # Mailbox settings of another user are only reachable app-only.
-                    $SettingsUri = "https://graph.microsoft.com/beta/users/$Upn/mailboxSettings"
-                    $TimeZone = if ($P.TimeZone) { $P.TimeZone } else { (New-GraphGetRequest -uri $SettingsUri -tenantid $TenantFilter -AsApp $true).timeZone }
-                    $WorkingHours = @{ daysOfWeek = $Days; startTime = "$($P.StartTime):00"; endTime = "$($P.EndTime):00" }
-                    if ($TimeZone) { $WorkingHours.timeZone = @{ name = [string]$TimeZone } }
-                    $Body = ConvertTo-Json -Depth 5 -Compress -InputObject @{ workingHours = $WorkingHours }
-                    $null = New-GraphPOSTRequest -type PATCH -uri $SettingsUri -tenantid $TenantFilter -body $Body -AsApp $true
-                    "Set working hours for $Upn to $($Days -join ', ') $($P.StartTime) to $($P.EndTime)"
-                }
+                Run   = { Set-CIPPMailboxWorkingHours -UserId $Upn -TenantFilter $TenantFilter -Days @($P.Days) -StartTime $P.StartTime -EndTime $P.EndTime -TimeZone $P.TimeZone -APIName $APIName -Headers $Headers }
             }
             @{
                 Key   = 'EnableArchive'

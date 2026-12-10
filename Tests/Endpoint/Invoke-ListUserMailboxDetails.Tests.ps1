@@ -201,3 +201,43 @@ Describe 'Invoke-ListUserMailboxDetails - forwarding' {
         $Body.Contains('ForwardingContact') | Should -BeTrue
     }
 }
+
+Describe 'Invoke-ListUserMailboxDetails - regional settings' {
+    BeforeEach {
+        Set-Mailbox
+        Mock -CommandName Get-CIPPTable -MockWith { @{} }
+        Mock -CommandName Get-CIPPAzDataTableEntity -MockWith { $null }
+        Mock -CommandName New-CIPPDbRequest -MockWith { $null }
+        Mock -CommandName Get-CIPPAutoExpandingArchiveState -MockWith { @{ AutoExpandingArchive = $false; AutoExpandingArchiveScope = $null } }
+        Mock -CommandName New-ExoBulkRequest -MockWith { [pscustomobject]@{ 'Get-Mailbox' = $script:Mailbox } }
+        Mock -CommandName New-GraphGetRequest -MockWith { [pscustomobject]@{ ItemCount = 0; TotalItemSize = '0 GB' } }
+    }
+
+    It 'returns language, time zone and working hours read app-only' {
+        Mock -CommandName New-GraphGetRequest -ParameterFilter { $uri -like '*/users/user-guid/mailboxSettings' } -MockWith {
+            [pscustomobject]@{
+                language     = [pscustomobject]@{ locale = 'en-GB'; displayName = 'English (United Kingdom)' }
+                timeZone     = 'GMT Standard Time'
+                workingHours = [pscustomobject]@{ daysOfWeek = @('tuesday', 'thursday'); startTime = '07:30:00.0000000'; endTime = '15:30:00.0000000'; timeZone = [pscustomobject]@{ name = 'GMT Standard Time' } }
+            }
+        }
+
+        $Regional = (Invoke-ListUserMailboxDetails -Request (New-DetailsRequest)).Body[0].RegionalConfiguration
+
+        $Regional.Language | Should -Be 'English (United Kingdom)'
+        $Regional.TimeZone | Should -Be 'GMT Standard Time'
+        $Regional.WorkDays | Should -Be @('tuesday', 'thursday')
+        $Regional.WorkingHoursStart | Should -Be '07:30'
+        $Regional.WorkingHoursEnd | Should -Be '15:30'
+        Should -Invoke New-GraphGetRequest -Times 1 -Exactly -ParameterFilter { $uri -like '*/mailboxSettings' -and $AsApp -eq $true }
+    }
+
+    It 'still returns the mailbox when the settings cannot be read' {
+        Mock -CommandName New-GraphGetRequest -ParameterFilter { $uri -like '*/mailboxSettings' } -MockWith { throw 'Access denied' }
+
+        $Body = (Invoke-ListUserMailboxDetails -Request (New-DetailsRequest)).Body[0]
+
+        $Body.RegionalConfiguration.TimeZone | Should -BeNullOrEmpty
+        @($Body.RegionalConfiguration.WorkDays).Count | Should -Be 0
+    }
+}

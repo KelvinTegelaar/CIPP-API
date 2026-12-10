@@ -38,6 +38,7 @@ BeforeAll {
     function Set-CIPPCalendarPermission { param($APIName, $Headers, $RemoveAccess, $LoggingName, $TenantFilter, $UserID, $FolderName, $UserToGetPermissions, $Permissions, [bool]$CanViewPrivateItems, [switch]$AutoResolveFolderName) }
     function Request-CIPPSPOPersonalSite { param($TenantFilter, [string[]]$UserEmails, $Headers, $APIName) }
     function Set-CIPPMailboxLocale { param($Headers, $Locale, $Username, $APIName, $TenantFilter, $TimeZone) }
+    function Set-CIPPMailboxWorkingHours { param($UserId, $TenantFilter, [string[]]$Days, $StartTime, $EndTime, $TimeZone, $Headers, $APIName) }
     function Set-CIPPMailboxArchive { param($Headers, $UserID, $Username, $APIName, $TenantFilter, [bool]$ArchiveEnabled) }
     function Set-CIPPPerUserMFA { param($TenantFilter, $userId, $State, $Headers, $APIName) }
     function New-CIPPUserTask { param($UserObj, $APIName, $Headers) }
@@ -87,7 +88,7 @@ Describe 'Invoke-CIPPOnboardingJob' {
         Mock Set-CIPPCalendarPermission { $script:Calls.Add($(if ($RemoveAccess) { 'RemoveCalendarPermissions' } else { 'GrantCalendarAccess' })); "Successfully set calendar access for $RemoveAccess$UserToGetPermissions" }
         Mock Request-CIPPSPOPersonalSite { $script:Calls.Add('ProvisionOneDrive'); 'Successfully requested personal site' }
         Mock Set-CIPPMailboxLocale { $script:Calls.Add('SetMailboxLocale'); "Set locale to $Locale" }
-        Mock New-GraphPOSTRequest { $script:Calls.Add('SetWorkingHours') }
+        Mock Set-CIPPMailboxWorkingHours { $script:Calls.Add('SetWorkingHours'); 'Set working hours' }
         Mock Set-CIPPMailboxArchive { $script:Calls.Add('EnableArchive'); 'Successfully set archive' }
         Mock Set-CIPPPerUserMFA { $script:Calls.Add('EnforcePerUserMfa'); "Successfully set Per user MFA State to $State for $userId" }
         Mock New-CIPPUserTask { $script:Calls.Add('CreateUser'); @{ Results = @('Created New User.', 'Username: maria@contoso.com', 'Password: Pw1'); Username = 'maria@contoso.com' } }
@@ -332,19 +333,11 @@ Describe 'Invoke-CIPPOnboardingJob' {
         Should -Invoke Set-CIPPPerUserMFA -Times 1 -Exactly -ParameterFilter { $userId -eq 'user-id-1' -and $State -eq 'enforced' -and $TenantFilter -eq 'contoso.com' }
     }
 
-    It 'sets working hours app-only with the chosen time zone' {
+    It 'hands the working hours to the mailbox function' {
         $null = Invoke-Job -Fixes @(@{ Key = 'SetWorkingHours'; Params = @{ Days = @('Friday', 'Monday'); StartTime = '08:30'; EndTime = '17:00'; TimeZone = 'GMT Standard Time' } })
-        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
-            $Hours = ($body | ConvertFrom-Json).workingHours
-            $type -eq 'PATCH' -and $AsApp -eq $true -and $uri -like '*/users/maria@contoso.com/mailboxSettings' -and
-            ($Hours.daysOfWeek -join ',') -eq 'monday,friday' -and $Hours.startTime -eq '08:30:00' -and $Hours.endTime -eq '17:00:00' -and $Hours.timeZone.name -eq 'GMT Standard Time'
+        Should -Invoke Set-CIPPMailboxWorkingHours -Times 1 -Exactly -ParameterFilter {
+            $UserId -eq 'maria@contoso.com' -and ($Days -join ',') -eq 'Friday,Monday' -and $StartTime -eq '08:30' -and $EndTime -eq '17:00' -and $TimeZone -eq 'GMT Standard Time'
         }
-    }
-
-    It 'fails the working hours step on a bad day or time' {
-        $null = Invoke-Job -Fixes @(@{ Key = 'SetWorkingHours'; Params = @{ Days = @('monday', 'someday'); StartTime = '9am'; EndTime = '17:00' } })
-        Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly -ParameterFilter { $uri -like '*mailboxSettings' }
-        @($script:StepUpdates | Where-Object { $_.Status -eq 'failed' }).Count | Should -Be 1
     }
 
     It 'fails the locale step when no locale is given' {

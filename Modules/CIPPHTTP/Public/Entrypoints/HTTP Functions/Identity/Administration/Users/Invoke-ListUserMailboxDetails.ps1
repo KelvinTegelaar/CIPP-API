@@ -107,6 +107,14 @@ function Invoke-ListUserMailboxDetails {
         $FocusedInboxRequest = $Results.'Get-FocusedInbox'
         $MessageConfigRequest = $Results.'Get-MailboxMessageConfiguration'
 
+        # Mailbox settings of another user are only reachable app-only; the page still loads without them
+        try {
+            $MailboxSettings = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/users/$UserID/mailboxSettings" -tenantid $TenantFilter -AsApp $true
+        } catch {
+            $MailboxSettings = $null
+            Write-Information "Could not read the mailbox settings for $UserID : $($_.Exception.Message)"
+        }
+
         # Without routing to the mailbox's server this call takes ~16 s; the anchor routes only, the object id still selects the mailbox
         $Anchor = @{ 'X-AnchorMailbox' = "Oid:$UserID@$((Get-Tenants -TenantFilter $TenantFilter).customerId)" }
         $StatsRequest = New-GraphGetRequest -uri "https://outlook.office365.com/adminapi/beta/$($TenantFilter)/Mailbox('$($UserID)')/Exchange.GetMailboxStatistics()" -Tenantid $TenantFilter -scope ExchangeOnline -noPagination $true -extraHeaders $Anchor
@@ -358,6 +366,15 @@ function Invoke-ListUserMailboxDetails {
             DefaultFontName              = $MessageConfigRequest.DefaultFontName
             DefaultFontSize              = $MessageConfigRequest.DefaultFontSize
             DefaultFontColor             = $MessageConfigRequest.DefaultFontColor
+        }
+        RegionalConfiguration            = [PSCustomObject]@{
+            Language             = $MailboxSettings.language.displayName
+            Locale               = $MailboxSettings.language.locale
+            TimeZone             = $MailboxSettings.timeZone
+            WorkDays             = @($MailboxSettings.workingHours.daysOfWeek | Where-Object { $_ })
+            WorkingHoursStart    = "$($MailboxSettings.workingHours.startTime)" -replace '^(\d\d:\d\d).*', '$1'
+            WorkingHoursEnd      = "$($MailboxSettings.workingHours.endTime)" -replace '^(\d\d:\d\d).*', '$1'
+            WorkingHoursTimeZone = $MailboxSettings.workingHours.timeZone.name
         }
         ArchiveMailBox                   = $ArchiveEnabled
         AutoExpandingArchive             = $AutoExpandingArchiveEnabled
