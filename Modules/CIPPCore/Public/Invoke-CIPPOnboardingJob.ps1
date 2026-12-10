@@ -1,12 +1,13 @@
 function Invoke-CIPPOnboardingJob {
     <#
     .SYNOPSIS
-        Runs the fixes picked in the user onboarding wizard for one returning user.
+        Runs the fixes picked in the user onboarding wizard for one new or returning user.
     .DESCRIPTION
         Runs as a scheduled task queued by ExecOnboardUser. Options.Fixes lists the fixes as
         { Key, Params }; repeated keys are merged and the steps run one after another in a fixed
         order, each reporting to its own step of the live-progress row. A failed step is reported and
-        the rest still run. Every step changes only the onboarded user's own account, mailbox,
+        the rest still run. A new user is created first and the other steps run 15 minutes later,
+        once the licence has taken effect, reporting to the same row. Every step changes only the onboarded user's own account, mailbox,
         calendar or OneDrive, and admin roles are never assigned.
     .FUNCTIONALITY
         Internal
@@ -50,6 +51,10 @@ function Invoke-CIPPOnboardingJob {
                     UserId    = $null
                     Locale    = $null
                     TimeZone  = $null
+                    Days      = [System.Collections.Generic.List[string]]::new()
+                    StartTime = $null
+                    EndTime   = $null
+                    User      = $null
                 }
             }
             foreach ($Item in @($Fix.Params.Items | Where-Object { $_ })) { $Requested[$Key].Items.Add($Item) }
@@ -60,6 +65,12 @@ function Invoke-CIPPOnboardingJob {
             if ($Fix.Params.UserId) { $Requested[$Key].UserId = [string]($Fix.Params.UserId.value ?? $Fix.Params.UserId) }
             if ($Fix.Params.Locale) { $Requested[$Key].Locale = [string]($Fix.Params.Locale.value ?? $Fix.Params.Locale) }
             if ($Fix.Params.TimeZone) { $Requested[$Key].TimeZone = [string]($Fix.Params.TimeZone.value ?? $Fix.Params.TimeZone) }
+            foreach ($Day in @($Fix.Params.Days | Where-Object { $_ })) {
+                if (-not $Requested[$Key].Days.Contains([string]$Day)) { $Requested[$Key].Days.Add([string]$Day) }
+            }
+            if ($Fix.Params.StartTime) { $Requested[$Key].StartTime = [string]$Fix.Params.StartTime }
+            if ($Fix.Params.EndTime) { $Requested[$Key].EndTime = [string]$Fix.Params.EndTime }
+            if ($Fix.Params.User) { $Requested[$Key].User = $Fix.Params.User }
         }
 
         # A shortcut needs the OneDrive to exist, so pre-provisioning always runs ahead of it.
@@ -76,6 +87,22 @@ function Invoke-CIPPOnboardingJob {
         # Steps in execution order. Keep the keys in sync with the allowlist in Invoke-ExecOnboardUser.
         # $P is the step's merged parameters, $Upn and $UserObjectId the onboarded user.
         $StepOrder = @(
+            @{
+                Key   = 'CreateUser'
+                Title = 'Create the user'
+                Run   = {
+                    if (-not $P.User) { throw 'The details of the new user are required.' }
+                    $P.User | Add-Member -NotePropertyName tenantFilter -NotePropertyValue $TenantFilter -Force
+                    try {
+                        $Created = New-CIPPUserTask -UserObj $P.User -APIName $APIName -Headers $Headers
+                    } catch {
+                        # The helper throws its result lines when the account itself could not be created.
+                        $Lines = @($_.TargetObject.Results | Where-Object { $_ })
+                        throw "Failed to create the user: $(if ($Lines.Count -gt 0) { $Lines -join ' ' } else { $_.Exception.Message })"
+                    }
+                    $Created.Results
+                }
+            }
             @{
                 Key   = 'EnableSignIn'
                 Title = 'Enable sign-in'
@@ -99,6 +126,11 @@ function Invoke-CIPPOnboardingJob {
                 Key   = 'IssueTAP'
                 Title = 'Issue a Temporary Access Pass'
                 Run   = { New-CIPPTAP -UserID $Upn -TenantFilter $TenantFilter -APIName $APIName -Headers $Headers }
+            }
+            @{
+                Key   = 'EnforcePerUserMfa'
+                Title = 'Enforce per-user MFA'
+                Run   = { Set-CIPPPerUserMFA -TenantFilter $TenantFilter -userId $UserObjectId -State 'enforced' -Headers $Headers -APIName $APIName }
             }
             @{
                 Key   = 'SetManager'
@@ -244,6 +276,26 @@ function Invoke-CIPPOnboardingJob {
                 }
             }
             @{
+                Key   = 'SetWorkingHours'
+                Title = 'Set working hours'
+                Run   = {
+                    $WeekDays = 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'
+                    $Days = @($WeekDays | Where-Object { $_ -in $P.Days })
+                    $TimePattern = '^([01]\d|2[0-3]):[0-5]\d$'
+                    if ($Days.Count -eq 0 -or $Days.Count -ne $P.Days.Count -or $P.StartTime -notmatch $TimePattern -or $P.EndTime -notmatch $TimePattern) {
+                        throw 'Working hours need work days, a start time and an end time, for example monday to friday, 09:00 and 17:00.'
+                    }
+                    # Mailbox settings of another user are only reachable app-only.
+                    $SettingsUri = "https://graph.microsoft.com/beta/users/$Upn/mailboxSettings"
+                    $TimeZone = if ($P.TimeZone) { $P.TimeZone } else { (New-GraphGetRequest -uri $SettingsUri -tenantid $TenantFilter -AsApp $true).timeZone }
+                    $WorkingHours = @{ daysOfWeek = $Days; startTime = "$($P.StartTime):00"; endTime = "$($P.EndTime):00" }
+                    if ($TimeZone) { $WorkingHours.timeZone = @{ name = [string]$TimeZone } }
+                    $Body = ConvertTo-Json -Depth 5 -Compress -InputObject @{ workingHours = $WorkingHours }
+                    $null = New-GraphPOSTRequest -type PATCH -uri $SettingsUri -tenantid $TenantFilter -body $Body -AsApp $true
+                    "Set working hours for $Upn to $($Days -join ', ') $($P.StartTime) to $($P.EndTime)"
+                }
+            }
+            @{
                 Key   = 'EnableArchive'
                 Title = 'Enable online archive'
                 Run   = { Set-CIPPMailboxArchive -UserID $Upn -Username $Upn -TenantFilter $TenantFilter -ArchiveEnabled $true -APIName $APIName -Headers $Headers }
@@ -333,6 +385,22 @@ function Invoke-CIPPOnboardingJob {
             $RunIndexes = @($StepIndexes | Where-Object { $_ -ge 0 -and $_ -lt $Steps.Count })
             if ($RunIndexes.Count -eq 0) { throw "None of the requested steps ($($StepIndexes -join ', ')) exist for $Username" }
         }
+        # The licence takes a while to give the user a mailbox and OneDrive, so the rest runs 15 minutes later.
+        $DeferredIndexes = @()
+        $CreatedStep = $null
+        if ($Steps[0].Key -eq 'CreateUser' -and $RunIndexes -contains 0) {
+            # A re-run never creates the user a second time: the progress row says whether it was created.
+            if ($DeploymentId) {
+                $PriorStep = @((Get-CIPPAsyncDeployment -JobId $DeploymentId | Where-Object { $_.Name -eq $Username }).Steps)[0]
+                if ("$($PriorStep.Message)" -match 'Created New User\.') { $CreatedStep = $PriorStep }
+            }
+            if ($CreatedStep) {
+                $RunIndexes = @($RunIndexes | Where-Object { $_ -ne 0 })
+            } elseif ($StepIndexes.Count -eq 0 -and $Steps.Count -gt 1) {
+                $RunIndexes = @(0)
+                $DeferredIndexes = @(1..($Steps.Count - 1))
+            }
+        }
 
         if ($DeploymentId) {
             if ($StepIndexes.Count -gt 0) {
@@ -347,14 +415,20 @@ function Invoke-CIPPOnboardingJob {
                     Write-LogMessage -API $APIName -tenant $TenantFilter -message "Could not write the progress row for $Username : $($_.Exception.Message)" -sev Warning
                 }
             }
+            if ($CreatedStep -and $StepIndexes.Count -eq 0) {
+                # The row was just rebuilt; the creation keeps its result.
+                Set-CIPPAsyncDeploymentStep -JobId $DeploymentId -Name $Username -StepIndex 0 -StepStatus $CreatedStep.Status -Message $CreatedStep.Message
+            }
             Set-CIPPAsyncDeploymentStatus -JobId $DeploymentId -Name $Username -Status 'running'
         }
 
         # Encoded: a UPN can hold an apostrophe, and a guest's '#EXT#' would truncate the path.
-        $User = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/users/$([uri]::EscapeDataString($Username))?`$select=id,displayName,userPrincipalName" -tenantid $TenantFilter
-        $UserObjectId = $User.id
-        $Upn = $User.userPrincipalName
-        if (-not $UserObjectId -or -not $Upn) { throw "Could not find the user $Username in $TenantFilter." }
+        if (@($RunIndexes | Where-Object { $Steps[$_].Key -ne 'CreateUser' }).Count -gt 0) {
+            $User = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/users/$([uri]::EscapeDataString($Username))?`$select=id,displayName,userPrincipalName" -tenantid $TenantFilter
+            $UserObjectId = $User.id
+            $Upn = $User.userPrincipalName
+            if (-not $UserObjectId -or -not $Upn) { throw "Could not find the user $Username in $TenantFilter." }
+        }
 
         $Results = [System.Collections.Generic.List[object]]::new()
         foreach ($Index in $RunIndexes) {
@@ -378,7 +452,45 @@ function Invoke-CIPPOnboardingJob {
             }
         }
 
-        if ($DeploymentId) {
+        $StillWaiting = $false
+        if ($DeferredIndexes.Count -gt 0) {
+            $Created = @($Results | Where-Object { "$_" -match '^\s*Failed to create the user' }).Count -eq 0
+            $DeferredMessage = 'Not run: the user was not created.'
+            if ($Created) {
+                $RunAt = [datetime]::UtcNow.AddMinutes(15)
+                # The creation details, a password among them, are not copied to the follow-up task.
+                $DeferredFixes = @($Options.Fixes | Where-Object { $_ } | ForEach-Object {
+                        if ($_.Key -eq 'CreateUser') { [pscustomobject]@{ Key = 'CreateUser'; Params = [pscustomobject]@{} } } else { $_ }
+                    })
+                $DeferredTask = [PSCustomObject]@{
+                    TenantFilter  = $TenantFilter
+                    Name          = "Onboarding: $Username - mailbox and OneDrive setup"
+                    Command       = @{ value = 'Invoke-CIPPOnboardingJob' }
+                    Parameters    = [pscustomobject]@{
+                        Username     = $Username
+                        Options      = [pscustomobject]@{ Fixes = $DeferredFixes }
+                        DeploymentId = $DeploymentId
+                        StepIndexes  = $DeferredIndexes
+                    }
+                    ScheduledTime = [int64]($RunAt - (Get-Date '1/1/1970')).TotalSeconds
+                    PostExecution = @{ Webhook = $false; Email = $false; PSA = $false }
+                    Reference     = $TaskInfo.Reference
+                }
+                $ScheduleResult = Add-CIPPScheduledTask -Task $DeferredTask -hidden $false -Headers $Headers
+                $StillWaiting = $ScheduleResult -like 'Successfully added task:*'
+                # Due tasks are picked up on the quarter hour, so that is when the steps really run.
+                $ShownAt = [datetime]::new([long]([math]::Ceiling($RunAt.Ticks / 9000000000)) * 9000000000)
+                $DeferredMessage = if ($StillWaiting) { "Runs at about $($ShownAt.ToString('HH:mm')) UTC, at least 15 minutes after the user was created." } else { "Failed to schedule this step: $ScheduleResult" }
+                $Results.Add($(if ($StillWaiting) { "The remaining $($DeferredIndexes.Count) step(s) run at about $($ShownAt.ToString('HH:mm')) UTC, at least 15 minutes after the user was created." } else { "Failed to schedule the remaining steps: $ScheduleResult" }))
+            }
+            if ($DeploymentId) {
+                foreach ($Index in $DeferredIndexes) {
+                    Set-CIPPAsyncDeploymentStep -JobId $DeploymentId -Name $Username -StepIndex $Index -StepStatus $(if ($StillWaiting) { 'pending' } else { 'failed' }) -Message $DeferredMessage
+                }
+            }
+        }
+
+        if ($DeploymentId -and -not $StillWaiting) {
             # Close the row on every step it lists, so a clean step re-run does not hide an earlier failure.
             $Row = Get-CIPPAsyncDeployment -JobId $DeploymentId | Where-Object { $_.Name -eq $Username }
             $FinalStatus = if (@($Row.Steps | Where-Object { $_.Status -eq 'failed' }).Count -gt 0) { 'failed' } else { 'succeeded' }

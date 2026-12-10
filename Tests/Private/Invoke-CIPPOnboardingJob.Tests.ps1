@@ -6,7 +6,8 @@ BeforeAll {
     $script:JobPath = Join-Path $RepoRoot 'Modules/CIPPCore/Public/Invoke-CIPPOnboardingJob.ps1'
     $script:EndpointPath = Join-Path $RepoRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Identity/Administration/Users/Invoke-ExecOnboardUser.ps1'
 
-    function New-GraphGetRequest { param($uri, $tenantid) }
+    function New-GraphGetRequest { param($uri, $tenantid, $AsApp) }
+    function New-GraphPOSTRequest { param($uri, $tenantid, $type, $body, $AsApp) }
     function Write-LogMessage { param($API, $tenant, $message, $sev, $headers, $LogData) }
     function Get-CippException { param($Exception) @{ NormalizedError = "$($Exception.Exception.Message)" } }
     function New-CIPPAsyncDeployment { param($JobId, $Names, $StepTitles, $Source, $TaskId, $TenantFilter) }
@@ -38,6 +39,8 @@ BeforeAll {
     function Request-CIPPSPOPersonalSite { param($TenantFilter, [string[]]$UserEmails, $Headers, $APIName) }
     function Set-CIPPMailboxLocale { param($Headers, $Locale, $Username, $APIName, $TenantFilter, $TimeZone) }
     function Set-CIPPMailboxArchive { param($Headers, $UserID, $Username, $APIName, $TenantFilter, [bool]$ArchiveEnabled) }
+    function Set-CIPPPerUserMFA { param($TenantFilter, $userId, $State, $Headers, $APIName) }
+    function New-CIPPUserTask { param($UserObj, $APIName, $Headers) }
     function New-CIPPOneDriveShortCut { param($Username, $UserId, $URL, $TenantFilter, $APIName, $Headers, $ShortcutName) }
 
     . $script:JobPath
@@ -84,7 +87,10 @@ Describe 'Invoke-CIPPOnboardingJob' {
         Mock Set-CIPPCalendarPermission { $script:Calls.Add($(if ($RemoveAccess) { 'RemoveCalendarPermissions' } else { 'GrantCalendarAccess' })); "Successfully set calendar access for $RemoveAccess$UserToGetPermissions" }
         Mock Request-CIPPSPOPersonalSite { $script:Calls.Add('ProvisionOneDrive'); 'Successfully requested personal site' }
         Mock Set-CIPPMailboxLocale { $script:Calls.Add('SetMailboxLocale'); "Set locale to $Locale" }
+        Mock New-GraphPOSTRequest { $script:Calls.Add('SetWorkingHours') }
         Mock Set-CIPPMailboxArchive { $script:Calls.Add('EnableArchive'); 'Successfully set archive' }
+        Mock Set-CIPPPerUserMFA { $script:Calls.Add('EnforcePerUserMfa'); "Successfully set Per user MFA State to $State for $userId" }
+        Mock New-CIPPUserTask { $script:Calls.Add('CreateUser'); @{ Results = @('Created New User.', 'Username: maria@contoso.com', 'Password: Pw1'); Username = 'maria@contoso.com' } }
         Mock New-CIPPOneDriveShortCut { $script:Calls.Add('AddOneDriveShortcuts'); 'Successfully created OneDrive Shortcut' }
     }
 
@@ -104,12 +110,15 @@ Describe 'Invoke-CIPPOnboardingJob' {
         $Ast = [System.Management.Automation.Language.Parser]::ParseFile($script:EndpointPath, [ref]$null, [ref]$null)
         $Assignment = $Ast.Find({ param($Node) $Node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $Node.Left.Extent.Text -eq '$AllowedKeys' }, $true)
         $AllowedKeys = @($Assignment.Right.FindAll({ param($Node) $Node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value)
-        $AllowedKeys.Count | Should -Be 20
+        $AllowedKeys.Count | Should -Be 23
         # The post-licence steps come last, after everything that undoes an offboarding.
-        $AllowedKeys[-6..-1] | Should -Be @('ProvisionOneDrive', 'SetMailboxLocale', 'EnableArchive', 'GrantMailboxAccess', 'GrantCalendarAccess', 'AddOneDriveShortcuts')
+        $AllowedKeys[-7..-1] | Should -Be @('ProvisionOneDrive', 'SetMailboxLocale', 'SetWorkingHours', 'EnableArchive', 'GrantMailboxAccess', 'GrantCalendarAccess', 'AddOneDriveShortcuts')
 
         $Items = @(@{ User = 'tom@contoso.com'; AccessRights = @('FullAccess'); FolderName = 'Calendar'; id = $script:Group1; Permissions = 'Reviewer'; URL = 'https://contoso.sharepoint.com/sites/Sales/Shared Documents' })
-        $Fixes = foreach ($Key in $AllowedKeys) { @{ Key = $Key; Params = @{ Items = $Items; Licenses = @($script:Sku1); ManagerId = 'boss@contoso.com'; UserId = 'peer@contoso.com'; Locale = 'en-GB' } } }
+        $AllowedKeys[0] | Should -Be 'CreateUser'
+        # A creation defers every other step, so the rest is checked without it.
+        $AllowedKeys = @($AllowedKeys | Select-Object -Skip 1)
+        $Fixes = foreach ($Key in $AllowedKeys) { @{ Key = $Key; Params = @{ Items = $Items; Licenses = @($script:Sku1); ManagerId = 'boss@contoso.com'; UserId = 'peer@contoso.com'; Locale = 'en-GB'; Days = @('monday'); StartTime = '09:00'; EndTime = '17:00' } } }
         [array]::Reverse($Fixes)
         $null = Invoke-Job -Fixes $Fixes
         $script:Calls | Should -Be $AllowedKeys
@@ -258,6 +267,84 @@ Describe 'Invoke-CIPPOnboardingJob' {
         )
         Should -Invoke Set-CIPPMailboxLocale -Times 1 -Exactly -ParameterFilter { -not $PSBoundParameters.ContainsKey('TimeZone') }
         Should -Invoke Set-CIPPMailboxPermission -Times 1 -Exactly -ParameterFilter { $AutoMap -eq $true }
+    }
+
+    It 'creates the user now and queues the other steps for 15 minutes later on the same row' {
+        $Results = Invoke-Job -Fixes @(
+            @{ Key = 'EnableArchive' }
+            @{ Key = 'CreateUser'; Params = @{ User = @{ username = 'maria'; Domain = 'contoso.com'; password = 'Typed1'; tenantFilter = 'other.com' } } }
+            @{ Key = 'ProvisionOneDrive' }
+        )
+        $script:Calls | Should -Be @('CreateUser')
+        $script:StepTitles | Should -Be @('Create the user', 'Pre-provision OneDrive', 'Enable online archive')
+        Should -Invoke New-CIPPUserTask -Times 1 -Exactly -ParameterFilter { $UserObj.username -eq 'maria' -and $UserObj.tenantFilter -eq 'contoso.com' }
+        # The new user is not looked up before the directory has it.
+        Should -Invoke New-GraphGetRequest -Times 0 -Exactly
+        Should -Invoke Add-CIPPScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $Task.Command.value -eq 'Invoke-CIPPOnboardingJob' -and $Task.Parameters.DeploymentId -eq 'job-1' -and
+            ($Task.Parameters.StepIndexes -join ',') -eq '1,2' -and $Task.ScheduledTime -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 800 -and
+            ($Task.Parameters.Options | ConvertTo-Json -Depth 10) -notmatch 'Typed1' -and @($Task.Parameters.Options.Fixes.Key) -contains 'CreateUser'
+        }
+        @($script:StepUpdates | Where-Object { $_.Index -in 1, 2 -and $_.Status -eq 'pending' -and $_.Message -like 'Runs at about*' }).Count | Should -Be 2
+        # The row stays open until the follow-up closes it.
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly -ParameterFilter { $Status -in 'succeeded', 'failed' }
+        @($Results) -join '|' | Should -BeLike '*Password: Pw1*remaining 2 step(s)*'
+    }
+
+    It 'runs the queued steps of a new user without creating the user again' {
+        $null = Invoke-Job -StepIndexes 1, 2 -Fixes @(
+            @{ Key = 'CreateUser'; Params = @{} }
+            @{ Key = 'ProvisionOneDrive' }
+            @{ Key = 'EnableArchive' }
+        )
+        $script:Calls | Should -Be @('ProvisionOneDrive', 'EnableArchive')
+        Should -Invoke Add-CIPPScheduledTask -Times 0 -Exactly
+    }
+
+    It 'does not create the user again when the whole job is run again' {
+        Mock Get-CIPPAsyncDeployment { [pscustomobject]@{ Name = 'maria@contoso.com'; Steps = @([pscustomobject]@{ Status = 'succeeded'; Message = "Created New User.`nPassword: Pw1" }) } }
+        $null = Invoke-Job -Fixes @(
+            @{ Key = 'CreateUser'; Params = @{ User = @{ username = 'maria' } } }
+            @{ Key = 'EnableArchive' }
+        )
+        Should -Invoke New-CIPPUserTask -Times 0 -Exactly
+        Should -Invoke Add-CIPPScheduledTask -Times 0 -Exactly
+        # The other steps run straight away and the creation keeps its result.
+        $script:Calls | Should -Be @('EnableArchive')
+        @($script:StepUpdates | Where-Object { $_.Index -eq 0 -and $_.Status -eq 'succeeded' -and $_.Message -like 'Created New User.*' }).Count | Should -Be 1
+    }
+
+    It 'queues nothing and fails the other steps when the user could not be created' {
+        Mock New-CIPPUserTask { throw @{ Results = @('Another object with the same value for property userPrincipalName already exists.') } }
+        $null = Invoke-Job -Fixes @(
+            @{ Key = 'CreateUser'; Params = @{ User = @{ username = 'maria' } } }
+            @{ Key = 'EnableArchive' }
+        )
+        Should -Invoke Add-CIPPScheduledTask -Times 0 -Exactly
+        @($script:StepUpdates | Where-Object { $_.Status -eq 'failed' -and $_.Index -eq 0 }).Message | Should -BeLike 'Failed to create the user: Another object*'
+        @($script:StepUpdates | Where-Object { $_.Status -eq 'failed' -and $_.Index -eq 1 }).Message | Should -Be 'Not run: the user was not created.'
+        # The row is closed, not left waiting for a follow-up that was never queued.
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 1 -Exactly -ParameterFilter { $Status -in 'succeeded', 'failed' }
+    }
+
+    It 'enforces per-user MFA on the onboarded user' {
+        $null = Invoke-Job -Fixes @(@{ Key = 'EnforcePerUserMfa' })
+        Should -Invoke Set-CIPPPerUserMFA -Times 1 -Exactly -ParameterFilter { $userId -eq 'user-id-1' -and $State -eq 'enforced' -and $TenantFilter -eq 'contoso.com' }
+    }
+
+    It 'sets working hours app-only with the chosen time zone' {
+        $null = Invoke-Job -Fixes @(@{ Key = 'SetWorkingHours'; Params = @{ Days = @('Friday', 'Monday'); StartTime = '08:30'; EndTime = '17:00'; TimeZone = 'GMT Standard Time' } })
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $Hours = ($body | ConvertFrom-Json).workingHours
+            $type -eq 'PATCH' -and $AsApp -eq $true -and $uri -like '*/users/maria@contoso.com/mailboxSettings' -and
+            ($Hours.daysOfWeek -join ',') -eq 'monday,friday' -and $Hours.startTime -eq '08:30:00' -and $Hours.endTime -eq '17:00:00' -and $Hours.timeZone.name -eq 'GMT Standard Time'
+        }
+    }
+
+    It 'fails the working hours step on a bad day or time' {
+        $null = Invoke-Job -Fixes @(@{ Key = 'SetWorkingHours'; Params = @{ Days = @('monday', 'someday'); StartTime = '9am'; EndTime = '17:00' } })
+        Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly -ParameterFilter { $uri -like '*mailboxSettings' }
+        @($script:StepUpdates | Where-Object { $_.Status -eq 'failed' }).Count | Should -Be 1
     }
 
     It 'fails the locale step when no locale is given' {

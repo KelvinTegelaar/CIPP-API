@@ -70,4 +70,40 @@ Describe 'Invoke-AddUserDefaults' {
             ($Entity.JSON | ConvertFrom-Json).defaultAttributes.officeLocation.Value -eq 'Copenhagen'
         }
     }
+
+    It 'stores the onboarding setup defaults on the template' {
+        $Request = New-TemplateRequest -Body @{
+            Autopassword      = $true
+            provisionOneDrive = $true
+            enableArchive     = $true
+            mailboxLocale     = [pscustomobject]@{ label = 'Danish (Denmark) - da-DK'; value = 'da-DK' }
+            mailboxTimeZone   = 'Romance Standard Time'
+            workDays          = @([pscustomobject]@{ label = 'Monday'; value = 'monday' }, 'friday')
+            workHoursStart    = [pscustomobject]@{ label = '08:30'; value = '08:30' }
+            workHoursEnd      = '17:00'
+        }
+
+        Invoke-AddUserDefaults -Request $Request -TriggerMetadata $null | Out-Null
+
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter {
+            $Template = $Entity.JSON | ConvertFrom-Json
+            $Template.Autopassword -eq $true -and
+            $Template.provisionOneDrive -eq $true -and
+            $Template.enableArchive -eq $true -and
+            $Template.mailboxLocale -eq 'da-DK' -and
+            $Template.mailboxTimeZone -eq 'Romance Standard Time' -and
+            ($Template.workDays -join ',') -eq 'monday,friday' -and
+            $Template.workHoursStart -eq '08:30' -and
+            $Template.workHoursEnd -eq '17:00'
+        }
+    }
+
+    It 'stores the setup switches as off when they are not posted' {
+        Invoke-AddUserDefaults -Request (New-TemplateRequest) -TriggerMetadata $null | Out-Null
+
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter {
+            $Template = $Entity.JSON | ConvertFrom-Json
+            $Template.provisionOneDrive -eq $false -and $Template.enableArchive -eq $false
+        }
+    }
 }

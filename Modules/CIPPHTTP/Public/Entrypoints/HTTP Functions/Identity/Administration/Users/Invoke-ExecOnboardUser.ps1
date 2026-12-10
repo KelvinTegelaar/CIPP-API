@@ -5,9 +5,10 @@ function Invoke-ExecOnboardUser {
     .ROLE
         Identity.User.ReadWrite,Identity.PrivilegedUser.ReadWrite
     .DESCRIPTION
-        Runs the user onboarding wizard for a returning user: one scheduled onboarding job that applies
+        Runs the user onboarding wizard for a new or returning user: one scheduled onboarding job that applies
         the selected fixes, immediately or at the scheduled time, reporting live progress under one job
-        id. Action=Rerun queues an existing onboarding task again; Action=RerunStep queues one step of
+        id. A CreateUser fix creates the user first, from the Add User form's values in Params.User,
+        and the other fixes follow 15 minutes later. Action=Rerun queues an existing onboarding task again; Action=RerunStep queues one step of
         it, reported to the same progress row.
     #>
     [CmdletBinding()]
@@ -69,10 +70,11 @@ function Invoke-ExecOnboardUser {
 
     # Keep in sync with the step table in Invoke-CIPPOnboardingJob.
     $AllowedKeys = @(
-        'EnableSignIn', 'AssignLicenses', 'ResetPassword', 'IssueTAP', 'SetManager', 'AddGroups', 'CopyGroupsFrom',
+        'CreateUser',
+        'EnableSignIn', 'AssignLicenses', 'ResetPassword', 'IssueTAP', 'EnforcePerUserMfa', 'SetManager', 'AddGroups', 'CopyGroupsFrom',
         'RemoveOneDriveSiteAdmins', 'ConvertToUserMailbox', 'UnhideFromGAL', 'RemoveForwarding', 'DisableOutOfOffice',
-        'RemoveMailboxPermissions', 'RemoveCalendarPermissions', 'ProvisionOneDrive', 'SetMailboxLocale', 'EnableArchive',
-        'GrantMailboxAccess', 'GrantCalendarAccess', 'AddOneDriveShortcuts'
+        'RemoveMailboxPermissions', 'RemoveCalendarPermissions', 'ProvisionOneDrive', 'SetMailboxLocale', 'SetWorkingHours',
+        'EnableArchive', 'GrantMailboxAccess', 'GrantCalendarAccess', 'AddOneDriveShortcuts'
     )
     $Errors = [System.Collections.Generic.List[string]]::new()
 
@@ -93,6 +95,16 @@ function Invoke-ExecOnboardUser {
     $UnknownKeys = @($Fixes | ForEach-Object { [string]$_.Key } | Where-Object { $_ -notin $AllowedKeys } | Sort-Object -Unique)
     if ($UnknownKeys.Count -gt 0) {
         $Errors.Add("Unknown fix key(s): $($UnknownKeys -join ', '). Allowed keys: $($AllowedKeys -join ', ').")
+    }
+    $CreateFixes = @($Fixes | Where-Object { [string]$_.Key -eq 'CreateUser' })
+    if ($CreateFixes.Count -gt 0) {
+        if ($CreateFixes.Count -gt 1 -or -not $CreateFixes[0].Params.User.username) {
+            $Errors.Add("A 'CreateUser' fix is allowed once and needs the new user's details, including 'username', in 'Params.User'.")
+        }
+        # Without this guard the Graph helpers return nothing for an unresolvable tenant and nothing is created.
+        if ($TenantFilter -eq 'AllTenants' -or ($TenantFilter -and -not (Get-Tenants -TenantFilter $TenantFilter))) {
+            $Errors.Add('User creation is single-tenant only. Select a specific tenant before creating a user.')
+        }
     }
     if ($Request.Body.Scheduled.enabled) {
         $Epoch = [int64]0
