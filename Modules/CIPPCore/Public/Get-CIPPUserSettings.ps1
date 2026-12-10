@@ -18,7 +18,7 @@ function Get-CIPPUserSettings {
     # Settings an admin may lock to the organisation value
     $EnforceableKeys = @('offboardingDefaults', 'userAttributes', 'usageLocation', 'portalLinks')
     # Settings a user can always change for themselves
-    $DefaultKeys = @('tablePageSize', 'defaultTestSuite', 'persistFilters', 'showTenantNames', 'bookmarkSidebar', 'bookmarkPopover', 'bookmarkReorderMode', 'compactNav', 'showRecentTenants')
+    $DefaultKeys = @('tablePageSize', 'defaultTestSuite', 'persistFilters', 'showTenantNames', 'absoluteDates', 'bookmarkSidebar', 'bookmarkPopover', 'bookmarkReorderMode', 'compactNav', 'showRecentTenants')
     # Per-browser settings, never stored or served
     $DeviceKeys = @('tableViewMode')
     $ManagedKeys = [System.Collections.Generic.List[string]]::new()
