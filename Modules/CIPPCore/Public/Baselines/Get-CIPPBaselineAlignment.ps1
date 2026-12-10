@@ -418,10 +418,13 @@ function Get-CIPPBaselineAlignment {
                             sourceTemplate      = $(if ($Config.fromPackage) { '{0} ({1})' -f $Baseline.templateName, $Config.fromPackage } else { $Baseline.templateName })
                             stage               = $StageDef.name
                             inheritance         = @([PSCustomObject]@{
-                                    templateName = $Baseline.templateName
-                                    assignedTo   = ($Baseline.assignedTenants -join ', ')
-                                    value        = $Expected
-                                    effective    = $true
+                                    templateName     = $Baseline.templateName
+                                    assignedTo       = ($Baseline.assignedTenants -join ', ')
+                                    # Without an expected template the tier shows the configured settings, as the engine writes it.
+                                    value            = $(if ($Definition.expected) { $Expected } else { $Config.variables })
+                                    remediateEnabled = [bool]$Config.remediateEnabled
+                                    alertEnabled     = [bool]$Config.alertEnabled
+                                    effective        = $true
                                 })
                             acceptedPaths       = [PSCustomObject]@{}
                             status              = 'No Data'

@@ -123,3 +123,47 @@ Describe 'Get-CIPPBaselineAlignment after a stage move' {
         $Rows[0].status | Should -Be 'Compliant'
     }
 }
+
+# Before the first run the tenant view's rows carry what the baseline configures, so a tenant override can start from it.
+Describe 'Get-CIPPBaselineAlignment No Data row inheritance' {
+    BeforeEach {
+        Mock Get-CIPPBaselineDefinition {
+            @(
+                [pscustomobject]@{ name = 'Plain'; label = 'Plain'; variables = [pscustomobject]@{ level = [pscustomobject]@{ type = 'number' } } }
+                [pscustomobject]@{ name = 'Templated'; label = 'Templated'; expected = [pscustomobject]@{ state = '%state%' } }
+            )
+        }
+        Mock Get-CIPPBaseline {
+            @([pscustomobject]@{
+                    GUID            = 'b1'
+                    templateName    = 'Silver'
+                    assignedTenants = @('t1.com')
+                    excludedTenants = @()
+                    tenantStates    = @([pscustomobject]@{ tenantFilter = 't1.com'; tenantName = 'T1'; currentStage = 1 })
+                    stages          = @([pscustomobject]@{
+                            name            = 'Report'
+                            standards       = @('Plain', 'Templated')
+                            standardsConfig = @(
+                                [pscustomobject]@{ standard = 'Plain'; variables = [pscustomobject]@{ level = 3 }; remediateEnabled = $true; alertEnabled = $false }
+                                [pscustomobject]@{ standard = 'Templated'; variables = [pscustomobject]@{ state = 'enabled' }; remediateEnabled = $false; alertEnabled = $true }
+                            )
+                        })
+                })
+        }
+        Mock Get-CIPPAzDataTableEntity { }
+    }
+
+    It 'carries the configured settings and posture on the effective tier' {
+        $Rows = @((Get-CIPPBaselineAlignment -TenantFilter 't1.com').rows)
+
+        $Plain = ($Rows | Where-Object standardName -EQ 'Plain').inheritance[0]
+        $Plain.value.level | Should -Be 3
+        $Plain.remediateEnabled | Should -BeTrue
+        $Plain.alertEnabled | Should -BeFalse
+
+        $Templated = ($Rows | Where-Object standardName -EQ 'Templated').inheritance[0]
+        $Templated.value.state | Should -Be 'enabled'
+        $Templated.remediateEnabled | Should -BeFalse
+        $Templated.alertEnabled | Should -BeTrue
+    }
+}
