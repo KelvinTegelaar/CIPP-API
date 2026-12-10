@@ -116,8 +116,7 @@ function New-ExoRequest {
                         $TenantTable = Get-CIPPTable -tablename 'Tenants'
                         Add-CIPPAzDataTableEntity @TenantTable -Entity $Tenant -Force
                     } catch {
-                        Write-Error "Failed to get the Compliance URL for $($tenant.defaultDomainName), invalid URL - check the Anchor and try again."
-                        return
+                        throw "Could not save the Microsoft Purview address for $($Tenant.defaultDomainName). Check CIPP storage and try again."
                     }
                 }
             } else {
