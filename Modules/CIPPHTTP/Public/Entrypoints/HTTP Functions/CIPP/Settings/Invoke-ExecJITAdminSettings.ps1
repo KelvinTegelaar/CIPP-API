@@ -30,12 +30,16 @@ function Invoke-ExecJITAdminSettings {
         $Results = switch ($Action) {
             'Get' {
                 @{
-                    MaxDuration          = $JITAdminConfig.MaxDuration
-                    RequireApproval      = [bool]$JITAdminConfig.RequireApproval
-                    ApprovalTriggerRoles = @(if ($JITAdminConfig.ApprovalTriggerRoles) { $JITAdminConfig.ApprovalTriggerRoles | ConvertFrom-Json })
-                    ApprovalTenants      = @(if ($JITAdminConfig.ApprovalTenants) { $JITAdminConfig.ApprovalTenants | ConvertFrom-Json })
-                    ApproverRoles        = @(if ($JITAdminConfig.ApproverRoles) { $JITAdminConfig.ApproverRoles | ConvertFrom-Json | ForEach-Object { @{ label = $_; value = $_ } } })
-                    RequiredApprovals    = [math]::Max(1, [int]$JITAdminConfig.RequiredApprovals)
+                    MaxDuration     = $JITAdminConfig.MaxDuration
+                    RequireApproval = [bool]$JITAdminConfig.RequireApproval
+                    ApprovalRules   = @(foreach ($Rule in @(Get-CIPPJITAdminApprovalRule -Settings $JITAdminConfig)) {
+                            @{
+                                ApprovalTenants      = @($Rule.ApprovalTenants)
+                                ApprovalTriggerRoles = @($Rule.ApprovalTriggerRoles)
+                                ApproverRoles        = @(foreach ($Role in $Rule.ApproverRoles) { @{ label = $Role; value = $Role } })
+                                RequiredApprovals    = $Rule.RequiredApprovals
+                            }
+                        })
                 }
             }
             'Set' {
@@ -59,22 +63,35 @@ function Invoke-ExecJITAdminSettings {
                     $JITAdminConfig | Add-Member -NotePropertyName MaxDuration -NotePropertyValue $null -Force
                 }
 
-                # Roles that need approval; none selected means every JIT Admin request needs approval
-                $TriggerRoles = @($Request.Body.ApprovalTriggerRoles | Where-Object { $_.value } | ForEach-Object { @{ label = $_.label; value = $_.value } })
-                # Tenants or tenant groups where approval applies; none selected means every tenant
-                $ApprovalTenants = @($Request.Body.ApprovalTenants | Where-Object { $_.value } | ForEach-Object { @{ label = $_.label; value = $_.value; type = $_.type } })
-                # CIPP roles whose users can approve requests
-                $ApproverRoles = @($Request.Body.ApproverRoles.value | Where-Object { $_ })
-                if ([bool]$Request.Body.RequireApproval -and $ApproverRoles.Count -eq 0) {
-                    $StatusCode = [HttpStatusCode]::BadRequest
-                    @{ Results = 'Error: Select at least one approver role when approval is required.' }
-                    break
+                # Approval is only changed when the request carries it, so a duration-only save leaves the rules alone
+                if ($null -ne $Request.Body.RequireApproval) {
+                    $RequireApproval = [bool]$Request.Body.RequireApproval
+                    # Ordered approval rules; when several match a request, the one needing the most approvals applies
+                    $ApprovalRules = @(foreach ($Rule in @($Request.Body.ApprovalRules)) {
+                            @{
+                                # Tenants or tenant groups where the rule applies; none selected means every tenant
+                                ApprovalTenants      = @(foreach ($Entry in @($Rule.ApprovalTenants)) { if ($Entry.value) { @{ label = $Entry.label; value = $Entry.value; type = $Entry.type } } })
+                                # Roles that need approval; none selected means every JIT Admin request
+                                ApprovalTriggerRoles = @(foreach ($Role in @($Rule.ApprovalTriggerRoles)) { if ($Role.value) { @{ label = $Role.label; value = $Role.value } } })
+                                # CIPP roles whose users can approve requests
+                                ApproverRoles        = @(@($Rule.ApproverRoles.value).Where({ $_ }))
+                                RequiredApprovals    = [math]::Max(1, ($Rule.RequiredApprovals -as [int]))
+                            }
+                        })
+                    if ($RequireApproval -and $ApprovalRules.Count -eq 0) {
+                        $StatusCode = [HttpStatusCode]::BadRequest
+                        @{ Results = 'Error: Add at least one approval rule when approval is required.' }
+                        break
+                    }
+                    $MissingApprovers = @(for ($i = 0; $i -lt $ApprovalRules.Count; $i++) { if ($ApprovalRules[$i].ApproverRoles.Count -eq 0) { $i + 1 } })
+                    if ($RequireApproval -and $MissingApprovers.Count -gt 0) {
+                        $StatusCode = [HttpStatusCode]::BadRequest
+                        @{ Results = "Error: Select at least one approver role in rule $($MissingApprovers -join ', ')." }
+                        break
+                    }
+                    $JITAdminConfig | Add-Member -NotePropertyName RequireApproval -NotePropertyValue $RequireApproval -Force
+                    $JITAdminConfig | Add-Member -NotePropertyName ApprovalRules -NotePropertyValue ([string](ConvertTo-Json -InputObject $ApprovalRules -Depth 5 -Compress)) -Force
                 }
-                $JITAdminConfig | Add-Member -NotePropertyName RequireApproval -NotePropertyValue ([bool]$Request.Body.RequireApproval) -Force
-                $JITAdminConfig | Add-Member -NotePropertyName ApprovalTriggerRoles -NotePropertyValue ([string](ConvertTo-Json -InputObject $TriggerRoles -Compress)) -Force
-                $JITAdminConfig | Add-Member -NotePropertyName ApprovalTenants -NotePropertyValue ([string](ConvertTo-Json -InputObject $ApprovalTenants -Compress)) -Force
-                $JITAdminConfig | Add-Member -NotePropertyName ApproverRoles -NotePropertyValue ([string](ConvertTo-Json -InputObject $ApproverRoles -Compress)) -Force
-                $JITAdminConfig | Add-Member -NotePropertyName RequiredApprovals -NotePropertyValue ([math]::Max(1, ($Request.Body.RequiredApprovals -as [int]))) -Force
 
                 $JITAdminConfig.PartitionKey = 'JITAdminSettings'
                 $JITAdminConfig.RowKey = 'JITAdminSettings'
@@ -86,8 +103,10 @@ function Invoke-ExecJITAdminSettings {
                 } else {
                     'Successfully removed JIT Admin maximum duration limit'
                 }
-                $ApprovalMessage = if ($JITAdminConfig.RequireApproval) {
-                    "approval required: $($JITAdminConfig.RequiredApprovals) from $($ApproverRoles -join ', ') in $(if ($ApprovalTenants.Count -gt 0) { "$($ApprovalTenants.Count) tenant selection(s)" } else { 'all tenants' })"
+                $ApprovalMessage = if ($null -eq $Request.Body.RequireApproval) {
+                    'approval unchanged'
+                } elseif ($JITAdminConfig.RequireApproval) {
+                    "approval required by $($ApprovalRules.Count) rule(s): $(@(foreach ($Rule in $ApprovalRules) { "$($Rule.RequiredApprovals) from $($Rule.ApproverRoles -join ', ') in $(if ($Rule.ApprovalTenants.Count -gt 0) { "$($Rule.ApprovalTenants.Count) tenant selection(s)" } else { 'all tenants' })" }) -join '; ')"
                 } else {
                     'approval not required'
                 }
