@@ -10,7 +10,9 @@ function Get-CIPPAppPackageFile {
         Internal
     #>
     [CmdletBinding()]
-    param()
+    param(
+        [switch]$IncludeDownloads
+    )
 
     $Current = Get-CIPPAppPackageStorage
     $Storages = @(
@@ -22,6 +24,7 @@ function Get-CIPPAppPackageFile {
         $Blobs = New-CIPPAzStorageRequest -Service blob -ConnectionString $Storage.ConnectionString -Resource 'app-packages' -QueryParams @{ restype = 'container'; comp = 'list' } -ErrorAction SilentlyContinue -ErrorVariable ListError
         if ($ListError -and "$ListError" -notmatch 'ContainerNotFound') { Write-Error -ErrorRecord $ListError[0] }
         foreach ($Blob in $Blobs) {
+            if (-not $IncludeDownloads -and $Blob.Name.StartsWith('downloads/')) { continue }
             [PSCustomObject]@{
                 PackageId    = $Blob.Name.Split('/')[0]
                 Name         = $Blob.Name

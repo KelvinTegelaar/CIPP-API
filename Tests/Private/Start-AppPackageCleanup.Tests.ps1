@@ -3,7 +3,9 @@
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
-    function Get-CIPPAppPackageFile { [CmdletBinding()] param() }
+    function Get-CIPPAppPackageFile { [CmdletBinding()] param([switch]$IncludeDownloads) }
+    function Get-CIPPAppPackageStorage { [pscustomobject]@{ ConnectionString = 'CustomConn'; Custom = $true } }
+    function New-CIPPAzStorageRequest { param($Service, $ConnectionString, $Resource, $Method) }
     function Remove-CIPPUnusedAppPackage { param([string[]]$PackageIds) }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Entrypoints/Timer Functions/Start-AppPackageCleanup.ps1')
 
@@ -35,5 +37,22 @@ Describe 'Start-AppPackageCleanup' {
         Start-AppPackageCleanup
 
         Should -Invoke Remove-CIPPUnusedAppPackage -Times 0
+    }
+
+    It 'deletes temporary installer downloads older than 4 hours and keeps newer ones' {
+        Mock Get-CIPPAppPackageFile {
+            New-File 'downloads/old-id/ZoomInstaller.zip' ([TimeSpan]::FromHours(5))
+            New-File 'downloads/old-id/status.json' ([TimeSpan]::FromHours(5))
+            New-File 'downloads/new-id/ZoomInstaller.zip' ([TimeSpan]::FromHours(3))
+            New-File 'downloads/custom-old/MyApp.pkg' ([TimeSpan]::FromHours(6)) -Custom
+        }
+        Mock Remove-CIPPUnusedAppPackage { }
+        Mock New-CIPPAzStorageRequest { }
+
+        Start-AppPackageCleanup
+
+        Should -Invoke Remove-CIPPUnusedAppPackage -Times 0
+        Should -Invoke New-CIPPAzStorageRequest -Times 3 -Exactly -ParameterFilter { $Method -eq 'DELETE' }
+        Should -Invoke New-CIPPAzStorageRequest -Times 1 -Exactly -ParameterFilter { $Resource -eq 'app-packages/downloads/custom-old/MyApp.pkg' -and $ConnectionString -eq 'CustomConn' }
     }
 }

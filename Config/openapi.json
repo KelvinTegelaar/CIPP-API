@@ -24441,6 +24441,69 @@
         "x-cipp-any-tenant": true
       }
     },
+    "/api/ExecDownloadAppPackage": {
+      "post": {
+        "summary": "Returns a download link for the installer of an application template package.",
+        "operationId": "ExecDownloadAppPackage",
+        "tags": [
+          "Endpoint > Applications"
+        ],
+        "description": "Win32 packages download as a .zip with the installer and any companion files; macOS packages as their\noriginal .pkg or .dmg. Each package keeps one decrypted copy for 4 hours, and every link to it expires\nwith the copy. A request returns the link right away while the copy has at least an hour left; otherwise\nit starts preparing a new copy (202) and 'status' polls until the link is ready.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "packageId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "boolean",
+                    "description": "Poll the status of a preparation started earlier; without it, a request starts or reuses a copy"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted - work was queued and runs asynchronously"
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Endpoint.Application.ReadWrite",
+        "x-cipp-any-tenant": true
+      }
+    },
     "/api/ExecDriftClone": {
       "post": {
         "summary": "ExecDriftClone",

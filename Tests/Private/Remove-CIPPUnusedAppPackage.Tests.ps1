@@ -45,6 +45,15 @@ Describe 'Remove-CIPPUnusedAppPackage' {
         Should -Invoke New-CIPPAzStorageRequest -Times 4 -Exactly -ParameterFilter { $Resource -like 'app-packages/orphaned/*' }
     }
 
+    It 'deletes the package''s download copy along with it' {
+        Mock New-CIPPAzStorageRequest { [pscustomobject]@{ Bytes = [Text.Encoding]::UTF8.GetBytes('{"state":"ready","blobPath":"app-packages/downloads/orphaned/Setup.zip"}') } } -ParameterFilter { $Resource -eq 'app-packages/downloads/orphaned/status.json' -and -not $Method }
+
+        Remove-CIPPUnusedAppPackage -PackageIds @('orphaned')
+
+        Should -Invoke New-CIPPAzStorageRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'DELETE' -and $Resource -eq 'app-packages/downloads/orphaned/Setup.zip' }
+        Should -Invoke New-CIPPAzStorageRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'DELETE' -and $Resource -eq 'app-packages/downloads/orphaned/status.json' }
+    }
+
     It 'keeps a package another template still references' {
         Remove-CIPPUnusedAppPackage -PackageIds @('still-used')
 
