@@ -1459,7 +1459,7 @@ function Invoke-HuduExtensionSync {
         $DashSet = $false
         try {
             $Dash = Get-HuduMagicDashViewModel @DashParams
-            $null = Set-HuduMagicDash -Title $DashTitle -company_name $TenantMap.IntegrationName -Message $Dash.Tile.Message -Icon 'fab fa-microsoft' -Content (Get-HuduMagicDashBody -Model $Dash -SyncedAt (Get-Date) -Culture $Culture -TimeZone $TimeZone) -Shade $Dash.Tile.Shade
+            $null = Set-HuduMagicDash -Title $DashTitle -CompanyName $HuduCompany.name -ErrorAction Stop -Message $Dash.Tile.Message -Icon 'fab fa-microsoft' -Content (Get-HuduMagicDashBody -Model $Dash -SyncedAt (Get-Date) -Culture $Culture -TimeZone $TimeZone) -Shade $Dash.Tile.Shade
             $DashSet = $true
             $CompanyResult.Logs.Add("Updated Magic Dash for $($Tenant.displayName)")
         } catch {
