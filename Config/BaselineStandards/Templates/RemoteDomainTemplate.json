@@ -1,0 +1,56 @@
+{
+  "name": "RemoteDomainTemplate",
+  "label": "Remote Domain Template",
+  "cat": "Templates",
+  "tag": [],
+  "impact": "Low Impact",
+  "helpText": "Deploy Exchange remote domains from CIPP templates. The remote domain is found by its domain name, so a template for * manages the Default remote domain. Only the settings the template carries are compared and written.",
+  "executiveText": "Applies consistent rules for how email is exchanged with specific external domains, such as whether automatic replies and automatic forwarding are allowed. Uniform remote domain settings reduce the risk of data leaving the organization through forwarded mail.",
+  "docsDescription": "Deploy an Exchange remote domain from a CIPP template. The standard finds the remote domain by domain name, creates it when it is missing, and reports drift when a setting the template carries differs. A template for the domain * manages the Default remote domain. The remote domain's name and settings the template does not carry are not graded.",
+  "impactColour": "info",
+  "addedDate": "2026-12-10",
+  "powershellEquivalent": "New-RemoteDomain or Set-RemoteDomain",
+  "recommendedBy": [],
+  "requiredCapabilities": [
+    "EXCHANGE_S_STANDARD",
+    "EXCHANGE_S_ENTERPRISE",
+    "EXCHANGE_S_STANDARD_GOV",
+    "EXCHANGE_S_DESKLESS",
+    "EXCHANGE_S_ENTERPRISE_GOV",
+    "EXCHANGE_LITE"
+  ],
+  "disabledFeatures": {
+    "report": false,
+    "warn": false,
+    "remediate": false
+  },
+  "secureScoreImpact": 0,
+  "compare": "subset",
+  "multiple": true,
+  "instanceIdentity": "remoteDomainTemplate",
+  "identity": {
+    "partition": "RemoteDomainTemplate",
+    "nameField": "Name"
+  },
+  "variables": {
+    "remoteDomainTemplate": {
+      "type": "autoComplete",
+      "creatable": false,
+      "label": "Select Remote Domain Template",
+      "required": true,
+      "api": {
+        "url": "/api/ListRemoteDomainTemplates",
+        "labelField": "Name",
+        "valueField": "GUID",
+        "queryKey": "ListRemoteDomainTemplates"
+      }
+    }
+  },
+  "read": {
+    "cacheType": "ExoRemoteDomain"
+  },
+  "prepare": "Get-CIPPBaselineRemoteDomainTemplateState",
+  "remediate": {
+    "executor": "RemoteDomainTemplate"
+  }
+}
