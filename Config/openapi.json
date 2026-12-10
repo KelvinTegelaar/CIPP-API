@@ -42261,6 +42261,85 @@
         "x-cipp-role": "Identity.User.Read"
       }
     },
+    "/api/ExecSensitivityLabelPolicyRetry": {
+      "post": {
+        "summary": "ExecSensitivityLabelPolicyRetry",
+        "operationId": "ExecSensitivityLabelPolicyRetry",
+        "tags": [
+          "Security > Compliance-SensitivityLabel"
+        ],
+        "description": "Asks Microsoft to distribute the sensitivity label policy identified by its GUID to users again. Use it only when distribution failed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "Guid": {
+                    "type": "string",
+                    "description": "Use the selected policy's GUID so a cached row cannot retry a replacement with the same name."
+                  },
+                  "tenantFilter": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tenantFilter"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Guid",
+            "in": "query",
+            "description": "Use the selected policy's GUID so a cached row cannot retry a replacement with the same name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Security.SensitivityLabel.ReadWrite"
+      }
+    },
     "/api/ExecServicePrincipals": {
       "post": {
         "summary": "ExecServicePrincipals",
@@ -74600,6 +74679,72 @@
         "x-cipp-role": "Security.SensitivityLabel.Read"
       }
     },
+    "/api/ListSensitivityLabelPolicy": {
+      "get": {
+        "summary": "ListSensitivityLabelPolicy",
+        "operationId": "ListSensitivityLabelPolicy",
+        "tags": [
+          "Security > Compliance-SensitivityLabel"
+        ],
+        "description": "Lists the sensitivity label policies of a tenant: which labels each policy publishes, to whom, whether labelling is mandatory, the default labels and the distribution status.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
+                    "properties": {
+                      "DefaultLabelForDocuments": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Labels": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Name": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Scope": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "Status": {
+                        "x-cipp-field-source": "frontend"
+                      },
+                      "UsersMustLabelDocumentsAndEmails": {
+                        "x-cipp-field-source": "frontend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Security.SensitivityLabel.Read"
+      }
+    },
     "/api/ListSensitivityLabelTemplates": {
       "get": {
         "summary": "ListSensitivityLabelTemplates",
@@ -87695,6 +87840,85 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Security.SensitivityLabel.ReadWrite"
+      }
+    },
+    "/api/RemoveSensitivityLabelPolicy": {
+      "post": {
+        "summary": "RemoveSensitivityLabelPolicy",
+        "operationId": "RemoveSensitivityLabelPolicy",
+        "tags": [
+          "Security > Compliance-SensitivityLabel"
+        ],
+        "description": "Deletes the sensitivity label policy identified by its GUID. Users lose the policy's labels in their apps within 24 hours; labels already on content stay.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "Guid": {
+                    "type": "string",
+                    "description": "Use the selected policy's GUID so a cached row cannot delete a replacement with the same name."
+                  },
+                  "tenantFilter": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tenantFilter"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Guid",
+            "in": "query",
+            "description": "Use the selected policy's GUID so a cached row cannot delete a replacement with the same name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantFilter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
           },
           "500": {
             "description": "Internal server error"
