@@ -187,6 +187,22 @@ Describe 'Invoke-CIPPOffboardingJob OneDrive copy' {
             $script:Tasks['task-1'].OneDriveCopyOperationId | Should -Be $Rerun[0].Parameters.OperationId
         }
 
+        It 'asks the copy for a second copy of a short copy only when the licence step is in the batch (<Case>)' -ForEach @(
+            @{ Case = 'whole run'; Steps = @(); Expected = $true }
+            @{ Case = 'copy and licence steps re-run'; Steps = @(1, 2); Expected = $true }
+            @{ Case = 'copy step re-run alone'; Steps = @(1); Expected = $false }
+        ) {
+            $Owner = if ($Steps.Count -gt 0) { 'task-1' }
+            $Batch = @(Invoke-Run -Steps $Steps -Owner $Owner -TaskInfo ([pscustomobject]@{ RowKey = 'task-1' }))
+            ($Batch | Where-Object Cmdlet -EQ 'Invoke-CIPPOffboardingOneDriveCopy').Parameters.RetryShortCopy | Should -Be $Expected
+        }
+
+        It 'does not ask for a second copy when licences are not removed' {
+            $script:Opts = [pscustomobject]@{ DisableSignIn = $true; OneDriveCopyTo = @('bob@contoso.com') }
+            $Batch = @(Invoke-Run)
+            ($Batch | Where-Object Cmdlet -EQ 'Invoke-CIPPOffboardingOneDriveCopy').Parameters.RetryShortCopy | Should -BeFalse
+        }
+
         It 'a full re-run of the task starts a new copy and records it' {
             $OldId = (Invoke-Run | Where-Object Cmdlet -EQ 'Invoke-CIPPOffboardingOneDriveCopy').Parameters.OperationId
             $NewId = (Invoke-Run | Where-Object Cmdlet -EQ 'Invoke-CIPPOffboardingOneDriveCopy').Parameters.OperationId

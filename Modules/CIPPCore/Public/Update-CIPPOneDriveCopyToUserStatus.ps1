@@ -7,6 +7,9 @@ function Update-CIPPOneDriveCopyToUserStatus {
         update, so one caller polls per window) and for at most MaxJobsPerCheck unfinished jobs, least recently polled first.
         A recipient is Completed only when every job finished cleanly (JobState 0) and at least SourceFileCount files were
         created; fewer files is Failed. Completed and Failed are final.
+        A copy started with RetryShortCopy gets at most one second copy, into a new folder, for each person whose copy came
+        up short: it is recorded on the operation before it starts, and the second copy never retries. Until it starts
+        (only with -StartRetry) and while it runs, that person reads as InProgress.
     .FUNCTIONALITY
         Internal
     #>
@@ -21,7 +24,13 @@ function Update-CIPPOneDriveCopyToUserStatus {
         [int]$MinimumIntervalSeconds = 1800,
 
         # About a second per job, which keeps a status call well inside the HTTP timeout.
-        [int]$MaxJobsPerCheck = 100
+        [int]$MaxJobsPerCheck = 100,
+
+        [switch]$StartRetry,
+
+        [double]$PollBudgetSeconds,
+
+        $Headers
     )
 
     $TableName = 'OneDriveCopyToUser'
@@ -29,6 +38,13 @@ function Update-CIPPOneDriveCopyToUserStatus {
     $MaxMessagesPerJob = 25
     $MaxMessagesPerRecipient = 50
     $SaveEvery = 10
+    $GuidPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+    # Leaves the second copy about six of the licence check's 13 days.
+    $RetryWindowSeconds = 7 * 86400
+    # Start-CIPPOneDriveCopyToUser writes the second copy's row only once its jobs are submitted, which can take minutes.
+    $RetryStartGraceSeconds = 3600
+    $RetryMinimumFreeFraction = 0.1
+    $PermanentErrorPattern = 'too long|exceeds the (maximum|max|allowed)|too large|size limit|blocked|not allowed|not supported|invalid character|invalid (file |folder )?name'
 
     if ($OperationId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
         throw [System.ArgumentException]::new('OperationId is not a valid operation id.')
@@ -145,7 +161,12 @@ function Update-CIPPOneDriveCopyToUserStatus {
     $Polled = 0
     $CheckedSharePoint = $false
     $Claimed = $false
-    if ($Now - $LastChecked -ge $MinimumIntervalSeconds) {
+    $PollClock = $null
+    if (-not $PSBoundParameters.ContainsKey('PollBudgetSeconds')) {
+        # Stop before the window ends so the next window's winner never polls jobs this call is still writing.
+        $PollBudgetSeconds = if ($MinimumIntervalSeconds -gt 0) { [Math]::Max(1.0, [Math]::Min(45.0, $MinimumIntervalSeconds * 0.75)) } else { [double]::MaxValue }
+    }
+    if ($MaxJobsPerCheck -gt 0 -and $PollBudgetSeconds -gt 0 -and $Now - $LastChecked -ge $MinimumIntervalSeconds) {
         # Without -Force this sends If-Match, so exactly one of several concurrent callers wins the window.
         $ETag = $Operation.ETag
         if ($null -ne $ETag -and -not [string]::IsNullOrWhiteSpace([string]$ETag)) {
@@ -167,8 +188,6 @@ function Update-CIPPOneDriveCopyToUserStatus {
     if ($Claimed) {
         $CheckedSharePoint = $true
         $LastChecked = $Now
-        # Stop before the window ends so the next window's winner never polls jobs this call is still writing.
-        $PollBudgetSeconds = if ($MinimumIntervalSeconds -gt 0) { [Math]::Max(1.0, [Math]::Min(45.0, $MinimumIntervalSeconds * 0.75)) } else { [double]::MaxValue }
         $PollClock = [System.Diagnostics.Stopwatch]::StartNew()
 
         $Candidates = foreach ($Record in $Records) {
@@ -249,9 +268,13 @@ function Update-CIPPOneDriveCopyToUserStatus {
         }
     }
 
+    $ShortIndexes = [System.Collections.Generic.List[int]]::new()
+    $RecordIndex = -1
     $Results = foreach ($Record in $Records) {
+        $RecordIndex++
         $Entry = [ordered]@{
             UserPrincipalName    = $Record.UserPrincipalName
+            UserId               = [string]$Record.UserId
             FolderName           = $Record.FolderName
             State                = 'Queued'
             IsComplete           = $false
@@ -348,9 +371,162 @@ function Update-CIPPOneDriveCopyToUserStatus {
             $Entry.State = 'InProgress'
             $Entry.Message = "Copy in progress ($($Entry.JobsComplete) of $($Entry.JobsTotal) copy jobs done)."
         }
+        # Only a person is retried: a library destination's UserId is a drive id.
+        if ($Entry.State -eq 'Failed' -and $AllJobsDone -and (& $JobCountValid $Record) -and [string]$Record.UserId -match $GuidPattern -and
+            ($FailedJobs.Count -gt 0 -or ($null -ne $SourceFileCount -and $null -ne $SourceBytes))) {
+            if (@($Entry.Errors) -match $PermanentErrorPattern) {
+                if ($Operation.RetryShortCopy -eq $true -and -not $Operation.RetryOf) {
+                    $Entry.Message = "$($Entry.Message) No second copy is made: SharePoint reported errors a second copy would hit again, such as a path that is too long or a blocked file type."
+                }
+            } else {
+                $ShortIndexes.Add($RecordIndex)
+            }
+        }
         [PSCustomObject]$Entry
     }
     $Results = @($Results)
+
+    # A second copy never follows or starts another, which also rules out a cycle between two operations.
+    if ($ShortIndexes.Count -gt 0 -and -not $Operation.RetryOf) {
+        $Retry = $null
+        if (-not [string]::IsNullOrWhiteSpace([string]$Operation.Retry)) {
+            # Unreadable still counts as recorded: the one retry may already have run.
+            $Retry = try { [string]$Operation.Retry | ConvertFrom-Json } catch { $null }
+            if ([string]$Retry.OperationId -notmatch $GuidPattern) { $Retry = $null }
+        } elseif ($Operation.RetryShortCopy -eq $true) {
+            $StartedUnix = [int64]($Operation.StartedUnix ?? 0)
+            $Others = @(for ($i = 0; $i -lt $Results.Count; $i++) { if (-not $ShortIndexes.Contains($i)) { $Results[$i].State } })
+            # A second copy is only worth making if the whole copy can then complete.
+            $OthersFailed = $Others -contains 'Failed'
+            $OthersCompleted = @($Others | Where-Object { $_ -ne 'Completed' }).Count -eq 0
+            if (-not $OthersFailed -and $StartedUnix -gt 0 -and $Now - $StartedUnix -le $RetryWindowSeconds) {
+                $FolderName = "$($Operation.LeaverUPN) (second copy)"
+                $RetryClaimed = $false
+                if ($StartRetry -and $OthersCompleted) {
+                    $Fresh = @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and RowKey eq '$OperationId'").Where({ $_.Kind -eq 'Operation' }, 'First')[0]
+                    if ($Fresh -and [string]::IsNullOrWhiteSpace([string]$Fresh.Retry) -and -not [string]::IsNullOrWhiteSpace([string]$Fresh.ETag)) {
+                        $RetryRecord = [ordered]@{
+                            OperationId = [guid]::NewGuid().ToString()
+                            FolderName  = $FolderName
+                            Recipients  = @(foreach ($i in $ShortIndexes) { [ordered]@{ UserPrincipalName = [string]$Records[$i].UserPrincipalName; UserId = [string]$Records[$i].UserId } })
+                            StartedUtc  = [DateTime]::UtcNow.ToString('o')
+                            StartedUnix = $Now
+                            Error       = $null
+                        }
+                        try {
+                            # If-Match: of two concurrent checks, only one records and starts the retry.
+                            Update-CIPPAzDataTableEntity @Table -Entity ([PSCustomObject]@{
+                                    PartitionKey = $PartitionKey
+                                    RowKey       = $OperationId
+                                    ETag         = $Fresh.ETag
+                                    Retry        = [string](ConvertTo-Json -InputObject $RetryRecord -Compress -Depth 4)
+                                })
+                            $RetryClaimed = $true
+                        } catch {
+                            Write-Information "OneDrive copy $OperationId status: another check recorded the second copy ($($_.Exception.Message))"
+                        }
+                    }
+                }
+                if ($RetryClaimed) {
+                    try {
+                        $null = Start-CIPPOneDriveCopyToUser -TenantFilter $TenantFilter -Leaver ([string]$Operation.LeaverId) -Recipients @($RetryRecord.Recipients | ForEach-Object { $_.UserId }) `
+                            -IncludeVersionHistory $IncludeVersionHistory -StartedBy ([string]$Operation.StartedBy) -OperationId $RetryRecord.OperationId `
+                            -CopyFolderName $FolderName -NewFolderOnly -MinimumFreeFraction $RetryMinimumFreeFraction -RetryShortCopy $false -RetryOf $OperationId -Headers $Headers
+                    } catch {
+                        $Names = @($RetryRecord.Recipients | ForEach-Object { $_.UserPrincipalName }) -join ', '
+                        $StartError = $_
+                        $Detail = [regex]::Replace([string]$StartError.Exception.Message, 'https?://[^\s''"]+', '[url redacted]', 'IgnoreCase')
+                        $Detail = ($Detail -replace '\s{2,}', ' ').Trim()
+                        if ($Detail.Length -gt 500) { $Detail = $Detail.Substring(0, 500).Trim() + '…' }
+                        $RetryRecord.Error = $Detail
+                        try {
+                            Update-CIPPAzDataTableEntity @Table -Force -Entity ([PSCustomObject]@{ PartitionKey = $PartitionKey; RowKey = $OperationId; Retry = [string](ConvertTo-Json -InputObject $RetryRecord -Compress -Depth 4) })
+                        } catch {
+                            Write-Information "OneDrive copy $OperationId status: could not save why the second copy did not start ($($_.Exception.Message))"
+                        }
+                        Write-LogMessage -headers $Headers -API 'OneDrive Copy To User' -tenant $TenantFilter -sev Error `
+                            -message "OneDrive copy $OperationId came up short for $Names, and the second copy into a new folder $FolderName could not start: $Detail" -LogData (Get-CippException -Exception $StartError)
+                    }
+                    $Retry = [PSCustomObject]$RetryRecord
+                } else {
+                    $When = if ($OthersCompleted) { 'is about to start' } else { 'starts once the copies to the other recipients finish' }
+                    foreach ($i in $ShortIndexes) {
+                        $Results[$i].State = 'InProgress'
+                        $Results[$i].IsComplete = $false
+                        $Results[$i].Message = "The copy came up short: $($Results[$i].Message) A second copy into a new folder, $FolderName, $When; the first copy's folder is left as it is."
+                    }
+                }
+            }
+        }
+
+        if ($Retry) {
+            $RetryStatus = $null
+            $RetryStarting = $false
+            $RetryJobsMissing = $false
+            $RetryReadError = $null
+            if ($Retry.OperationId -ne $OperationId -and -not $Retry.Error) {
+                $RetryRow = @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and RowKey eq '$($Retry.OperationId)'" -Property PartitionKey, RowKey, Kind).Where({ $_.Kind -eq 'Operation' }, 'First')[0]
+                if (-not $RetryRow) {
+                    $RetryStarting = [int64]($Retry.StartedUnix ?? 0) -gt 0 -and $Now - [int64]$Retry.StartedUnix -lt $RetryStartGraceSeconds
+                } else {
+                    $RemainingSeconds = if ($PollClock) { $PollBudgetSeconds - $PollClock.Elapsed.TotalSeconds } else { $PollBudgetSeconds }
+                    try {
+                        $RetryStatus = Update-CIPPOneDriveCopyToUserStatus -TenantFilter $TenantFilter -OperationId $Retry.OperationId -MinimumIntervalSeconds $MinimumIntervalSeconds `
+                            -MaxJobsPerCheck ([Math]::Max(0, $MaxJobsPerCheck - $Polled)) -PollBudgetSeconds $RemainingSeconds
+                    } catch [System.Management.Automation.ItemNotFoundException] {
+                        $RetryJobsMissing = $true
+                    } catch {
+                        $RetryReadError = [regex]::Replace([string]$_.Exception.Message, 'https?://[^\s''"]+', '[url redacted]', 'IgnoreCase')
+                        Write-Information "OneDrive copy $OperationId status: could not read second copy $($Retry.OperationId) ($RetryReadError)"
+                    }
+                }
+            }
+            $RetryIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($Covered in @($Retry.Recipients)) { $null = $RetryIds.Add([string]$Covered.UserId) }
+            $SecondFolder = [string]$Retry.FolderName
+            foreach ($i in $ShortIndexes) {
+                $Entry = $Results[$i]
+                if (-not $RetryIds.Contains($Entry.UserId)) { continue }
+                $First = [PSCustomObject]@{
+                    FolderName       = $Entry.FolderName
+                    State            = $Entry.State
+                    ItemsCopied      = $Entry.ItemsCopied
+                    ObjectsProcessed = $Entry.ObjectsProcessed
+                    BytesCopied      = $Entry.BytesCopied
+                    ErrorCount       = $Entry.ErrorCount
+                    Message          = $Entry.Message
+                }
+                $Second = if ($RetryStatus) { @($RetryStatus.Recipients).Where({ $_.UserId -eq $Entry.UserId }, 'First')[0] }
+                $Entry.PSObject.Properties.Add([psnoteproperty]::new('FirstCopy', $First))
+                $Entry.FolderName = $SecondFolder
+                if ($RetryStarting) {
+                    $Entry.State = 'InProgress'
+                    $Entry.IsComplete = $false
+                    $Entry.Message = "The copy into folder $($First.FolderName) came up short: $($First.Message) A second copy into a new folder, $SecondFolder, is starting."
+                    continue
+                }
+                if ($RetryReadError) {
+                    $Entry.State = 'InProgress'
+                    $Entry.IsComplete = $false
+                    $Entry.Message = "The copy into folder $($First.FolderName) came up short: $($First.Message) The progress of the second copy into a new folder, $SecondFolder, could not be read ($RetryReadError); CIPP tries again at the next check."
+                    continue
+                }
+                if (-not $Second) {
+                    $Reason = if ($Retry.Error) { "could not start: $($Retry.Error)" } elseif ($RetryJobsMissing) { 'started, but its copy jobs could not be found, so it cannot be confirmed complete.' } else { 'did not start.' }
+                    $Entry.Message = "The copy into folder $($First.FolderName) came up short: $($First.Message) The second copy into a new folder, $SecondFolder, $Reason"
+                    continue
+                }
+                foreach ($Field in 'State', 'IsComplete', 'JobsComplete', 'JobsTotal', 'ItemsCopied', 'ObjectsProcessed', 'TotalExpectedObjects', 'BytesCopied', 'ErrorCount', 'Errors', 'Warnings') {
+                    $Entry.$Field = $Second.$Field
+                }
+                $Entry.Message = switch ($Second.State) {
+                    'Completed' { "Folder $SecondFolder holds the complete copy: $($Second.Message) The first copy, in folder $($First.FolderName), came up short: $($First.Message) A person can remove that folder once checked." }
+                    'Failed' { "Both copies came up short. Folder $($First.FolderName): $($First.Message) Folder $SecondFolder`: $($Second.Message)" }
+                    default { "The copy into folder $($First.FolderName) came up short: $($First.Message) A second copy into a new folder, $SecondFolder, is running: $($Second.Message)" }
+                }
+            }
+        }
+    }
 
     $RecipientStates = @($Results | ForEach-Object { $_.State })
     $State = if ($RecipientStates.Count -gt 0 -and @($RecipientStates | Where-Object { $_ -ne 'Completed' }).Count -eq 0) { 'Completed' }

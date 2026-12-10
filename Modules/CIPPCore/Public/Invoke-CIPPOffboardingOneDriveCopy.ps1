@@ -25,6 +25,8 @@ function Invoke-CIPPOffboardingOneDriveCopy {
         # Chosen by Invoke-CIPPOffboardingJob and also given to the licence step, which waits for this copy.
         [string]$OperationId,
 
+        [bool]$RetryShortCopy = $false,
+
         $APIName = 'Offboard user',
         $Headers
     )
@@ -48,6 +50,7 @@ function Invoke-CIPPOffboardingOneDriveCopy {
         APIName      = $APIName
         # Disable sign in ran a step earlier; give Graph a moment to show the account as blocked.
         WaitForSignInBlock = $true
+        RetryShortCopy     = $RetryShortCopy
     }
     if ($OperationId) { $StartParams.OperationId = $OperationId }
     $Result = Start-CIPPOneDriveCopyToUser @StartParams

@@ -74,7 +74,7 @@ function Remove-CIPPLicenseAfterOneDriveCopy {
 
     try {
         # 25 minutes, so the 30-minute recurring check never lands just inside the window.
-        $Status = Update-CIPPOneDriveCopyToUserStatus -TenantFilter $TenantFilter -OperationId $OperationId -MinimumIntervalSeconds 1500
+        $Status = Update-CIPPOneDriveCopyToUserStatus -TenantFilter $TenantFilter -OperationId $OperationId -MinimumIntervalSeconds 1500 -StartRetry -Headers $Headers
     } catch [System.Management.Automation.ItemNotFoundException] {
         $Message = & $KeptMessage "OneDrive copy $OperationId could not be found."
         if ($Scheduled) { return & $StopChecking $Message 'Error' }

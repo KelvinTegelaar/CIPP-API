@@ -3,7 +3,7 @@
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Invoke-CIPPOffboardingOneDriveCopy.ps1')
-    function Start-CIPPOneDriveCopyToUser { param($TenantFilter, $Leaver, $Recipients, $Library, $StartedBy, $OperationId, $Headers, $APIName, [switch]$WaitForSignInBlock) }
+    function Start-CIPPOneDriveCopyToUser { param($TenantFilter, $Leaver, $Recipients, $Library, $StartedBy, $OperationId, $Headers, $APIName, [switch]$WaitForSignInBlock, [bool]$RetryShortCopy) }
 
     function New-StartResult([object[]]$Recipients) {
         [pscustomobject]@{ OperationId = 'op-1'; FolderName = 'pat@contoso.com'; RootItemCount = 4; ExpectedBytes = 100; Warnings = @(); Recipients = $Recipients }
@@ -40,6 +40,11 @@ Describe 'Invoke-CIPPOffboardingOneDriveCopy' {
         $Id = '11111111-2222-3333-4444-555555555555'
         $null = Invoke-CIPPOffboardingOneDriveCopy -TenantFilter 'contoso.com' -Username 'pat@contoso.com' -Recipients @('bob-id') -OperationId $Id
         Should -Invoke Start-CIPPOneDriveCopyToUser -Times 1 -Exactly -ParameterFilter { $OperationId -eq $Id }
+    }
+
+    It 'asks for a second copy of a short copy only when told to (<Retry>)' -ForEach @(@{ Retry = $true }, @{ Retry = $false }) {
+        $null = Invoke-CIPPOffboardingOneDriveCopy -TenantFilter 'contoso.com' -Username 'pat@contoso.com' -Recipients @('bob-id') -RetryShortCopy $Retry
+        Should -Invoke Start-CIPPOneDriveCopyToUser -Times 1 -Exactly -ParameterFilter { $RetryShortCopy -eq $Retry }
     }
 
     It 'reports a recipient that did not start as an error line' {

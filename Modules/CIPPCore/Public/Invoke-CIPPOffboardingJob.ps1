@@ -268,13 +268,14 @@ function Invoke-CIPPOffboardingJob {
                 Condition  = { $OneDriveCopySelected }
                 Cmdlet     = 'Invoke-CIPPOffboardingOneDriveCopy'
                 Parameters = @{
-                    TenantFilter = $TenantFilter
-                    Username     = $Username
-                    Recipients   = $Options.OneDriveCopyTo
-                    Library      = $Options.OneDriveCopyLibrary
-                    OperationId  = $null
-                    APIName      = $APIName
-                    Headers      = $Headers
+                    TenantFilter   = $TenantFilter
+                    Username       = $Username
+                    Recipients     = $Options.OneDriveCopyTo
+                    Library        = $Options.OneDriveCopyLibrary
+                    OperationId    = $null
+                    RetryShortCopy = $false
+                    APIName        = $APIName
+                    Headers        = $Headers
                 }
             }
             @{
@@ -543,7 +544,10 @@ function Invoke-CIPPOffboardingJob {
                     Write-LogMessage -API $APIName -tenant $TenantFilter -message "No OneDrive copy is recorded for this offboarding of $Username, so the licence step will keep the licences." -sev Warning
                 }
             }
-            if ($CopyStepIndex -ge 0) { $Batch[$CopyStepIndex].Parameters.OperationId = $OneDriveCopyOperationId }
+            if ($CopyStepIndex -ge 0) {
+                $Batch[$CopyStepIndex].Parameters.OperationId = $OneDriveCopyOperationId
+                $Batch[$CopyStepIndex].Parameters.RetryShortCopy = [bool]$RunsGateStep
+            }
             if ($GateStepIndex -ge 0) { $Batch[$GateStepIndex].Parameters.CopyOperationId = $OneDriveCopyOperationId }
         }
 

@@ -36,6 +36,18 @@ function Start-CIPPOneDriveCopyToUser {
 
         [int[]]$SignInBlockRetrySeconds = @(5, 10, 15, 15),
 
+        [string]$CopyFolderName,
+
+        [switch]$NewFolderOnly,
+
+        # Share of each recipient's OneDrive storage that must still be free once the copy is in.
+        [ValidateRange(0.0, 0.9)]
+        [double]$MinimumFreeFraction = 0,
+
+        [bool]$RetryShortCopy = $false,
+
+        [string]$RetryOf,
+
         $Headers,
         $APIName = 'OneDrive Copy To User'
     )
@@ -79,7 +91,10 @@ function Start-CIPPOneDriveCopyToUser {
     }
 
     $Source = Get-CIPPOneDriveCopyUser -TenantFilter $TenantFilter -UserId $Leaver -Kind Leaver
-    $FolderName = $Source.UserPrincipalName
+    $FolderName = if ([string]::IsNullOrWhiteSpace($CopyFolderName)) { $Source.UserPrincipalName } else { $CopyFolderName.Trim() }
+    if ($CopyFolderName -and ($FolderName -match '[\\/:*?"<>|#%]' -or $FolderName.StartsWith('.') -or $FolderName.EndsWith('.'))) {
+        throw [System.ArgumentException]::new("'$FolderName' is not a valid folder name.")
+    }
     if ($WaitForSignInBlock) {
         foreach ($Delay in $SignInBlockRetrySeconds) {
             if ($Source.AccountEnabled -eq $false) { break }
@@ -177,6 +192,18 @@ function Start-CIPPOneDriveCopyToUser {
             $Problems.Add("Recipient $($Target.UserPrincipalName) does not have enough space: the copy needs $RequiredBytes bytes and $($Target.QuotaRemaining) are free.")
             continue
         }
+        if ($MinimumFreeFraction -gt 0) {
+            $Percent = [Math]::Round($MinimumFreeFraction * 100)
+            if ($null -eq $Target.QuotaRemaining -or $null -eq $Target.QuotaTotal -or $Target.QuotaTotal -le 0) {
+                $Problems.Add("Free space in $($Target.UserPrincipalName)'s OneDrive could not be read, so it cannot be confirmed that $Percent% of it stays free after the copy.")
+                continue
+            }
+            $MinimumFree = [int64][Math]::Ceiling($Target.QuotaTotal * $MinimumFreeFraction)
+            if ($Target.QuotaRemaining - $RequiredBytes -lt $MinimumFree) {
+                $Problems.Add("Recipient $($Target.UserPrincipalName) would have less than $Percent% of their OneDrive free after the copy: it needs $RequiredBytes bytes, $($Target.QuotaRemaining) of $($Target.QuotaTotal) are free.")
+                continue
+            }
+        }
         if ($null -eq $Target.QuotaRemaining) {
             $Warnings.Add("Free space in $($Target.UserPrincipalName)'s OneDrive could not be read, so it was not checked.")
         }
@@ -236,7 +263,9 @@ function Start-CIPPOneDriveCopyToUser {
         } catch {
             if ($_.Exception.Message -notmatch 'itemNotFound|ResourceNotFound|not found|could not be found|does not exist|404') { throw }
         }
-        if ($Existing.id -and -not $Existing.folder) {
+        if ($Existing.id -and $NewFolderOnly) {
+            $Problems.Add("$($Target.UserPrincipalName) already has an item named $FolderName where the copy folder goes; nothing is copied into an existing folder.")
+        } elseif ($Existing.id -and -not $Existing.folder) {
             $Problems.Add("$($Target.UserPrincipalName) already has a file named $FolderName where the copy folder goes. Rename it and try again.")
         }
     }
@@ -268,6 +297,9 @@ function Start-CIPPOneDriveCopyToUser {
         } catch {
             $CreateError = $_
             if ($CreateError.Exception.Message -notmatch 'nameAlreadyExists|already exists|conflict|409') { throw }
+            if ($NewFolderOnly) {
+                throw [System.ArgumentException]::new("$($Target.UserPrincipalName) already has an item named $FolderName where the copy folder goes; nothing is copied into an existing folder.")
+            }
             $Folder = New-GraphGetRequest -uri "$FolderPath`?`$select=id,name,webUrl,folder,file" -tenantid $TenantFilter -asapp $true
         }
         if (-not $Folder.id) {
@@ -364,6 +396,8 @@ function Start-CIPPOneDriveCopyToUser {
         SourceBytes           = $SourceBytes
         ExpectedBytes         = $RequiredBytes
         IncludeVersionHistory = $IncludeVersionHistory
+        RetryShortCopy        = $RetryShortCopy
+        RetryOf               = [string]$RetryOf
         Expiry                = $Expiry
         Recipients            = [CIPP.CippJson]::ToJson(@($RecipientRecords), 4) ?? [string](ConvertTo-Json -InputObject @($RecipientRecords) -Compress -Depth 4)
         State                 = 'Queued'
@@ -372,7 +406,7 @@ function Start-CIPPOneDriveCopyToUser {
 
     $Names = ($RecipientRecords | ForEach-Object { $_.UserPrincipalName }) -join ', '
     Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -sev Info `
-        -message "OneDrive copy $OperationId started by $StartedBy`: $($Source.UserPrincipalName) to $Names (folder $FolderName, $($RootItems.Count) root items, $SourceFileCount files, $SourceBytes bytes)"
+        -message "OneDrive copy $OperationId started by $StartedBy`: $($Source.UserPrincipalName) to $Names (folder $FolderName, $($RootItems.Count) root items, $SourceFileCount files, $SourceBytes bytes$(if ($RetryOf) { ", second copy of $RetryOf, which came up short" }))"
 
     [PSCustomObject]@{
         OperationId     = $OperationId

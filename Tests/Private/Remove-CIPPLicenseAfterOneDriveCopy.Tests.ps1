@@ -8,7 +8,7 @@ BeforeAll {
     function Get-CippTable { param($tablename) @{ TableName = $tablename } }
     function Get-CIPPAzDataTableEntity { param($Filter, $TableName) }
     function Update-AzDataTableEntity { param($Entity, [switch]$Force, $TableName) }
-    function Update-CIPPOneDriveCopyToUserStatus { param($TenantFilter, $OperationId, $MinimumIntervalSeconds) }
+    function Update-CIPPOneDriveCopyToUserStatus { param($TenantFilter, $OperationId, $MinimumIntervalSeconds, [switch]$StartRetry, $Headers) }
     function Remove-CIPPLicense { param($Headers, $userid, $username, $APIName, $TenantFilter, [switch]$Schedule, [string[]]$KeepLicenses) }
     function Add-CIPPScheduledTask { param($Task, $hidden, $DisallowDuplicateName) }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $sev) }
@@ -173,6 +173,14 @@ Describe 'Remove-CIPPLicenseAfterOneDriveCopy' {
             Should -Invoke Update-CIPPOneDriveCopyToUserStatus -Times 0 -Exactly
             Should -Invoke Remove-CIPPLicense -Times 0 -Exactly
             Should -Invoke Update-AzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.Recurrence -eq '0' }
+        }
+
+        It 'asks the status check to start the second copy a short copy is due, with its headers' {
+            $Params = $script:Sched + @{ Headers = @{ 'x-ms-client-principal-name' = 'tech@partner.com' } }
+            $null = Remove-CIPPLicenseAfterOneDriveCopy @Params
+            Should -Invoke Update-CIPPOneDriveCopyToUserStatus -Times 1 -Exactly -ParameterFilter {
+                $StartRetry -and $OperationId -eq $script:OpId -and $Headers.'x-ms-client-principal-name' -eq 'tech@partner.com'
+            }
         }
 
         It 'never schedules another follow-up from inside the follow-up' {
