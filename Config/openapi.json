@@ -84637,11 +84637,12 @@
     },
     "/api/RemoveApp": {
       "post": {
-        "summary": "RemoveApp",
+        "summary": "Deletes an Intune application from a tenant.",
         "operationId": "RemoveApp",
         "tags": [
           "Endpoint > Applications"
         ],
+        "description": "Deletes a mobileApp in Intune. When RemoveRelationships is true, clears outgoing supersedence and\ndependency links on the app and removes incoming references to it from any parent apps first so\nIntune allows deletion.",
         "requestBody": {
           "required": true,
           "content": {
@@ -84650,11 +84651,15 @@
                 "type": "object",
                 "properties": {
                   "ID": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Intune mobileApp GUID to delete"
+                  },
+                  "RemoveRelationships": {
+                    "type": "boolean",
+                    "description": "Remove supersedence and dependency links involving this app before deleting it"
                   },
                   "tenantFilter": {
-                    "type": "string",
-                    "description": "Interact with query parameters or the body of the request."
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -84668,9 +84673,19 @@
           {
             "name": "ID",
             "in": "query",
-            "required": false,
+            "description": "Intune mobileApp GUID to delete",
+            "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "RemoveRelationships",
+            "in": "query",
+            "description": "Remove supersedence and dependency links involving this app before deleting it",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -84688,14 +84703,14 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
