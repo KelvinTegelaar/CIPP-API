@@ -370,6 +370,15 @@ Describe 'Get-CIPPBaselineIntuneAppTemplateDeployState' {
         @($Prepared.Current.missingAppObjects)[0].AppType | Should -Be 'StoreApp'
     }
 
+    It 'a deleted template is a configuration problem, never Compliant' {
+        Mock Get-CIPPAzDataTableEntity { $null }
+        Mock New-CIPPDbRequest { @((@{ displayName = '7-Zip'; '@odata.type' = '#microsoft.graph.win32LobApp' } | ConvertTo-Cached)) }
+        $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ templateIds = 't-gone' } }
+        $Prepared = Get-CIPPBaselineIntuneAppTemplateDeployState -Item $Item -TenantFilter $script:Tenant
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.ConfigError | Should -BeTrue
+    }
+
     It 'a NAMELESS template app is skipped with a warning instead of an unnameable missing-app row' {
         Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ JSON = (@{ Displayname = 'Broken'; Apps = @(
                         @{ appType = 'chocolateyApp'; appName = ''; config = @{ AssignTo = 'AllDevices' } }

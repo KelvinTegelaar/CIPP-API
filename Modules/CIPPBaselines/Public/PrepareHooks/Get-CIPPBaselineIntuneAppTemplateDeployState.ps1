@@ -34,9 +34,11 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
     $Table = Get-CIPPTable -TableName 'templates'
     $MissingApps = [System.Collections.Generic.List[object]]::new()
     $OutdatedApps = [System.Collections.Generic.List[string]]::new()
+    $ResolvedTemplates = 0
     foreach ($TemplateId in $TemplateIds) {
         $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'AppTemplate' and RowKey eq '$TemplateId'"
         if (-not $Entity) { continue }
+        $ResolvedTemplates++
         $TemplateData = $Entity.JSON | ConvertFrom-Json -Depth 100
         $AppTypes = @($TemplateData.Apps.appType)
         $AppNames = @($TemplateData.Apps.appName)
@@ -72,6 +74,9 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
             }
         }
     }
+
+    # A deleted template must not grade Compliant.
+    if ($ResolvedTemplates -eq 0) { return @{ Current = $null; ConfigError = $true } }
 
     $Current = [PSCustomObject]@{
         missingApps  = @($MissingApps | Where-Object { $_.AppName -notin $OutdatedApps } | ForEach-Object { "$($_.AppName)" } | Sort-Object)
