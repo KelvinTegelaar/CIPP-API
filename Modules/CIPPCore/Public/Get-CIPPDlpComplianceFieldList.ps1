@@ -232,6 +232,7 @@ function Get-CIPPDlpComplianceFieldList {
         CopilotLocationNames = @('470f2276-e011-4e9d-a6ec-20768be3a4b0', 'Copilot.M365')
         CopilotSettings = @('Locations', 'EnforcementPlanes', 'RestrictAccess', 'RestrictWebGrounding')
         StatedOnly = [System.Collections.Generic.HashSet[string]]::new([string[]]@('EndpointDlpRestrictions', 'NotifyEndpointUser'), [System.StringComparer]::OrdinalIgnoreCase)
+        BindingWorkloads = [ordered]@{ TeamsLocation = 2048; EndpointDlpLocation = 8192 }
     }
     return $script:CIPPDlpComplianceFieldList
 }

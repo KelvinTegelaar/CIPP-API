@@ -132,6 +132,8 @@ function ConvertTo-CIPPDlpComparable {
     .PARAMETER Reference
         The template's normalized policy parameters, when normalizing the live side. Whether it carries a Copilot
         location decides whether the rules' Copilot settings are compared, on both sides alike.
+    .PARAMETER ByAddress
+        Read the live Teams and device users and groups by address, for a template whose capture marked them so.
     .OUTPUTS
         PSCustomObject with Policy (hashtable of normalized policy params) and Rules (ordered map of
         rule name -> hashtable of normalized rule params).
@@ -139,10 +141,10 @@ function ConvertTo-CIPPDlpComparable {
         Internal
     #>
     [CmdletBinding()]
-    param($PolicySource, $RuleSource, $Reference, [switch]$KeepDefaults)
+    param($PolicySource, $RuleSource, $Reference, [switch]$KeepDefaults, [switch]$ByAddress)
 
     $Fields = Get-CIPPDlpComplianceFieldList
-    $Policy = ConvertTo-CIPPDlpPolicyParams -Source $PolicySource -Reference $Reference -ErrorAction Stop
+    $Policy = ConvertTo-CIPPDlpPolicyParams -Source $PolicySource -Reference $Reference -ByAddress:$ByAddress -ErrorAction Stop
     $Policy.Remove('Name') | Out-Null
     if ($Policy.ContainsKey('Locations')) { $Policy['Locations'] = @([CIPP.CippJson]::ConvertFromJson($Policy['Locations'])) }
 
@@ -259,7 +261,8 @@ function Compare-CIPPDlpCompliancePolicy {
     $Complete = $Template.CompleteSnapshot -is [bool] -and $Template.CompleteSnapshot
     $Defaults = $Fields.RuleDefaults
     $Want = ConvertTo-CIPPDlpComparable -PolicySource $Template -RuleSource $Template.RuleParams -KeepDefaults
-    $Have = ConvertTo-CIPPDlpComparable -PolicySource $LivePolicy -RuleSource $LiveRules -Reference $Want.Policy
+    $ByAddress = $Template.ScopeByAddressHash -is [string] -and $Template.ScopeByAddressHash -eq (Get-CIPPDlpScopeStamp -Template $Template)
+    $Have = ConvertTo-CIPPDlpComparable -PolicySource $LivePolicy -RuleSource $LiveRules -Reference $Want.Policy -ByAddress:$ByAddress
 
     $Differences = [System.Collections.Generic.List[object]]::new()
     $Remediable = $false

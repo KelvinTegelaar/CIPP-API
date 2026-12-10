@@ -14,13 +14,20 @@ function ConvertTo-CIPPDlpPolicyParams {
         The policy object.
     .PARAMETER Reference
         The template's policy parameters. A site the template names by title keeps its title here.
+    .PARAMETER ByAddress
+        Read the Teams and device users and groups from the bindings: each by sign-in name or email address, one without
+        an address or of another kind by the name Purview shows. Without it they are kept as Purview shows them.
+    .PARAMETER RequireAddress
+        For capture, return no parameters unless every Teams and device entry has an address or is the everyone binding.
     .FUNCTIONALITY
         Internal
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] $Source,
-        $Reference
+        $Reference,
+        [switch] $ByAddress,
+        [switch] $RequireAddress
     )
 
     $Fields = Get-CIPPDlpComplianceFieldList
@@ -39,6 +46,7 @@ function ConvertTo-CIPPDlpPolicyParams {
             })
     }
 
+    $Bindings = $null
     if ($Source.ExtendedProperties) {
         $Bindings = [CIPP.CippJson]::ConvertFromJson([string]$Source.ExtendedProperties).DlpBindings
         foreach ($Side in @(@{ Field = 'SharePointLocation'; List = $Bindings.Inclusions }, @{ Field = 'SharePointLocationException'; List = $Bindings.Exclusions })) {
@@ -51,6 +59,42 @@ function ConvertTo-CIPPDlpPolicyParams {
                 })
             if ($Sites.Count -eq 0) { continue }
             $Params[$Side.Field] = if ($Sites -contains 'All') { 'All' } else { $Sites }
+        }
+    }
+
+    if ($ByAddress -or $RequireAddress) {
+        foreach ($Location in $Fields.BindingWorkloads.Keys) {
+            foreach ($Side in @(@{ Field = $Location; List = $Bindings.Inclusions }, @{ Field = "$($Location)Exception"; List = $Bindings.Exclusions })) {
+                $Members = @(foreach ($Binding in @($Side.List)) { if ($Binding.Workload -eq $Fields.BindingWorkloads[$Location]) { $Binding } })
+                $Incomplete = $Params.ContainsKey($Side.Field) -and @($Params[$Side.Field]).Count -gt $Members.Count
+                if ($Members.Count -eq 0 -and -not $Incomplete) { continue }
+
+                $Everyone = $false
+                $Addresses = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                $Names = @(foreach ($Binding in $Members) {
+                        $Name = [string]$Binding.Name
+                        $Type = [string]$Binding.Type
+                        $NameIsGroupDisplayName = $Type -eq '3' -and $Name -eq $Binding.DisplayName
+                        if ($Type -eq '1' -and $Name -ceq 'All') {
+                            $Everyone = $true
+                        } elseif ($Type -notin @('0', '3') -or -not $Name.Contains('@') -or $NameIsGroupDisplayName) {
+                            $Incomplete = $true
+                            [string]$Binding.DisplayName
+                            continue
+                        }
+                        $null = $Addresses.Add($Name)
+                        $Name
+                    })
+                if ($RequireAddress -and ($Incomplete -or ($Everyone -and $Names.Count -ne 1))) { return }
+                if ($Incomplete -and $Reference -and $Reference.ContainsKey($Side.Field)) {
+                    foreach ($Expected in @($Reference[$Side.Field])) {
+                        if (-not $Addresses.Contains($Expected)) {
+                            throw "Purview could not verify the addresses in $($Side.Field). Check who the policy applies to in Purview before deploying the template."
+                        }
+                    }
+                }
+                if ($Members.Count -gt 0) { $Params[$Side.Field] = if ($Everyone) { 'All' } else { $Names } }
+            }
         }
     }
 

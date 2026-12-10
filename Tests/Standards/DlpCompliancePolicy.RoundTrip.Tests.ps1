@@ -3131,3 +3131,401 @@ Describe 'DLP device rules' {
         foreach ($Key in @('EndpointDlpRestrictions', 'NotifyEndpointUser')) { $script:Sent[0].Params.Keys | Should -Not -Contain $Key }
     }
 }
+
+Describe 'DLP Teams and device scope' {
+    BeforeAll {
+        $script:ScopeFixture = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $PSCommandPath)) 'Fixtures/Dlp/teams-device-scope.json') -Raw
+        $script:Adele = 'adele@contoso.onmicrosoft.com'
+        $script:Finance = 'finance@contoso.onmicrosoft.com'
+        $script:Megan = 'megan@contoso.onmicrosoft.com'
+        function Get-ScopeRead {
+            param([string]$Key, [string]$Name)
+            $Read = ($script:ScopeFixture | ConvertFrom-Json -Depth 50).Policies.$Key
+            if ($Name) { $Read.Policy.Name = $Name }
+            $Read
+        }
+        function Get-ScopeCapture {
+            param([string]$Key)
+            $Read = Get-ScopeRead $Key
+            $Rules = @(if ($Read.Rules) { $Read.Rules } else { (Get-ScopeRead ($Key -replace '-after.*$')).Rules })
+            Set-LiveTenant -Policy $Read.Policy -Rules $Rules
+            $Response = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = $Read.Policy.Name; AssociatedRules = @() }
+            [pscustomobject]@{ Response = $Response; Saved = $script:LastEntity.JSON | ConvertFrom-Json; Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity }
+        }
+        function Set-ScopeTenant {
+            param([string]$Key, [string]$Name, [string]$RulesFrom)
+            $Read = Get-ScopeRead $Key $Name
+            Set-LiveTenant -Policy $Read.Policy -Rules (Get-ScopeRead ($RulesFrom ? $RulesFrom : ($Key -replace '-after.*$'))).Rules
+        }
+    }
+
+    It 'stores who a <Kind> policy applies to by sign-in name or email address, with any exceptions, and deploys and grades the copy in sync' -ForEach @(
+        @{ Kind = 'Teams'; Key = 'E1-1'; Field = 'TeamsLocation'; Included = @('adele@contoso.onmicrosoft.com', 'finance@contoso.onmicrosoft.com'); Excluded = @() }
+        @{ Kind = 'Teams'; Key = 'E1-2'; Field = 'TeamsLocation'; Included = @('All'); Excluded = @('adele@contoso.onmicrosoft.com', 'finance@contoso.onmicrosoft.com') }
+        @{ Kind = 'device'; Key = 'E1-3'; Field = 'EndpointDlpLocation'; Included = @('adele@contoso.onmicrosoft.com', 'finance@contoso.onmicrosoft.com'); Excluded = @() }
+        @{ Kind = 'device'; Key = 'E1-4'; Field = 'EndpointDlpLocation'; Included = @('All'); Excluded = @('adele@contoso.onmicrosoft.com', 'finance@contoso.onmicrosoft.com') }
+    ) {
+        $Capture = Get-ScopeCapture $Key
+        $Capture.Response.StatusCode | Should -Be 200
+        @($Capture.Saved.$Field) | Should -Be $Included
+        @($Capture.Saved."$($Field)Exception") | Should -Be $Excluded
+        $Capture.Saved.ScopeByAddressHash | Should -Not -BeNullOrEmpty
+        $Capture.Saved.ScopeByAddressHash | Should -Be (Get-CIPPDlpScopeStamp -Template $Capture.Saved)
+
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike 'Created*'
+        $Sent = $script:Sent.Where({ $_.Cmdlet -eq 'New-DlpCompliancePolicy' })[0].Params
+        @($Sent[$Field]) | Should -Be $Included
+        @($Sent["$($Field)Exception"]) | Should -Be $Excluded
+
+        Set-ScopeTenant $Key
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'grades a <Kind> template saved before sign-in names were stored, which names users and groups by display name, as before and writes nothing' -ForEach @(
+        @{ Kind = 'Teams'; Key = 'E1-1'; Field = 'TeamsLocation'; Included = @('Adele Vance', 'Finance'); Excluded = $null }
+        @{ Kind = 'Teams'; Key = 'E1-2'; Field = 'TeamsLocation'; Included = 'All'; Excluded = @('Finance', 'Adele Vance') }
+        @{ Kind = 'device'; Key = 'E1-3'; Field = 'EndpointDlpLocation'; Included = @('Finance', 'Adele Vance'); Excluded = $null }
+        @{ Kind = 'device'; Key = 'E1-4'; Field = 'EndpointDlpLocation'; Included = 'All'; Excluded = @('Finance', 'Adele Vance') }
+    ) {
+        $Old = (Get-ScopeCapture $Key).Template
+        $Old.$Field = $Included
+        if ($Excluded) { $Old."$($Field)Exception" = $Excluded }
+        Set-ScopeTenant $Key
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Old).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Old -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'compares sign-in names and email addresses in any order and any case' {
+        $Template = (Get-ScopeCapture 'E1-1').Template
+        $Read = Get-ScopeRead 'E1-1'
+        $Extended = $Read.Policy.ExtendedProperties | ConvertFrom-Json -Depth 20
+        $Extended.DlpBindings.Inclusions = @($Extended.DlpBindings.Inclusions[1], $Extended.DlpBindings.Inclusions[0])
+        $Extended.DlpBindings.Inclusions[0].Name = $script:Finance.ToUpperInvariant()
+        $Extended.DlpBindings.Inclusions[1].Name = 'Adele@Contoso.onmicrosoft.com'
+        $Read.Policy.ExtendedProperties = ConvertTo-Json -InputObject $Extended -Depth 20 -Compress
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'keeps the mark of a <Kind> capture through the stored row, the template list, the deploy drawer and a baseline run, and none of them writes' -ForEach @(
+        @{ Kind = 'Teams'; Key = 'E1-2'; Field = 'TeamsLocationException' }
+        @{ Kind = 'device'; Key = 'E1-3'; Field = 'EndpointDlpLocation' }
+    ) {
+        $null = Get-ScopeCapture $Key
+        $script:StoredRow = [pscustomobject]@{ PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'row-1'; JSON = $script:LastEntity.JSON }
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        $Listed = (Invoke-ListDlpCompliancePolicyTemplates -Request ([pscustomobject]@{ Params = @{ CIPPEndpoint = 'ListDlpCompliancePolicyTemplates' }; Headers = @{}; Query = @{} }) -TriggerMetadata $null).Body[0]
+        @($Listed.$Field) | Should -Be @($script:Adele, $script:Finance)
+        Set-ScopeTenant $Key
+        $Response = Invoke-AddDlpCompliancePolicy -Request ([pscustomobject]@{
+                Params  = @{ CIPPEndpoint = 'AddDlpCompliancePolicy' }
+                Headers = @{}
+                Body    = [pscustomobject]@{ PowerShellCommand = (ConvertTo-Json -InputObject $Listed -Depth 20); selectedTenants = @([pscustomobject]@{ value = 'contoso.com' }) }
+            }) -TriggerMetadata $null
+        $Response.Body.Results[0].resultText | Should -BeLike '*already has everything the template sets*'
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item ([pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }) -TenantFilter 'contoso.com'
+        @($Prepared.Current.nonCompliantDlpPolicies).Count | Should -Be 0
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'reads a list changed after the capture as Purview shows it, as the released version does' {
+        $Template = (Get-ScopeCapture 'E1-1').Template
+        $Template.TeamsLocation = @($script:Adele, $script:Finance, $script:Megan)
+        Set-ScopeTenant 'E1-1'
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences.Current) | Should -Be @('Adele Vance', 'Finance')
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        @($script:Sent[0].Params['AddTeamsLocation']) | Should -Be @($script:Adele, $script:Finance, $script:Megan)
+    }
+
+    It 'drops the mark when a marked template is saved again from its JSON' {
+        $Captured = (Get-ScopeCapture 'E1-1').Saved
+        $Captured.ScopeByAddressHash | Should -Not -BeNullOrEmpty
+        (Invoke-Capture -Body @{ PowerShellCommand = (ConvertTo-Json -InputObject $Captured -Depth 20) }).StatusCode | Should -Be 200
+        $Saved = $script:LastEntity.JSON | ConvertFrom-Json
+        @($Saved.TeamsLocation) | Should -Be @($script:Adele, $script:Finance)
+        $Saved.PSObject.Properties['ScopeByAddressHash'] | Should -BeNullOrEmpty
+        Set-ScopeTenant 'E1-1'
+        @((Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template (ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity)).Differences.Current) | Should -Be @('Adele Vance', 'Finance')
+    }
+
+    It 'grades and deploys an unmarked template as the released version does when <Case>' -ForEach @(
+        @{ Case = 'another account shows a display name that is the template''s sign-in name'; Display = 'adele@contoso.onmicrosoft.com'; Name = 'other@contoso.onmicrosoft.com'; Exceptions = @('adele@contoso.onmicrosoft.com', 'Finance'); State = 'InSync'; Fields = @() }
+        @{ Case = 'the template names a group by its alias and the policy has one exception more'; Display = 'Adele Vance'; Name = 'adele@contoso.onmicrosoft.com'; Exceptions = @('Finance'); State = 'Drift'; Fields = @('Policy/TeamsLocationException') }
+        @{ Case = 'a display name looks like an address other than the sign-in name and the policy has one exception more'; Display = 'adele.vance@contoso.com'; Name = 'adele@contoso.onmicrosoft.com'; Exceptions = @('adele.vance@contoso.com'); State = 'Drift'; Fields = @('Policy/TeamsLocationException') }
+    ) {
+        $Read = Get-ScopeRead 'E1-2'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"DisplayName":"Adele Vance","Name":"adele@contoso.onmicrosoft.com"', "`"DisplayName`":`"$Display`",`"Name`":`"$Name`"")
+        $Read.Policy.TeamsLocationException = @('Finance', $Display)
+        $Template = (Get-ScopeCapture 'E1-2').Template
+        $Template.PSObject.Properties.Remove('ScopeByAddressHash')
+        $Template.TeamsLocationException = $Exceptions
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Result.State | Should -Be $State
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be $Fields
+        $Result.Remediable | Should -BeFalse
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'stores the list as Purview shows it, unmarked, when <Case>, and deploying it again writes nothing' -ForEach @(
+        @{ Case = 'it holds a security group without mail, which Purview names by its display name'; Key = 'F5-TC'; Verified = $true; Stored = @('Payroll Team') }
+        @{ Case = 'CIPP could not read the policy itself'; Key = 'E1-1'; Verified = $false; Stored = @('Adele Vance', 'Finance') }
+    ) {
+        $Read = Get-ScopeRead $Key
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $Body = if ($Verified) { @{ tenantFilter = 'contoso.com'; Name = $Read.Policy.Name; AssociatedRules = @() } } else { $Read.Policy | Select-Object *, @{ n = 'AssociatedRules'; e = { $Read.Rules } } }
+        (Invoke-Capture -Body $Body).StatusCode | Should -Be 200
+        $Saved = $script:LastEntity.JSON | ConvertFrom-Json
+        @($Saved.TeamsLocation) | Should -Be $Stored
+        $Saved.PSObject.Properties['ScopeByAddressHash'] | Should -BeNullOrEmpty
+        $Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'keeps a verified capture unmarked when a non-mail-enabled group display name looks like an address' {
+        $Read = Get-ScopeRead 'F5-TC'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('Payroll Team', $script:Adele)
+        $Read.Policy.TeamsLocation = @($script:Adele)
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+
+        (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = $Read.Policy.Name; AssociatedRules = @() }).StatusCode | Should -Be 200
+        $Saved = $script:LastEntity.JSON | ConvertFrom-Json
+        @($Saved.TeamsLocation) | Should -Be @($script:Adele)
+        $Saved.PSObject.Properties['ScopeByAddressHash'] | Should -BeNullOrEmpty
+    }
+
+    It 'leaves the address mark off when Purview only returns the plain scope list' {
+        $Read = Get-ScopeRead 'E1-1'
+        $Read.Policy.ExtendedProperties = $null
+        $Read.Policy.TeamsLocation = @($script:Adele)
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+
+        (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = $Read.Policy.Name; AssociatedRules = @() }).StatusCode | Should -Be 200
+        $Saved = $script:LastEntity.JSON | ConvertFrom-Json
+        @($Saved.TeamsLocation) | Should -Be @($script:Adele)
+        $Saved.PSObject.Properties['ScopeByAddressHash'] | Should -BeNullOrEmpty
+    }
+
+    It 'reports an unreadable Teams exception before guessing whether the policy already excludes that address' {
+        $Template = (Get-ScopeCapture 'E1-2').Template
+        $Read = Get-ScopeRead 'E1-2'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"Name":"adele@contoso.onmicrosoft.com"', '"Name":""')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+
+        { Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template } | Should -Throw '*could not verify the addresses in TeamsLocationException*'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*could not verify the addresses in TeamsLocationException*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'shows that Purview could not verify the addresses, as an error and with nothing written, in the baseline row, the classic standard and the deploy, when a member the template names is missing beside a group without mail' {
+        $null = Get-ScopeCapture 'E1-1'
+        $script:StoredRow = [pscustomobject]@{ PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'row-1'; JSON = $script:LastEntity.JSON }
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        $Read = Get-ScopeRead 'E1-1'
+        $Group = ((Get-ScopeRead 'F5-TC').Policy.ExtendedProperties | ConvertFrom-Json -Depth 20).DlpBindings.Inclusions[0]
+        $Extended = $Read.Policy.ExtendedProperties | ConvertFrom-Json -Depth 20
+        $Extended.DlpBindings.Inclusions = @($Extended.DlpBindings.Inclusions[0], $Group)
+        $Read.Policy.ExtendedProperties = ConvertTo-Json -InputObject $Extended -Depth 20 -Compress
+        $Read.Policy.TeamsLocation = @('Adele Vance', $Group.DisplayName)
+        $Text = 'Purview could not verify the addresses in TeamsLocation. Check who the policy applies to in Purview before deploying the template.'
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item ([pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }) -TenantFilter 'contoso.com'
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.NoDataReason | Should -Be "Could not compare DLP policy 'Teams Named DLP': $Text"
+
+        Mock Set-CIPPStandardsCompareField { $script:Reported = $CurrentValue }
+        Invoke-CIPPStandardDlpCompliancePolicyTemplate -Tenant 'contoso.com' -Settings ([pscustomobject]@{ dlpCompliancePolicyTemplate = @('row-1'); remediate = $true; report = $true })
+        $script:Reported.NonCompliantPolicies[0].State | Should -Be 'Error'
+        $script:Reported.NonCompliantPolicies[0].Error | Should -Be "Could not check DLP policy 'Teams Named DLP': $Text"
+
+        $Response = Invoke-AddDlpCompliancePolicy -Request ([pscustomobject]@{
+                Params  = @{ CIPPEndpoint = 'AddDlpCompliancePolicy' }
+                Headers = @{}
+                Body    = [pscustomobject]@{ PowerShellCommand = $script:StoredRow.JSON; selectedTenants = @([pscustomobject]@{ value = 'contoso.com' }) }
+            }) -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 500
+        $Response.Body.Results[0].state | Should -Be 'error'
+        $Response.Body.Results[0].resultText | Should -Be "Could not deploy DLP compliance policy 'Teams Named DLP' to contoso.com: $Text"
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'adds a user to a <Kind> policy that names specific users and groups, by sign-in name, then grades it in sync with what Microsoft held after the add' -ForEach @(
+        @{ Kind = 'Teams'; Key = 'E1-1'; Field = 'TeamsLocation' }
+        @{ Kind = 'device'; Key = 'E1-3'; Field = 'EndpointDlpLocation' }
+    ) {
+        $Template = (Get-ScopeCapture "$Key-after-add").Template
+        Set-ScopeTenant $Key
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @("Policy/$Field")
+        $Result.Remediable | Should -BeTrue
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Updated*'
+        @($script:Sent.Cmdlet) | Should -Be @('Set-DlpCompliancePolicy')
+        $Sent = $script:Sent[0].Params
+        @($Sent.Keys | Sort-Object) | Should -Be @("Add$Field", 'Identity')
+        @($Sent["Add$Field"]) | Should -Be @($script:Megan)
+
+        Set-ScopeTenant "$Key-after-add"
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+    }
+
+    It 'sends the scope changes the released version sends, by sign-in name: <Case>' -ForEach @(
+        @{ Case = 'everyone over named users and groups'; Template = 'E1-2'; Live = 'E1-1'; Sent = @{ AddTeamsLocation = @('All') } }
+        @{ Case = 'an exception the policy lacks'; Template = 'E1-2'; Live = 'E1-2-after-remove-exception'; Sent = @{ AddTeamsLocationException = @('adele@contoso.onmicrosoft.com') } }
+        @{ Case = 'users and groups where the policy names none'; Template = 'E1-1'; Live = 'E1-3'; Sent = @{ AddTeamsLocation = @('adele@contoso.onmicrosoft.com', 'finance@contoso.onmicrosoft.com') } }
+    ) {
+        $Capture = Get-ScopeCapture $Template
+        $Capture.Template | Add-Member -NotePropertyName CompleteSnapshot -NotePropertyValue $false -Force
+        Set-ScopeTenant $Live -Name $Capture.Template.Name -RulesFrom $Template
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Capture.Template -APIName 'Test'
+        $Policy = $script:Sent.Where({ $_.Cmdlet -eq 'Set-DlpCompliancePolicy' })[0].Params
+        foreach ($Key in $Sent.Keys) { @($Policy[$Key]) | Should -Be $Sent[$Key] }
+    }
+
+    It 'sends what the released version sends for a <Kind> template saved before sign-in names were stored when a member is missing' -ForEach @(
+        @{ Kind = 'Teams'; Key = 'E1-1'; Field = 'TeamsLocation'; Old = @('Adele Vance', 'Finance', 'Megan Bowen') }
+        @{ Kind = 'device'; Key = 'E1-3'; Field = 'EndpointDlpLocation'; Old = @('Finance', 'Megan Bowen', 'Adele Vance') }
+    ) {
+        $Template = (Get-ScopeCapture $Key).Template
+        $Template.$Field = $Old
+        Set-ScopeTenant $Key
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @("Policy/$Field")
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        @($script:Sent.Cmdlet) | Should -Be @('Set-DlpCompliancePolicy')
+        @($script:Sent[0].Params["Add$Field"]) | Should -Be @('Megan Bowen')
+    }
+
+    It 'never reads a member Purview shows as All as everyone unless the policy applies to everyone' {
+        $Read = Get-ScopeRead 'E1-1'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"DisplayName":"Finance","Name":"finance@contoso.onmicrosoft.com"', '"DisplayName":"All","Name":""')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = $Read.Policy.Name; AssociatedRules = @() }).StatusCode | Should -Be 200
+        $Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity
+        @($Template.TeamsLocation) | Should -Be @('Adele Vance', 'Finance')
+
+        $Live = ConvertTo-CIPPDlpPolicyParams -Source $Read.Policy -ByAddress
+        @($Live['TeamsLocation']) | Should -Be @($script:Adele, 'All')
+
+        Set-LiveTenant -Policy $null -Rules @()
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike 'Created*'
+        @($script:Sent[0].Params['TeamsLocation']) | Should -Be @('Adele Vance', 'Finance')
+    }
+
+    It 'reports a member of another kind added to a list the template holds by address, and adds nothing' {
+        $Template = (Get-ScopeCapture 'E1-1').Template
+        $Read = Get-ScopeRead 'E1-1'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"Inclusions":[', '"Inclusions":[{"DisplayName":"Sales Unit","Name":"5f0c2a7e-0000-4000-8000-000000000004","ImmutableIdentity":"5f0c2a7e-0000-4000-8000-000000000004","Type":4,"Workload":2048},')
+        $Read.Policy.TeamsLocation = @('Sales Unit', 'Adele Vance', 'Finance')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        @($Result.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" }) | Should -Be @('Policy/TeamsLocation')
+        @($Result.Differences[0].Current) | Should -Be @('Sales Unit', $script:Adele, $script:Finance)
+        $Result.Remediable | Should -BeFalse
+        $null = Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'shows Microsoft''s refusal in the deploy answer and the baseline row when a template switches a policy between <Case>' -ForEach @(
+        @{ Case = 'named users and groups and everyone'; Template = 'E1-2'; Live = 'E1-1'; Sent = 'All' }
+        @{ Case = 'everyone and named users and groups'; Template = 'E1-1'; Live = 'E1-2'; Sent = 'adele@contoso.onmicrosoft.com' }
+    ) {
+        $Template = (Get-ScopeCapture $Template).Template
+        $Template.PSObject.Properties.Remove('CompleteSnapshot')
+        $Refusal = "|Microsoft.Exchange.Management.UnifiedPolicy.BindingCannotCombineAllWithIndividualBindingsException|Teams 'All' location cannot be combined with individual locations"
+        $script:StoredRow = [pscustomobject]@{ JSON = ConvertTo-Json -InputObject $Template -Depth 20 }
+        Mock Get-CIPPAzDataTableEntity { $script:StoredRow }
+        foreach ($Path in @('Deploy', 'Baseline')) {
+            Set-ScopeTenant $Live -Name $Template.Name -RulesFrom 'E1-1'
+            Mock New-ExoRequest { $script:Sent.Add([pscustomobject]@{ Cmdlet = $cmdlet; Params = $cmdParams }); throw $Refusal } -ParameterFilter { $cmdlet -eq 'Set-DlpCompliancePolicy' }
+            if ($Path -eq 'Deploy') {
+                $Response = Invoke-AddDlpCompliancePolicy -Request ([pscustomobject]@{
+                        Params  = @{ CIPPEndpoint = 'AddDlpCompliancePolicy' }
+                        Headers = @{}
+                        Body    = [pscustomobject]@{ PowerShellCommand = (ConvertTo-Json -InputObject $Template -Depth 20); selectedTenants = @([pscustomobject]@{ value = 'contoso.com' }) }
+                    }) -TriggerMetadata $null
+                $Response.StatusCode | Should -Be 500
+                $Response.Body.Results[0].state | Should -Be 'error'
+                $Response.Body.Results[0].resultText | Should -Be "Could not deploy DLP compliance policy '$($Template.Name)' to contoso.com: $Refusal"
+            } else {
+                $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item ([pscustomobject]@{ Variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = 'row-1' } }) -TenantFilter 'contoso.com'
+                $Prepared.Current.nonCompliantDlpPolicies[0].State | Should -Be 'Drift'
+                @($Prepared.Current.nonCompliantDlpPolicies[0].Fields) | Should -Contain 'Policy/TeamsLocation'
+                { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate $true -TenantFilter 'contoso.com' -Current $Prepared.Current } | Should -Throw "Could not deploy DLP compliance policy '$($Template.Name)' to contoso.com: $Refusal"
+            }
+            @($script:Sent.Cmdlet) | Should -Be @('Set-DlpCompliancePolicy') -Because $Path
+            @($script:Sent[0].Params['AddTeamsLocation']) | Should -Contain $Sent -Because $Path
+        }
+    }
+
+    It 'does not let another account whose display name is a sign-in name in the template stand in for it' {
+        $Template = (Get-ScopeCapture 'E1-1').Template
+        $Read = Get-ScopeRead 'E1-1'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"DisplayName":"Adele Vance","Name":"adele@contoso.onmicrosoft.com"', '"DisplayName":"adele@contoso.onmicrosoft.com","Name":"other@contoso.onmicrosoft.com"')
+        $Read.Policy.TeamsLocation = @('adele@contoso.onmicrosoft.com', 'Finance')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $Result = Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template
+        $Result.State | Should -Be 'Drift'
+        @($Result.Differences.Field) | Should -Contain 'TeamsLocation'
+    }
+
+    It 'grades an old template that names a guest by a display name holding an @ as before, and writes nothing: <Case>' -ForEach @(
+        @{ Case = 'beside a group'; Keep = 2 }
+        @{ Case = 'alone'; Keep = 1 }
+    ) {
+        $Read = Get-ScopeRead 'E1-1'
+        $Extended = $Read.Policy.ExtendedProperties | ConvertFrom-Json -Depth 20
+        $Extended.DlpBindings.Inclusions[0].DisplayName = 'adele.guest@fabrikam.com'
+        $Extended.DlpBindings.Inclusions[0].Name = 'adele.guest_fabrikam.com#EXT#@contoso.onmicrosoft.com'
+        $Extended.DlpBindings.Inclusions = @($Extended.DlpBindings.Inclusions[0..($Keep - 1)])
+        $Read.Policy.ExtendedProperties = ConvertTo-Json -InputObject $Extended -Depth 20 -Compress
+        $Read.Policy.TeamsLocation = @(@('adele.guest@fabrikam.com', 'Finance')[0..($Keep - 1)])
+        $Template = (Get-ScopeCapture 'E1-1').Template
+        $Template.TeamsLocation = @(@('adele.guest@fabrikam.com', 'Finance')[0..($Keep - 1)])
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'keeps a group alias in a legacy Teams template when the binding has a different display name' {
+        $Read = Get-ScopeRead 'E1-1'
+        $Template = (Get-ScopeCapture 'E1-1').Template
+        $Template.TeamsLocation = $Read.Policy.TeamsLocation
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"DisplayName":"Finance"', '"DisplayName":"Finance Team"')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'stores the whole list as Purview shows it when one user or group has no sign-in name or address, and deploying it again writes nothing' {
+        $Read = Get-ScopeRead 'E1-1'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"Name":"finance@contoso.onmicrosoft.com"', '"Name":""')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $null = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = $Read.Policy.Name; AssociatedRules = @() }
+        $Template = ConvertFrom-CIPPDlpTemplateEntity -Entity $script:LastEntity
+        @($Template.TeamsLocation) | Should -Be @('Adele Vance', 'Finance')
+        (Compare-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template).State | Should -Be 'InSync'
+        Set-CIPPDlpCompliancePolicy -TenantFilter 'contoso.com' -Template $Template -APIName 'Test' | Should -BeLike '*already has everything the template sets*'
+        $script:Sent.Count | Should -Be 0
+    }
+
+    It 'keeps a Teams list as Purview shows it when a binding of another kind is in it' {
+        $Read = Get-ScopeRead 'E1-1'
+        $Read.Policy.ExtendedProperties = $Read.Policy.ExtendedProperties.Replace('"Type":3,', '"Type":4,')
+        Set-LiveTenant -Policy $Read.Policy -Rules $Read.Rules
+        $null = Invoke-Capture -Body @{ tenantFilter = 'contoso.com'; Name = 'Teams Named DLP'; AssociatedRules = @() }
+        @(($script:LastEntity.JSON | ConvertFrom-Json).TeamsLocation) | Should -Be @('Adele Vance', 'Finance')
+    }
+}

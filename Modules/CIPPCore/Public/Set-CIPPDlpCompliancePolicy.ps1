@@ -67,7 +67,8 @@ function Set-CIPPDlpCompliancePolicy {
             return $msg
         }
         $ExistingRules = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -Compliance -ErrorAction Stop
-        $ExistingParams = if ($ExistingPolicy) { ConvertTo-CIPPDlpPolicyParams -Source $ExistingPolicy -Reference $PolicyParams -ErrorAction Stop } else { @{} }
+        $ByAddress = $Template.ScopeByAddressHash -is [string] -and $Template.ScopeByAddressHash -eq (Get-CIPPDlpScopeStamp -Template $Template)
+        $ExistingParams = if ($ExistingPolicy) { ConvertTo-CIPPDlpPolicyParams -Source $ExistingPolicy -Reference $PolicyParams -ByAddress:$ByAddress -ErrorAction Stop } else { @{} }
         $Refusals = [System.Collections.Generic.List[string]]::new()
         foreach ($key in @('SharePointLocation', 'SharePointLocationException', 'OneDriveLocation', 'OneDriveLocationException')) {
             $ExistingLocs = @(foreach ($Loc in @($ExistingParams[$key])) { if ($Loc) { $Loc } })

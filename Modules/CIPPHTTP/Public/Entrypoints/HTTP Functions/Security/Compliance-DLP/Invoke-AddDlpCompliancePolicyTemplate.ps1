@@ -40,6 +40,14 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
         }
 
         $Clean = ConvertTo-CIPPDlpPolicyParams -Source $Source -ErrorAction Stop
+        $ScopeStamp = $null
+        if ($VerifiedCapture) {
+            $ByAddress = ConvertTo-CIPPDlpPolicyParams -Source $Source -RequireAddress -ErrorAction Stop
+            if ($ByAddress) {
+                $ScopeStamp = Get-CIPPDlpScopeStamp -Template $ByAddress
+                if ($ScopeStamp) { $Clean = $ByAddress }
+            }
+        }
         if (-not $Clean.ContainsKey('Mode') -and "$(@($Source.Mode))" -match '%[^%\s"]+%') { $Clean['Mode'] = $Source.Mode }
 
         # Capture the policy's detection rules into RuleParams so the template carries the actual
@@ -75,6 +83,7 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
             if ($Ordered.Contains($k)) { continue }
             $Ordered[$k] = $Clean[$k]
         }
+        if ($ScopeStamp) { $Ordered['ScopeByAddressHash'] = $ScopeStamp }
 
         $Dropped = [System.Collections.Generic.List[string]]::new()
         if ($VerifiedCapture) {
