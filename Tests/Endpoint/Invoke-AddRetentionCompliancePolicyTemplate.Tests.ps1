@@ -37,7 +37,9 @@ Describe 'Invoke-AddRetentionCompliancePolicyTemplate' {
         $script:Rule = $null
         $script:RuleReadFailure = $false
         $script:RuleReadBlank = $false
+        $script:FailCmdlet = $null
         Mock New-ExoRequest {
+            if ($cmdlet -eq $script:FailCmdlet) { throw 'Purview could not answer.' }
             if ($cmdlet -eq 'Get-RetentionCompliancePolicy') { return $script:Policy }
             if ($cmdlet -eq 'Get-RetentionComplianceRule') {
                 if ($script:RuleReadFailure) { throw 'Purview could not read the rules.' }
@@ -97,22 +99,48 @@ Describe 'Invoke-AddRetentionCompliancePolicyTemplate' {
         $Response.StatusCode | Should -Be 200
         $RuleParams = ($script:LastEntity.JSON | ConvertFrom-Json).RuleParams
         $RuleParams.PublishComplianceTag | Should -Be 'Contracts'
+        $RuleParams.PublishComplianceTag -is [string] | Should -BeTrue
         @($RuleParams.PSObject.Properties.Name | Sort-Object) | Should -Be @('Name', 'PublishComplianceTag', 'RetentionComplianceAction')
     }
 
-    It 'stores no template for a policy with <Kind>' -ForEach @(
-        @{ Kind = 'two publish rules'; Second = [pscustomobject]@{ Name = 'ctptr-cda4ad5c'; PublishComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4,Contracts'; RetentionComplianceAction = 'Delete' } }
-        @{ Kind = 'a publish rule and an apply rule'; Second = [pscustomobject]@{ Name = 'ctaptr-63eda552'; ApplyComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4'; RetentionComplianceAction = 'Delete' } }
-    ) {
+    It 'stores every label a policy publishes through several rules, by name' {
+        $script:Rule = @(
+            [pscustomobject]@{ Name = 'ctptr-cda4ad5b'; Policy = 'babf581e-3d78-4769-a492-bb4cf932ce1f'; PublishComplianceTag = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public'; RetentionComplianceAction = 'Delete' }
+            [pscustomobject]@{ Name = 'ctptr-cda4ad5c'; Policy = 'babf581e-3d78-4769-a492-bb4cf932ce1f'; PublishComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4,Contracts'; RetentionComplianceAction = 'Delete' }
+        )
+
+        $Response = Invoke-AddRetentionCompliancePolicyTemplate -Request $script:Request -TriggerMetadata $null
+
+        $Response.StatusCode | Should -Be 200
+        $RuleParams = ($script:LastEntity.JSON | ConvertFrom-Json).RuleParams
+        @($RuleParams.PublishComplianceTag) | Should -Be @('Public', 'Contracts')
+        @($RuleParams.PSObject.Properties.Name | Sort-Object) | Should -Be @('Name', 'PublishComplianceTag', 'RetentionComplianceAction')
+    }
+
+    It 'stores no template for a policy with several rules that do not all publish a label' {
         $script:Rule = @(
             [pscustomobject]@{ Name = 'ctptr-cda4ad5b'; PublishComplianceTag = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public'; RetentionComplianceAction = 'Delete' }
-            $Second
+            [pscustomobject]@{ Name = 'ctaptr-63eda552'; ApplyComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4'; RetentionComplianceAction = 'Delete' }
         )
 
         $Response = Invoke-AddRetentionCompliancePolicyTemplate -Request $script:Request -TriggerMetadata $null
 
         $Response.StatusCode | Should -Be 400
-        $Response.Body.Results | Should -BeLike "*has 2 rules, and a CIPP template holds one rule.*cannot be captured yet."
+        $Response.Body.Results | Should -BeLike '*has 2 rules. A template can hold several rules only when each one publishes a label.'
+        $script:LastEntity | Should -BeNullOrEmpty
+    }
+
+    It 'stores no template when the <Lookup> read fails' -ForEach @(
+        @{ Lookup = 'Get-RetentionCompliancePolicy' }
+        @{ Lookup = 'Get-ComplianceTag' }
+    ) {
+        $script:Rule = [pscustomobject]@{ Name = 'ctaptr-63eda552'; ApplyComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4'; RetentionComplianceAction = 'Delete' }
+        $script:FailCmdlet = $Lookup
+
+        $Response = Invoke-AddRetentionCompliancePolicyTemplate -Request $script:Request -TriggerMetadata $null
+
+        $Response.StatusCode | Should -Be 500
+        $Response.Body.Results | Should -BeLike '*Purview could not answer.*'
         $script:LastEntity | Should -BeNullOrEmpty
     }
 

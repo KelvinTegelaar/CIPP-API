@@ -24,8 +24,12 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
         $script:Calls = [System.Collections.Generic.List[object]]::new()
         $script:Policies = @()
         $script:Rules = @()
-        $script:Labels = @([PSCustomObject]@{ Name = 'Contracts'; Guid = '6d4a7515-ed5e-4784-b093-2728dd6234a4' })
+        $script:Labels = @(
+            [PSCustomObject]@{ Name = 'Contracts'; Guid = '6d4a7515-ed5e-4784-b093-2728dd6234a4' }
+            [PSCustomObject]@{ Name = 'Public'; Guid = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11' }
+        )
         $script:FailCmdlet = $null
+        $script:FailPublishTag = $null
         $script:NoPayloadCmdlet = $null
         $script:NonTerminatingFailure = $null
         $script:FailMessage = 'The policy is being deployed.'
@@ -33,7 +37,7 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
         $script:LockApplied = $false
         $script:ReadBack = $null
         Mock New-ExoRequest {
-            $script:Calls.Add(@{ Cmdlet = $cmdlet; Params = $cmdParams })
+            $script:Calls.Add(@{ Cmdlet = $cmdlet; Params = $(if ($cmdParams) { $cmdParams.Clone() }) })
             if ($cmdlet -eq 'Get-RetentionCompliancePolicy' -and $cmdParams.Identity) {
                 switch ($script:ReadBack) {
                     'fails' { throw 'The read timed out.' }
@@ -48,7 +52,11 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
                 return
             }
             if ($cmdlet -eq $script:FailCmdlet) { throw $script:FailMessage }
-            if ($cmdlet -eq 'Get-ComplianceTag') { return $script:Labels }
+            if ($script:FailPublishTag -and $cmdParams.PublishComplianceTag -eq $script:FailPublishTag) {
+                Write-Error 'The label could not be published.'
+                return
+            }
+            if ($cmdlet -eq 'Get-ComplianceTag') { return $(if ($cmdlet -ne $script:NoPayloadCmdlet) { $script:Labels }) }
             $Rows = @(
                 if ($cmdlet -eq 'Get-RetentionCompliancePolicy') { $script:Policies }
                 if ($cmdlet -eq 'Get-RetentionComplianceRule') { $script:Rules }
@@ -88,9 +96,11 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
     It 'sends no writes when the <Lookup> read fails or has no payload' -ForEach @(
         @{ Lookup = 'Get-RetentionCompliancePolicy' }
         @{ Lookup = 'Get-RetentionComplianceRule' }
+        @{ Lookup = 'Get-ComplianceTag' }
     ) {
         $script:Policies = @([PSCustomObject]@{ Name = 'Main Retention Policy'; Guid = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae' })
         $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = @('Contracts', 'Public') }
         $script:FailCmdlet = $Lookup
 
         { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' } | Should -Throw
@@ -115,14 +125,92 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
         $script:Calls.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
     }
 
-    It 'reports a different label already published by the target policy before writing' {
+    It 'publishes the template label beside a label the tenant already publishes, and keeps that one' {
         $script:Policies = @([PSCustomObject]@{ Name = 'Main Retention Policy'; Guid = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae' })
         $script:Rules = @([PSCustomObject]@{ Name = 'ctptr-cda4ad5b'; Policy = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae'; PublishComplianceTag = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public' })
         $Template = & $script:NewTemplate
         $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = 'Contracts' }
 
+        $Result = Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test'
+
+        $RuleWrites = $script:Calls.Where({ $_.Cmdlet -like '*-RetentionComplianceRule' -and $_.Cmdlet -notlike 'Get-*' })
+        $RuleWrites.Count | Should -Be 1
+        $RuleWrites[0].Cmdlet | Should -Be 'New-RetentionComplianceRule'
+        $RuleWrites[0].Params['PublishComplianceTag'] | Should -Be 'Contracts'
+        $Result | Should -BeLike "*Created rule for label 'Contracts'."
+    }
+
+    It 'creates one publish rule per label of a template that publishes several' {
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ Name = 'ctptr-cda4ad5b'; PublishComplianceTag = @('Contracts', 'Public'); RetentionComplianceAction = 'Delete' }
+
+        $Result = Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test'
+
+        $NewRules = $script:Calls.Where({ $_.Cmdlet -eq 'New-RetentionComplianceRule' })
+        $NewRules.Count | Should -Be 2
+        @($NewRules.ForEach({ $_.Params['PublishComplianceTag'] })) | Should -Be @('Contracts', 'Public')
+        @($NewRules[1].Params.Keys | Sort-Object) | Should -Be @('Policy', 'PublishComplianceTag', 'RetentionComplianceAction')
+        $Result | Should -BeLike "*Created rule for label 'Contracts'. Created rule for label 'Public'."
+    }
+
+    It 'creates only the publish rule a tenant is missing and updates none' {
+        $script:Policies = @([PSCustomObject]@{ Name = 'Main Retention Policy'; Guid = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae' })
+        $script:Rules = @([PSCustomObject]@{ Name = 'ctptr-cda4ad5c'; Policy = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae'; PublishComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4,Contracts' })
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = @('Contracts', 'Public'); RetentionComplianceAction = 'Delete' }
+
+        $Result = Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test'
+
+        $RuleWrites = $script:Calls.Where({ $_.Cmdlet -like '*-RetentionComplianceRule' -and $_.Cmdlet -notlike 'Get-*' })
+        $RuleWrites.Count | Should -Be 1
+        $RuleWrites[0].Cmdlet | Should -Be 'New-RetentionComplianceRule'
+        $RuleWrites[0].Params['PublishComplianceTag'] | Should -Be 'Public'
+        $Result | Should -BeLike "*Rule 'ctptr-cda4ad5c' has nothing to update. Created rule for label 'Public'."
+    }
+
+    It 'matches a label whose name ends in an invisible character as -eq does, and publishes it once' {
+        $LabelName = "Contracts$([char]0x200B)"
+        $script:Labels = @([PSCustomObject]@{ Name = $LabelName; Guid = '6d4a7515-ed5e-4784-b093-2728dd6234a4' })
+        $script:Policies = @([PSCustomObject]@{ Name = 'Main Retention Policy'; Guid = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae' })
+        $script:Rules = @([PSCustomObject]@{ Name = 'ctptr-cda4ad5c'; Policy = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae'; PublishComplianceTag = "6d4a7515-ed5e-4784-b093-2728dd6234a4,$LabelName" })
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = 'Contracts' }
+
+        $Result = Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test'
+
+        $script:Calls.Where({ $_.Cmdlet -like '*-RetentionComplianceRule' -and $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
+        $Result | Should -BeLike "*Rule 'ctptr-cda4ad5c' has nothing to update."
+    }
+
+    It 'still creates the other publish rules when Microsoft refuses one, then reports the refusal' {
+        $script:FailCmdlet = 'New-RetentionComplianceRule'
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = @('Contracts', 'Public') }
+
         { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' } |
-            Should -Throw "*does not publish 'Contracts'*"
+            Should -Throw "*Could not deploy its retention rule for label 'Contracts': The policy is being deployed. Could not deploy its retention rule for label 'Public': The policy is being deployed."
+        $script:Calls.Where({ $_.Cmdlet -eq 'New-RetentionComplianceRule' }).Count | Should -Be 2
+    }
+
+    It 'reports a publish rule that fails without throwing, and still creates the next one' {
+        $script:FailPublishTag = 'Contracts'
+        $ErrorActionPreference = 'Continue'
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = @('Contracts', 'Public') }
+
+        { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' } |
+            Should -Throw "*Could not deploy its retention rule for label 'Contracts': The label could not be published. Created rule for label 'Public'."
+        $script:Calls.Where({ $_.Cmdlet -eq 'New-RetentionComplianceRule' }).Count | Should -Be 2
+    }
+
+    It 'sends no writes when a publish template meets a policy whose rule does not publish a label' {
+        $script:Policies = @([PSCustomObject]@{ Name = 'Main Retention Policy'; Guid = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae' })
+        $script:Rules = @([PSCustomObject]@{ Name = 'Portal Rule'; Policy = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae'; RetentionDuration = '30' })
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = 'Contracts' }
+
+        { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' } |
+            Should -Throw "*has rule 'Portal Rule', which does not publish a label*"
         $script:Calls.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
     }
 
@@ -234,7 +322,7 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
         $null = Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test'
 
         $Writes = @(foreach ($Call in $script:Calls.Where({ $_.Cmdlet -like '*-RetentionComplianceRule' -and $_.Cmdlet -notlike 'Get-*' })) {
-                (@($Call.Cmdlet) + @(foreach ($Key in ($Call.Params.Keys | Sort-Object)) { "$Key=$($Call.Params[$Key])" })) -join ' '
+                @($Call.Cmdlet; foreach ($Key in ($Call.Params.Keys | Sort-Object)) { "$Key=$(@($Call.Params[$Key]) -join '|')" }) -join ' '
             })
         $Writes | Should -Be @($Expected)
     }
@@ -353,6 +441,24 @@ Describe 'Set-CIPPRetentionCompliancePolicy' {
         { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' -PreservationLock } |
             Should -Throw '*To deploy a new retention label policy, turn off Apply Preservation Lock (permanent).*' -ExceptionType ([System.ArgumentException])
         $script:Calls.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
+    }
+
+    It 'refuses a confirmed deploy of a new policy that publishes several labels before any write' {
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = @('Contracts', 'Public'); RetentionComplianceAction = 'Delete' }
+
+        { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' -PreservationLock } |
+            Should -Throw '*To deploy a new retention label policy, turn off Apply Preservation Lock (permanent).*' -ExceptionType ([System.ArgumentException])
+        $script:Calls.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
+    }
+
+    It 'decides a new policy is a label policy from the template labels only' {
+        Set-Variable -Name 'LabelName' -Value 'Contracts'
+
+        $Result = Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template (& $script:NewTemplate) -APIName 'Test' -PreservationLock
+
+        $Result | Should -BeLike '*Preservation Lock applied.*'
+        $script:Calls.Where({ $_.Params -and $_.Params.ContainsKey('RestrictiveRetention') }).Count | Should -Be 1
     }
 
     It 'refuses a confirmed deployment without retention rule settings (<Case>)' -ForEach @(
@@ -617,10 +723,27 @@ Describe 'Set-CIPPRetentionCompliancePolicy Preservation Lock on an existing pol
         $script:Calls.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
     }
 
+    It 'refuses a lock on an existing policy that publishes every label of a several-label template and sends nothing' {
+        $script:Labels = @(
+            [PSCustomObject]@{ Name = 'Contracts'; Guid = '6d4a7515-ed5e-4784-b093-2728dd6234a4' }
+            [PSCustomObject]@{ Name = 'Public'; Guid = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11' }
+        )
+        $script:Rules = @(
+            [PSCustomObject]@{ Name = 'ctptr-cda4ad5c'; Policy = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae'; PublishComplianceTag = '6d4a7515-ed5e-4784-b093-2728dd6234a4,Contracts'; RetentionComplianceAction = 'Delete' }
+            [PSCustomObject]@{ Name = 'ctptr-cda4ad5b'; Policy = '39aaeafc-4a55-4bd0-ac94-31e2bcdf83ae'; PublishComplianceTag = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public'; RetentionComplianceAction = 'Delete' }
+        )
+        $Template = & $script:NewTemplate
+        $Template.RuleParams = [PSCustomObject]@{ PublishComplianceTag = @('Contracts', 'Public'); RetentionComplianceAction = 'Delete' }
+
+        { Set-CIPPRetentionCompliancePolicy -TenantFilter $script:Tenant -Template $Template -APIName 'Test' -PreservationLock } |
+            Should -Throw "Preservation Lock was not applied to retention compliance policy 'Main Retention Policy' in $($script:Tenant), and nothing was changed. The policy in the tenant differs from the template: PublishComplianceTag is '6d4a7515-ed5e-4784-b093-2728dd6234a4,Contracts' in the tenant and 'Contracts', 'Public' in the template.*" -ExceptionType ([System.ArgumentException])
+        $script:Calls.Where({ $_.Cmdlet -notlike 'Get-*' }).Count | Should -Be 0
+    }
+
     It 'sends no lock when the label checks refuse (<Refusal>)' -ForEach @(
         @{ Refusal = 'label not in the tenant, new policy'; New = $true; Rule = @{ ApplyComplianceTag = 'Missing label' }; Live = $null; NoPayload = $null; Text = "*Retention label 'Missing label' was not found*" }
         @{ Refusal = 'label not in the tenant, existing policy'; New = $false; Rule = @{ ApplyComplianceTag = 'Missing label' }; Live = $null; NoPayload = $null; Text = "*Retention label 'Missing label' was not found*" }
-        @{ Refusal = 'policy does not publish the label'; New = $false; Rule = @{ PublishComplianceTag = 'Contracts' }; Live = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public'; NoPayload = $null; Text = "*does not publish 'Contracts'*" }
+        @{ Refusal = 'policy does not publish the label'; New = $false; Rule = @{ PublishComplianceTag = 'Contracts' }; Live = 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public'; NoPayload = $null; Text = "*PublishComplianceTag is 'b2a4e0c1-0a5e-4c1f-8f43-5d0f9e7a1c11,Public' in the tenant and 'Contracts' in the template*" }
         @{ Refusal = 'rule publishes a label the template does not name'; New = $false; Rule = $null; Live = '6d4a7515-ed5e-4784-b093-2728dd6234a4,Contracts'; NoPayload = $null; Text = '*publishes a retention label and cannot be updated*' }
         @{ Refusal = 'applied label with a date range, new policy'; New = $true; Rule = @{ ApplyComplianceTag = 'Contracts'; ContentDateFrom = '2020-01-01T00:00:00'; ContentDateTo = '2021-01-01T00:00:00' }; Live = $null; NoPayload = $null; Text = 'Nothing was deployed to*date range*' }
         @{ Refusal = 'applied label with a date range, existing policy'; New = $false; Rule = @{ ApplyComplianceTag = 'Contracts'; ContentDateFrom = '2020-01-01T00:00:00'; ContentDateTo = '2021-01-01T00:00:00' }; Live = $null; NoPayload = $null; Text = 'Nothing was deployed to*date range*' }

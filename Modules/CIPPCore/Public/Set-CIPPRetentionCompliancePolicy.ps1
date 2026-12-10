@@ -59,8 +59,10 @@ function Set-CIPPRetentionCompliancePolicy {
     $LockError = $null
     $LockPending = $false
     $PublishTagPrefix = '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12},'
-    $PublishLabel = $RuleHash['PublishComplianceTag'] -replace $PublishTagPrefix, ''
-    $LabelName = $RuleHash['ApplyComplianceTag'] ?? $PublishLabel
+    $PublishLabels = @(foreach ($Label in @($RuleHash['PublishComplianceTag'])) { if ($Label) { "$Label" -replace $PublishTagPrefix, '' } })
+    $LabelNames = if ($RuleHash['ApplyComplianceTag']) { @($RuleHash['ApplyComplianceTag']) } else { $PublishLabels }
+    $PolicyRules = @()
+    $RuleLabels = @()
 
     try {
         $PolicyPages = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-RetentionCompliancePolicy' -Compliance -AsApp -StreamPages -ErrorAction Stop)
@@ -91,22 +93,29 @@ function Set-CIPPRetentionCompliancePolicy {
             throw 'Microsoft returned an incomplete retention rule list.'
         }
 
-        if ($LabelName) {
-            $Labels = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-ComplianceTag' -cmdParams @{ Identity = $LabelName } -Compliance -AsApp -ErrorAction Stop)
-            $TargetLabel = $Labels.Where({ $_.Name -eq $LabelName -or "$($_.Guid)" -eq $LabelName }, 'First')[0]
-            if (-not $TargetLabel.Name) { throw "Retention label '$LabelName' was not found in $TenantFilter." }
-            $LabelName = $TargetLabel.Name
+        if ($LabelNames) {
+            $TenantLabels = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-ComplianceTag' -Compliance -AsApp -ErrorAction Stop)
+            $LabelNames = @(foreach ($LabelName in $LabelNames) {
+                    $TargetLabel = $null
+                    foreach ($Label in $TenantLabels) {
+                        if ($Label.Name -eq $LabelName -or $Label.Guid -eq $LabelName) { $TargetLabel = $Label; break }
+                    }
+                    if (-not $TargetLabel.Name) { throw "Retention label '$LabelName' was not found in $TenantFilter." }
+                    $TargetLabel.Name
+                })
             if ($RuleHash.ContainsKey('ApplyComplianceTag')) {
-                $RuleHash['ApplyComplianceTag'] = $LabelName
+                $RuleHash['ApplyComplianceTag'] = $LabelNames[0]
             } else {
-                $PublishLabel = $LabelName
+                $PublishLabels = $LabelNames
             }
-            if ($PublishLabel) { $RuleHash['PublishComplianceTag'] = $PublishLabel }
+            if ($PublishLabels) { $RuleHash['PublishComplianceTag'] = $PublishLabels }
         }
 
-        if ($ExistingRule -and $PublishLabel) {
-            $ExistingRule = $PolicyRules.Where({ ($_.PublishComplianceTag -replace $PublishTagPrefix, '') -eq $PublishLabel }, 'First')[0]
-            if (-not $ExistingRule) { throw "Retention policy '$PolicyName' already has rules and does not publish '$PublishLabel' in $TenantFilter." }
+        if ($PublishLabels) {
+            $RuleLabels = @(foreach ($Rule in $PolicyRules) {
+                    if (-not $Rule.PublishComplianceTag) { throw "Retention policy '$PolicyName' has rule '$($Rule.Name)', which does not publish a label, in $TenantFilter." }
+                    $Rule.PublishComplianceTag -replace $PublishTagPrefix, ''
+                })
         } elseif ($ExistingRule.PublishComplianceTag) {
             throw "Rule '$($ExistingRule.Name)' publishes a retention label and cannot be updated."
         }
@@ -117,12 +126,12 @@ function Set-CIPPRetentionCompliancePolicy {
         throw $Result
     }
     if ($RuleHash['ApplyComplianceTag'] -and ($RuleHash.ContainsKey('ContentDateFrom') -or $RuleHash.ContainsKey('ContentDateTo'))) {
-        $Result = "Nothing was deployed to $($TenantFilter): the template limits label '$LabelName' to a date range, and Microsoft does not accept ContentDateFrom or ContentDateTo on a retention rule. To deploy the rule for every date, remove both from the template."
+        $Result = "Nothing was deployed to $($TenantFilter): the template limits label '$($LabelNames[0])' to a date range, and Microsoft does not accept ContentDateFrom or ContentDateTo on a retention rule. To deploy the rule for every date, remove both from the template."
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -sev Error
         throw [System.ArgumentException]::new($Result)
     }
 
-    if ($PreservationLock -and -not $ExistingPolicy -and $LabelName) {
+    if ($PreservationLock -and -not $ExistingPolicy -and $LabelNames) {
         $Result = "Nothing was deployed to $TenantFilter. To deploy a new retention label policy, turn off Apply Preservation Lock (permanent)."
         Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message $Result -sev Warning
         throw [System.ArgumentException]::new($Result)
@@ -196,28 +205,46 @@ function Set-CIPPRetentionCompliancePolicy {
         } else {
             "$PolicyName Rule"
         }
-        $LabelNote = if ($LabelName -and $RuleHash.ContainsKey('RetentionDuration')) { " Label '$LabelName' sets how long content is kept, so the template's retention period was not used." }
-        if ($LabelName) {
+        $LabelNote = if ($LabelNames -and $RuleHash.ContainsKey('RetentionDuration')) {
+            $LabelSubject = if ($LabelNames.Count -gt 1) { "Labels '$($LabelNames -join "', '")' set" } else { "Label '$($LabelNames[0])' sets" }
+            " $LabelSubject how long content is kept, so the template's retention period was not used."
+        }
+        if ($LabelNames) {
             foreach ($Field in 'Name', 'Comment', 'RetentionDuration') { $RuleHash.Remove($Field) }
-            if (-not $RuleHash.ContainsKey('ApplyComplianceTag')) {
+            if ($PublishLabels) {
                 foreach ($Field in 'ContentMatchQuery', 'ContentDateFrom', 'ContentDateTo') { $RuleHash.Remove($Field) }
             }
-            $RuleText = "for label '$LabelName'"
+            $RuleText = "for label '$($LabelNames[0])'"
         } else {
             $RuleHash['Name'] = $RuleName
             $RuleText = "'$RuleName'"
         }
 
         try {
-            if ($ExistingRule) {
-                if ($PublishLabel) {
-                    $RuleResult = "Rule '$($ExistingRule.Name)' has nothing to update."
-                } else {
-                    $SetRuleHash = ConvertTo-CIPPComplianceSetParams -Params $RuleHash -Identity $ExistingRule.Name
-                    $SetRuleHash.Remove('Policy') | Out-Null
-                    $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-RetentionComplianceRule' -cmdParams $SetRuleHash -Compliance -AsApp -useSystemMailbox $true -ErrorAction Stop
-                    $RuleResult = "Updated rule '$($ExistingRule.Name)'."
-                }
+            if ($PublishLabels) {
+                $RuleResult = @(foreach ($Label in $PublishLabels) {
+                        $PublishedRule = $null
+                        for ($i = 0; $i -lt $RuleLabels.Count; $i++) {
+                            if ($RuleLabels[$i] -eq $Label) { $PublishedRule = $PolicyRules[$i]; break }
+                        }
+                        if ($PublishedRule) {
+                            "Rule '$($PublishedRule.Name)' has nothing to update."
+                            continue
+                        }
+                        $RuleHash['PublishComplianceTag'] = $Label
+                        try {
+                            $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-RetentionComplianceRule' -cmdParams $RuleHash -Compliance -AsApp -useSystemMailbox $true -ErrorAction Stop
+                            "Created rule for label '$Label'."
+                        } catch {
+                            $ErrorData = Get-CippException -Exception $_
+                            "Could not deploy its retention rule for label '$Label': $($ErrorData.NormalizedError)"
+                        }
+                    }) -join ' '
+            } elseif ($ExistingRule) {
+                $SetRuleHash = ConvertTo-CIPPComplianceSetParams -Params $RuleHash -Identity $ExistingRule.Name
+                $SetRuleHash.Remove('Policy') | Out-Null
+                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Set-RetentionComplianceRule' -cmdParams $SetRuleHash -Compliance -AsApp -useSystemMailbox $true -ErrorAction Stop
+                $RuleResult = "Updated rule '$($ExistingRule.Name)'."
             } else {
                 $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'New-RetentionComplianceRule' -cmdParams $RuleHash -Compliance -AsApp -useSystemMailbox $true -ErrorAction Stop
                 $RuleResult = "Created rule $RuleText."

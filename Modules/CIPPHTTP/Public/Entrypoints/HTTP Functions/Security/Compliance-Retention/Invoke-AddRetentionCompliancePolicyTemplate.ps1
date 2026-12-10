@@ -77,8 +77,8 @@ Function Invoke-AddRetentionCompliancePolicyTemplate {
                 throw "Purview did not return the retention rules for policy '$Identity'."
             }
             $Rules = @(foreach ($Page in $RulePages) { $Page.Value })
-            if ($Rules.Count -gt 1) {
-                throw [System.ArgumentException]::new("Retention policy '$Identity' has $($Rules.Count) rules, and a CIPP template holds one rule. Policies with several rules, such as one that publishes several labels, cannot be captured yet.")
+            if ($Rules.Count -gt 1 -and $Rules.Where({ -not $_.PublishComplianceTag }, 'First').Count) {
+                throw [System.ArgumentException]::new("Retention policy '$Identity' has $($Rules.Count) rules. A template can hold several rules only when each one publishes a label.")
             }
             $Rule = $Rules[0]
             $Source = $Policy
@@ -106,7 +106,8 @@ Function Invoke-AddRetentionCompliancePolicyTemplate {
             $RuleClean = Format-CIPPCompliancePolicyParams -Source $Rule -AllowedFields $RuleAllowedFields
             $RuleClean.Remove('Policy') | Out-Null  # added at deploy time, not stored
             if ($RuleClean.ContainsKey('PublishComplianceTag')) {
-                $RuleClean['PublishComplianceTag'] = "$($RuleClean['PublishComplianceTag'])" -replace '^[0-9a-fA-F-]{36},', ''
+                $PublishedLabels = @(foreach ($PublishRule in $Rules) { "$($PublishRule.PublishComplianceTag)" -replace '^[0-9a-fA-F-]{36},', '' })
+                $RuleClean['PublishComplianceTag'] = if ($PublishedLabels.Count -gt 1) { $PublishedLabels } else { $PublishedLabels[0] }
             }
             if ($RuleClean.ContainsKey('ApplyComplianceTag')) {
                 $LabelId = "$($RuleClean['ApplyComplianceTag'])"
