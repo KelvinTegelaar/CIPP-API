@@ -169,6 +169,29 @@ function Invoke-ExecOffboardTenant {
                 }
             }
 
+            if ($Request.Body.RemoveCrossTenantPartner -eq $true) {
+                # Remove the partner's cross-tenant access configuration from the customer tenant; the user sync policy has to go first
+                $PartnerUri = "https://graph.microsoft.com/v1.0/policies/crossTenantAccessPolicy/partners/$PartnerTenantId"
+                try {
+                    try {
+                        $null = New-GraphPostRequest -uri "$PartnerUri/identitySynchronization" -tenantid $TenantFilter -type DELETE -AsApp $true
+                    } catch {
+                        if ($_.Exception.Message -notmatch 'NotFound|not found|does not exist|404') { throw }
+                    }
+                    $null = New-GraphPostRequest -uri $PartnerUri -tenantid $TenantFilter -type DELETE -AsApp $true
+                    $Results.Add("Successfully removed partner organisation $PartnerTenantId from Cross-Tenant Access")
+                    Write-LogMessage -headers $Headers -API $APIName -message "Cross-Tenant Access partner organisation $PartnerTenantId was removed" -Sev 'Info' -tenant $TenantFilter
+                } catch {
+                    if ($_.Exception.Message -match 'NotFound|not found|does not exist|404') {
+                        $Results.Add("Partner organisation $PartnerTenantId was not found in Cross-Tenant Access, nothing to remove")
+                        Write-LogMessage -headers $Headers -API $APIName -message "Cross-Tenant Access partner organisation $PartnerTenantId was not found" -Sev 'Info' -tenant $TenantFilter
+                    } else {
+                        $Errors.Add("Failed to remove partner organisation $PartnerTenantId from Cross-Tenant Access: $($_.Exception.Message)")
+                        Write-LogMessage -headers $Headers -API $APIName -message "Failed to remove Cross-Tenant Access partner organisation $PartnerTenantId" -Sev 'Error' -tenant $TenantFilter -LogData (Get-CippException -Exception $_)
+                    }
+                }
+            }
+
             $VendorApps = $Request.Body.vendorApplications
             if ($VendorApps) {
                 $VendorApps | ForEach-Object {

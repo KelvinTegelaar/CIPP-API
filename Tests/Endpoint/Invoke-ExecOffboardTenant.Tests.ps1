@@ -16,7 +16,7 @@ BeforeAll {
     function Get-Tenants { param([switch]$IncludeAll, $TenantFilter) [pscustomobject]@{ customerId = 'cust-id'; defaultDomainName = 'customer.test'; partnerTenantId = '11111111-1111-1111-1111-111111111111' } }
     function New-GraphGetRequest { param($uri, $tenantid, $NoAuthCheck, [switch]$ComplexFilter) }
     function New-GraphBulkRequest { param($Requests, $tenantid) }
-    function New-GraphPostRequest { param($type, $body, $uri, $tenantid) }
+    function New-GraphPostRequest { param($type, $body, $uri, $tenantid, $AsApp) }
     function Write-LogMessage { param($headers, $API, $message, $Sev, $tenant, $LogData) }
     function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippBulkStatusCode.ps1')
@@ -72,5 +72,45 @@ Describe 'Invoke-ExecOffboardTenant CSP cleanup' {
         $Response.Body.Results | Should -BeNullOrEmpty
         @($Response.Body.Errors) | Should -HaveCount 1
         "$($Response.Body.Errors)" | Should -Match 'Failed to retrieve organization contacts: org read failed'
+    }
+}
+
+Describe 'Invoke-ExecOffboardTenant cross-tenant partner removal' {
+    BeforeAll {
+        $env:TenantID = 'partner-id'
+        function New-OffboardRequest($Body) {
+            $Body.TenantFilter = 'customer.test'
+            [pscustomobject]@{ Params = @{ CIPPEndpoint = 'ExecOffboardTenant' }; Headers = @{}; Body = [pscustomobject]$Body }
+        }
+        $PartnerUri = 'https://graph.microsoft.com/v1.0/policies/crossTenantAccessPolicy/partners/11111111-1111-1111-1111-111111111111'
+    }
+    BeforeEach { Mock Write-LogMessage {}; Mock New-GraphPostRequest {} }
+
+    It 'makes no delete call when the switch is off' {
+        $null = Invoke-ExecOffboardTenant -Request (New-OffboardRequest @{ RemoveCrossTenantPartner = $false }) -TriggerMetadata $null
+        Should -Invoke New-GraphPostRequest -Times 0
+    }
+
+    It 'deletes the sync policy then the partner in the customer tenant when on' {
+        $Response = Invoke-ExecOffboardTenant -Request (New-OffboardRequest @{ RemoveCrossTenantPartner = $true }) -TriggerMetadata $null
+        Should -Invoke New-GraphPostRequest -Times 1 -ParameterFilter { $type -eq 'DELETE' -and $tenantid -eq 'customer.test' -and $uri -eq "$PartnerUri/identitySynchronization" }
+        Should -Invoke New-GraphPostRequest -Times 1 -ParameterFilter { $type -eq 'DELETE' -and $tenantid -eq 'customer.test' -and $uri -eq $PartnerUri }
+        "$($Response.Body.Results)" | Should -Match 'Successfully removed partner organisation'
+        $Response.Body.Errors | Should -BeNullOrEmpty
+    }
+
+    It 'treats not found as success, including a missing sync policy' {
+        Mock New-GraphPostRequest { throw 'Request_ResourceNotFound: Resource not found' }
+        $Response = Invoke-ExecOffboardTenant -Request (New-OffboardRequest @{ RemoveCrossTenantPartner = $true }) -TriggerMetadata $null
+        $Response.Body.Errors | Should -BeNullOrEmpty
+        "$($Response.Body.Results)" | Should -Match 'was not found'
+        $Response.StatusCode | Should -Be 200
+    }
+
+    It 'reports other failures as failed' {
+        Mock New-GraphPostRequest { throw 'Forbidden: insufficient privileges' }
+        $Response = Invoke-ExecOffboardTenant -Request (New-OffboardRequest @{ RemoveCrossTenantPartner = $true }) -TriggerMetadata $null
+        "$($Response.Body.Errors)" | Should -Match 'Failed to remove partner organisation.*insufficient privileges'
+        $Response.StatusCode | Should -Be 500
     }
 }
