@@ -388,7 +388,7 @@ function Push-ExecScheduledCommand {
         # examples would be %id% to be the id of the result
         # if %triggerdata% is found, pass the entire matched data object
         try {
-            foreach ($key in $commandParameters.Keys) {
+            foreach ($key in @($commandParameters.Keys)) {
                 if ($commandParameters[$key] -is [string]) {
                     if ($commandParameters[$key] -match '^%(.*)%$') {
                         $variableName = $matches[1]
@@ -414,7 +414,7 @@ function Push-ExecScheduledCommand {
             $ResourceRuns++
             $individualCommandParameters = $commandParameters.Clone()
             try {
-                foreach ($key in $individualCommandParameters.Keys) {
+                foreach ($key in @($individualCommandParameters.Keys)) {
                     if ($individualCommandParameters[$key] -is [string]) {
                         if ($individualCommandParameters[$key] -match '^%(.*)%$') {
                             if ($matches[1] -eq 'triggerdata') {

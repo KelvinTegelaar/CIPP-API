@@ -15,7 +15,7 @@ function New-CIPPUserTask {
         $Results.Add("Password: $($CreationResults.Password)")
     } catch {
         $Results.Add("$($_.Exception.Message)" )
-        throw @{'Results' = $Results }
+        throw ($Results -join ' ')
     }
 
     try {

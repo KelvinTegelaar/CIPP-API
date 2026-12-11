@@ -64,6 +64,14 @@ Describe 'New-CIPPUserTask' {
         }
     }
 
+    Context 'User creation fails' {
+        It 'throws the reason, so a scheduled creation shows it in the task result' {
+            Mock -CommandName New-CIPPUser -MockWith { throw 'Failed to create user. Error:Another object with the same value for property userPrincipalName already exists.' }
+
+            { New-CIPPUserTask -UserObj (New-TestUserObj) } | Should -Throw -ExpectedMessage 'Failed to create user. Error:Another object with the same value for property userPrincipalName already exists.'
+        }
+    }
+
     Context 'Shared calendar onboarding' {
         It 'schedules one calendar permission task per shared calendar, with the invitation flag set' {
             $UserObj = New-TestUserObj -SharedCalendars @(
