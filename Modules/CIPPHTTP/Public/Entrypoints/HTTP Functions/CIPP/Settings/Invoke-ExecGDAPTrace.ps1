@@ -263,7 +263,7 @@ function Invoke-ExecGDAPTrace {
             try {
                 # Check if user is directly in target group
                 $DirectMembers = New-GraphGetRequest -Uri "https://graph.microsoft.com/beta/groups/$TargetGroupId/members?`$select=id,displayName,userPrincipalName" -tenantid $PartnerTenantId -NoAuthCheck $true -AsApp $true -ErrorAction SilentlyContinue
-                if ($DirectMembers.value | Where-Object { $_.id -eq $UserId }) {
+                if ($DirectMembers.id -contains $UserId) {
                     # User is directly in target group
                     return @(
                         @{
@@ -276,10 +276,10 @@ function Invoke-ExecGDAPTrace {
                 }
 
                 # User is not directly in target group, check nested groups
-                $GroupMembers = New-GraphGetRequest -Uri "https://graph.microsoft.com/beta/groups/$TargetGroupId/members?`$select=id,displayName,@odata.type" -tenantid $PartnerTenantId -NoAuthCheck $true -AsApp $true -ErrorAction SilentlyContinue
+                $GroupMembers = New-GraphGetRequest -Uri "https://graph.microsoft.com/beta/groups/$TargetGroupId/members?`$select=id,displayName" -tenantid $PartnerTenantId -NoAuthCheck $true -AsApp $true -ErrorAction SilentlyContinue
 
-                if ($GroupMembers.value) {
-                    foreach ($Member in $GroupMembers.value) {
+                if ($GroupMembers) {
+                    foreach ($Member in $GroupMembers) {
                         # Only check groups, not users
                         if ($Member.'@odata.type' -eq '#microsoft.graph.group') {
                             $IntermediateGroupId = $Member.id
@@ -574,7 +574,7 @@ function Invoke-ExecGDAPTrace {
 
                             if ($FullPath) {
                                 # Found the complete path - use it
-                                $MembershipPath = $FullPath
+                                $MembershipPath = @($FullPath)
                             } else {
                                 # Fallback: Couldn't determine path (permissions, API error, etc.)
                                 # We know user is a member (from transitiveMemberOf), so mark as nested

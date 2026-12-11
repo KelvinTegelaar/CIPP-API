@@ -10,7 +10,9 @@ BeforeAll {
 
     function Write-LogMessage { param($Headers, $API, $tenant, $message, $sev, $LogData) }
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
-    function New-GraphGetRequest { param($uri, $tenantid, $NoAuthCheck) }
+    function New-GraphGetRequest { param($uri, $tenantid, $NoAuthCheck, $AsApp) }
+    function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
+    function Get-CippBulkStatusCode { param($Total, $Failed) 200 }
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Functions/Test-IsGuid.ps1')
     $EndpointPath = Join-Path $RepoRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/CIPP/Settings/Invoke-ExecGDAPTrace.ps1'
@@ -51,5 +53,43 @@ Describe 'ExecGDAPTrace user lookup' {
         $Response = Invoke-ExecGDAPTrace -Request (New-Request -UPN $UPN)
         $Response.StatusCode | Should -Be 404
         $script:Uris[-1] | Should -BeExactly "https://graph.microsoft.com/beta/users/$Expected"
+    }
+}
+
+Describe 'ExecGDAPTrace group paths' {
+    BeforeEach {
+        $env:TenantID = 'partner-tenant-id'
+        Mock Get-Tenants { [pscustomobject]@{ customerId = 'customer-id'; displayName = 'Contoso' } }
+        Mock Write-LogMessage { }
+        Mock New-GraphGetRequest {
+            switch -Wildcard ($uri) {
+                '*/members?*@odata.type*' { throw "Parsing OData Select and Expand failed: Term '@odata.type' is not valid in a `$select or `$expand expression." }
+                '*/accessAssignments' { [pscustomobject]@{ accessContainer = [pscustomobject]@{ accessContainerId = 'target' }; accessDetails = [pscustomobject]@{ unifiedRoles = @([pscustomobject]@{ roleDefinitionId = 'f2ef992c-3afb-46b9-b7cf-a126ee74c451' }) } }; break }
+                '*delegatedAdminRelationships?*' { [pscustomobject]@{ id = 'rel-1'; displayName = 'Rel'; status = 'active'; customer = [pscustomobject]@{ tenantId = 'customer-id' } }; break }
+                'https://graph.microsoft.com/beta/users/*/transitiveMemberOf*' { @([pscustomobject]@{ '@odata.type' = '#microsoft.graph.group'; id = 'target' }, [pscustomobject]@{ '@odata.type' = '#microsoft.graph.group'; id = 'inner' }); break }
+                'https://graph.microsoft.com/beta/users/*' { [pscustomobject]@{ id = 'user-1'; displayName = 'Sam' }; break }
+                '*/groups/target/members?*' { $script:Members.target; break }
+                '*/groups/inner/members?*' { $script:Members.inner; break }
+                '*/groups?*' { @([pscustomobject]@{ id = 'target'; displayName = 'Target' }, [pscustomobject]@{ id = 'inner'; displayName = 'Inner' }); break }
+            }
+        }
+        $Request = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'ExecGDAPTrace' }; Headers = @{}; Query = [pscustomobject]@{ TenantFilter = 'contoso.com'; UPN = 'sam@partner.com' } }
+    }
+
+    It 'labels a direct member direct' {
+        $script:Members = @{ target = @([pscustomobject]@{ '@odata.type' = '#microsoft.graph.user'; id = 'user-1' }); inner = @() }
+        $Path = (Invoke-ExecGDAPTrace -Request $Request).Body.relationships[0].groups[0].membershipPath
+        $Path.Count | Should -Be 1
+        $Path[0].membershipType | Should -Be 'direct'
+    }
+
+    It 'shows the nested group between the user and the mapped group' {
+        $script:Members = @{
+            target = @([pscustomobject]@{ '@odata.type' = '#microsoft.graph.group'; id = 'inner'; displayName = 'Inner' })
+            inner  = @([pscustomobject]@{ '@odata.type' = '#microsoft.graph.user'; id = 'user-1' })
+        }
+        $Path = (Invoke-ExecGDAPTrace -Request $Request).Body.relationships[0].groups[0].membershipPath
+        $Path.groupName | Should -Be @('Inner', 'Target')
+        $Path.membershipType | Should -Be @('direct', 'nested')
     }
 }

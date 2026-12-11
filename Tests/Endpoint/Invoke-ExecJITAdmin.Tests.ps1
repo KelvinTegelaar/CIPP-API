@@ -19,6 +19,7 @@ BeforeAll {
     function New-GraphGetRequest { param($uri, $tenantid) }
     function New-GraphPostRequest { param($uri, $tenantid, $type, $body) }
     function New-PwPushLink { param($Payload) }
+    function Get-CippException { param($Exception) @{ Message = $Exception.Exception.Message } }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Functions/Test-IsGuid.ps1')
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecJITAdmin.ps1' | Select-Object -First 1).FullName
 
@@ -214,5 +215,36 @@ Describe 'Invoke-ExecJITAdmin request validation and allow-list' {
         (Invoke-ExecJITAdmin -Request $Request -TriggerMetadata $null).StatusCode | Should -Be 200
         Should -Invoke New-GraphPostRequest -Times 1
         Should -Invoke New-GraphGetRequest -Times 0 -ParameterFilter { $uri -like '*/groups/*' }
+    }
+}
+
+Describe 'Invoke-ExecJITAdmin temporary access pass' {
+    BeforeEach {
+        Mock Add-CIPPScheduledTask { }
+        Mock Set-CIPPUserJITAdminProperties { }
+        Mock Start-Sleep { }
+        Mock New-PwPushLink { }
+        $Request = New-Request -StartOffsetSeconds 0
+        $Request.Body | Add-Member -NotePropertyName UseTAP -NotePropertyValue $true
+    }
+
+    It 'returns the pass when Graph creates one' {
+        Mock New-GraphPostRequest { [pscustomobject]@{ temporaryAccessPass = 'tap'; lifetimeInMinutes = 60 } }
+        $Response = Invoke-ExecJITAdmin -Request $Request -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 200
+        $Response.Body.Results.Where({ $_ -is [hashtable] -and $_.resultText -like 'Temporary Access Pass:*' }).copyField | Should -Be 'tap'
+    }
+
+    It 'reports a partial result, not an empty pass, when every attempt <Name>' -ForEach @(
+        @{ Name = 'is refused'; Answer = { throw 'Forbidden' } }
+        @{ Name = 'returns no pass'; Answer = { [pscustomobject]@{ id = 'x' } } }
+    ) {
+        Mock New-GraphPostRequest $Answer
+        $Response = Invoke-ExecJITAdmin -Request $Request -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 207
+        $Response.Body.Results | Should -Contain 'Failed to create TAP, if this is not yet enabled, use the Standards to push the settings to the tenant.'
+        @($Response.Body.Results | Where-Object { $_ -is [hashtable] -and $_.resultText -like 'Temporary Access Pass:*' }).Count | Should -Be 0
+        Should -Invoke New-GraphPostRequest -Times 11
+        Should -Invoke Add-CIPPScheduledTask -Times 2
     }
 }
