@@ -53,6 +53,7 @@ namespace Craft.Services {
     function Remove-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Get-Tenants { param($TenantFilter, [switch]$IncludeAll, [switch]$IncludeErrors, [switch]$SkipList) $script:Tenants }
     function New-CippQueueEntry { param($Name, $TotalTasks, $Link, $Reference) @{ RowKey = $script:QueueId } }
+    function Get-CIPPQueueData { $script:Queues }
     function Get-CIPPSamPermissions { [pscustomobject]@{ Timestamp = [datetime]'2026-01-01' } }
     function Get-TenantGroups { param($Dynamic) [pscustomobject]@{ Name = 'Group'; Id = 'g1' } }
     function Expand-CIPPTenantGroups { param($TenantFilter) [pscustomobject]@{ value = 'AllTenants' } }
@@ -85,6 +86,7 @@ Describe 'Timer runs that must not overlap themselves' {
         $env:TenantID = 'partner-id'
         $script:Logs = [System.Collections.Generic.List[object]]::new()
         $script:QueueId = [guid]::NewGuid().Guid
+        $script:Queues = @()
         $script:Tenants = @([pscustomobject]@{ customerId = 't1'; defaultDomainName = 'a.onmicrosoft.com'; displayName = 'A'; Excluded = $false })
         $script:Rows = @{
             SchedulerConfig = @([pscustomobject]@{ PartitionKey = 'CippNotifications'; RowKey = 'r1'; type = 'CIPPNotifications'; tenant = 'a.onmicrosoft.com'; tenantid = 't1' })
@@ -140,6 +142,35 @@ Describe 'Timer runs that must not overlap themselves' {
             $Run = Invoke-Timer -Start { Invoke-ExecDomainAnalyser -Request @{ Body = @{} } } -Active "DomainAnalyser_Tenants-$script:QueueId"
 
             $Run.Result.Body.Results | Should -BeLike '*already running*skipped'
+            $Run.Result.Body.QueueId | Should -BeNullOrEmpty
+        }
+
+        It 'hands the caller the queue of the domain analyser run that blocked it' {
+            $script:Queues = @(
+                [pscustomobject]@{ RowKey = 'DomainAnalyser_Tenants-done'; QueueId = 'done'; Status = 'Completed' }
+                [pscustomobject]@{ RowKey = 'DomainAnalyser_Tenants-running'; QueueId = 'running'; Status = 'Running' }
+            )
+            $Run = Invoke-Timer -Start { Invoke-ExecDomainAnalyser -Request @{ Body = @{} } } -Active "DomainAnalyser_Tenants-$script:QueueId"
+
+            $Run.Result.StatusCode | Should -Be 200
+            $Run.Result.Body.QueueId | Should -Be 'running'
+        }
+
+        It 'hands the caller the queue of the domain analyser run it started' {
+            $Run = Invoke-Timer -Start { Invoke-ExecDomainAnalyser -Request @{ Body = @{} } }
+
+            $Run.Result.StatusCode | Should -Be 200
+            $Run.Result.Body.Results | Should -Be 'Domain Analyser started'
+            $Run.Result.Body.QueueId | Should -Be $script:QueueId
+        }
+
+        It 'answers 500 when the domain analyser run could not be started' {
+            Mock Start-CIPPOrchestrator { throw 'queue down' }
+
+            $Run = Invoke-Timer -Start { Invoke-ExecDomainAnalyser -Request @{ Body = @{} } }
+
+            $Run.Result.StatusCode | Should -Be 500
+            $Run.Result.Body.QueueId | Should -BeNullOrEmpty
         }
 
         It 'tells the caller an all-tenants tests run was skipped' {

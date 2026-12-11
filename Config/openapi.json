@@ -24677,12 +24677,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Derived from the fields the endpoint selects onto each record. The response may carry more; these are the ones known to exist.",
-                  "properties": {
-                    "Results": {
-                      "x-cipp-field-source": "backend"
-                    }
-                  }
+                  "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
                 }
               }
             }
@@ -24692,6 +24687,9 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
           }
         },
         "security": [
@@ -59820,6 +59818,15 @@
         ],
         "description": "Lists domain analysis results (SPF, DKIM, DMARC, DNSSEC) for tenant domains.",
         "parameters": [
+          {
+            "name": "InvalidateCIPPCache",
+            "in": "query",
+            "description": "Set to true to read the latest analysis results instead of a recently cached copy",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "name": "tenantFilter",
             "in": "query",
