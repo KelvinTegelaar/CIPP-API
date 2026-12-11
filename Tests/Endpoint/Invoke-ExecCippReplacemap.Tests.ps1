@@ -26,7 +26,7 @@ BeforeAll {
     function Get-CIPPTable { param($tablename) @{} }
     function Get-CIPPAzDataTableEntity {
         [CmdletBinding()]
-        param($Filter)
+        param($Filter, $Property)
         if ($null -eq $Filter) { return $script:AllRows }
         if ($script:RowsByFilter -and $script:RowsByFilter.ContainsKey($Filter)) {
             return $script:RowsByFilter[$Filter]
@@ -43,6 +43,7 @@ BeforeAll {
     function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite')
     function Get-CippRequestAllowedPermissions { , @($script:CallerPermissions) }
+    function Start-TenantDynamicGroupOrchestrator { param([string[]]$GroupId, [string]$TenantFilter) }
 
     . $FunctionPath
     . (Join-Path (Split-Path -Parent $FunctionPath) 'Invoke-ExecCippGlobalReplacemap.ps1')
@@ -824,5 +825,93 @@ Describe 'Invoke-ExecCippReplacemap - PreviewValue' {
 
         $Response.StatusCode | Should -Be 400
         $Response.Body.Results | Should -BeLike "*not a number*"
+    }
+}
+
+Describe 'Invoke-ExecCippReplacemap - dynamic tenant groups that use the variable' {
+    BeforeAll {
+        function New-VariableRequest {
+            param([string]$Action = 'AddEdit', [string]$TenantId = 'contoso.onmicrosoft.com', [string]$Name = 'intune')
+            [pscustomobject]@{
+                Params  = @{ CIPPEndpoint = 'ExecCippReplacemap' }
+                Headers = @{}
+                Query   = @{}
+                Body    = [pscustomobject]@{ Action = $Action; tenantId = $TenantId; RowKey = $Name; Value = 'true' }
+            }
+        }
+    }
+    BeforeEach {
+        $script:SavedEntity = $null
+        $script:ExistingEntity = [pscustomobject]@{ PartitionKey = 'x'; RowKey = 'intune' }
+        $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite', 'Tenant.Groups.ReadWrite')
+        $script:RowsByFilter = @{
+            "PartitionKey eq 'TenantGroup' and GroupType eq 'dynamic'" = @(
+                [pscustomobject]@{ RowKey = 'gA'; DynamicRules = '[{"property":"customVariable","operator":"eq","value":{"variableName":"intune","value":"true"}}]' }
+                [pscustomobject]@{ RowKey = 'gB'; DynamicRules = '[{"property":"availableLicense","operator":"eq","value":{"guid":"x"}},{"property":"customVariable","operator":"ne","value":{"variableName":{"label":"Intune","value":"INTUNE"},"value":"false"}}]' }
+                [pscustomobject]@{ RowKey = 'gC'; DynamicRules = '[{"property":"customVariable","operator":"eq","value":{"variableName":"other","value":"true"}}]' }
+                [pscustomobject]@{ RowKey = 'gD'; DynamicRules = '' }
+            )
+        }
+        Mock Get-Tenants { [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111' } }
+        Mock Start-TenantDynamicGroupOrchestrator {}
+    }
+    AfterAll {
+        $script:CallerPermissions = @('Tenant.Config.ReadWrite', 'Tenant.GlobalVariables.ReadWrite')
+    }
+
+    It 'queues only the groups with a rule on the variable, for the one tenant, on <Action>' -ForEach @(@{ Action = 'AddEdit' }, @{ Action = 'Delete' }) {
+        $Response = Invoke-ExecCippReplacemap -Request (New-VariableRequest -Action $Action)
+
+        $Response.StatusCode | Should -Be 200
+        $Response.Body.Results | Should -BeLike '*will be updated in the background.'
+        Should -Invoke Start-TenantDynamicGroupOrchestrator -Times 1 -Exactly -ParameterFilter {
+            ($GroupId -join ',') -eq 'gA,gB' -and $TenantFilter -eq '11111111-1111-1111-1111-111111111111'
+        }
+    }
+
+    It 'queues the groups for every tenant when a global variable changes' {
+        $null = Invoke-ExecCippReplacemap -Request (New-VariableRequest -TenantId 'AllTenants')
+
+        Should -Invoke Start-TenantDynamicGroupOrchestrator -Times 1 -Exactly -ParameterFilter { ($GroupId -join ',') -eq 'gA,gB' -and -not $TenantFilter }
+    }
+
+    It 'queues nothing for a variable no dynamic group uses' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-VariableRequest -Name 'unused')
+
+        $Response.Body.Results | Should -Be "Variable 'unused' saved successfully"
+        Should -Invoke Start-TenantDynamicGroupOrchestrator -Times 0 -Exactly
+    }
+
+    It 'queues nothing for a tenant group variable' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-VariableRequest -TenantId 'group:g1')
+
+        $Response.StatusCode | Should -Be 200
+        $script:SavedEntity.PartitionKey | Should -Be 'group:g1'
+        Should -Invoke Start-TenantDynamicGroupOrchestrator -Times 0 -Exactly
+    }
+
+    It 'queues nothing when the variable was not saved' {
+        $Response = Invoke-ExecCippReplacemap -Request (New-VariableRequest -Name 'bad name')
+
+        $Response.StatusCode | Should -Be 400
+        Should -Invoke Start-TenantDynamicGroupOrchestrator -Times 0 -Exactly
+    }
+
+    It 'still queues the matching groups when another group has unreadable rules' {
+        $script:RowsByFilter["PartitionKey eq 'TenantGroup' and GroupType eq 'dynamic'"] += [pscustomobject]@{ RowKey = 'gBad'; DynamicRules = '[{not json' }
+
+        $null = Invoke-ExecCippReplacemap -Request (New-VariableRequest)
+
+        Should -Invoke Start-TenantDynamicGroupOrchestrator -Times 1 -Exactly -ParameterFilter { ($GroupId -join ',') -eq 'gA,gB' }
+    }
+
+    It 'reports the save and says the groups follow later when they cannot be queued' {
+        Mock Start-TenantDynamicGroupOrchestrator { throw 'queue down' }
+
+        $Response = Invoke-ExecCippReplacemap -Request (New-VariableRequest)
+
+        $Response.StatusCode | Should -Be 200
+        $script:SavedEntity.RowKey | Should -Be 'intune'
+        $Response.Body.Results | Should -BeLike "Variable 'intune' saved successfully. *could not be updated now*"
     }
 }

@@ -341,6 +341,35 @@ function Invoke-ExecCippReplacemap {
             }
         }
 
+        # Dynamic tenant groups with a rule on this variable are re-evaluated now instead of at the next
+        # scheduled run. Group variables are skipped: dynamic rules never read them.
+        if ($Action -in @('AddEdit', 'Delete') -and $StatusCode -eq [HttpStatusCode]::OK -and $customerId -notlike 'group:*') {
+            try {
+                $GroupTable = Get-CIPPTable -tablename 'TenantGroups'
+                $DynamicGroups = Get-CIPPAzDataTableEntity @GroupTable -Filter "PartitionKey eq 'TenantGroup' and GroupType eq 'dynamic'" -Property 'PartitionKey', 'RowKey', 'DynamicRules' -ErrorAction Stop
+                $AffectedGroups = @(foreach ($Group in $DynamicGroups) {
+                        if (-not $Group.DynamicRules) { continue }
+                        # An unreadable rule set on one group must not stop the others from updating
+                        try { $Rules = @($Group.DynamicRules | ConvertFrom-Json -ErrorAction Stop) } catch { continue }
+                        foreach ($Rule in $Rules) {
+                            if ($Rule.property -eq 'customVariable' -and ($Rule.value.variableName.value ?? $Rule.value.variableName) -eq $VariableName) {
+                                $Group.RowKey
+                                break
+                            }
+                        }
+                    })
+                if ($AffectedGroups) {
+                    # A tenant's own variable can only move that tenant; a global one can move any.
+                    $null = Start-TenantDynamicGroupOrchestrator -GroupId $AffectedGroups -TenantFilter $(if ($customerId -ne 'AllTenants') { $customerId })
+                    $Body.Results = "$($Body.Results). Dynamic tenant groups using this variable will be updated in the background."
+                    Write-LogMessage -headers $Headers -API $APIName -tenant $customerId -message "Queued $($AffectedGroups.Count) dynamic tenant group(s) for re-evaluation after a change to variable '$VariableName'" -Sev 'Info'
+                }
+            } catch {
+                $Body.Results = "$($Body.Results). Dynamic tenant groups using this variable could not be updated now and will follow at the next scheduled run."
+                Write-LogMessage -headers $Headers -API $APIName -tenant $customerId -message "Variable '$VariableName' was changed, but its dynamic tenant groups could not be queued for re-evaluation: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
+            }
+        }
+
         return ([HttpResponseContext]@{
                 StatusCode = $StatusCode
                 Body       = $Body

@@ -219,4 +219,50 @@ Describe 'Update-CIPPDynamicTenantGroups' {
             $script:Removed | Should -BeNullOrEmpty
         }
     }
+
+    Context 'targeted runs' {
+        BeforeEach {
+            $AccessRule = '[{"property":"delegatedAccessStatus","operator":"eq","value":{"value":"granularDelegatedAdminPrivileges"}}]'
+            $script:Rows.TenantGroups = @(
+                [pscustomobject]@{ RowKey = 'gA'; Name = 'A'; DynamicRules = $AccessRule }
+                [pscustomobject]@{ RowKey = 'gB'; Name = 'B'; DynamicRules = $AccessRule }
+                [pscustomobject]@{ RowKey = 'gC'; Name = 'C'; DynamicRules = $AccessRule }
+            )
+            # c3 no longer matches and c1 is not a member yet: a full run would move both
+            $script:Tenants[2].delegatedPrivilegeStatus = 'none'
+            $script:Rows.TenantGroupMembers = @(
+                [pscustomobject]@{ RowKey = 'gA-c2'; GroupId = 'gA'; customerId = 'c2' }
+                [pscustomobject]@{ RowKey = 'gA-c3'; GroupId = 'gA'; customerId = 'c3' }
+            )
+        }
+
+        It 'evaluates only the named groups' {
+            $Result = Update-CIPPDynamicTenantGroups -GroupId 'gA', 'gC'
+
+            $Result.GroupsProcessed | Should -Be 2
+            $script:Added | Sort-Object | Should -Be @('gA-c1', 'gC-c1', 'gC-c2')
+        }
+
+        It 'adds the one tenant and leaves a stale member of another tenant alone' {
+            $null = Update-CIPPDynamicTenantGroups -GroupId 'gA' -TenantFilter 'c1'
+
+            $script:Added | Should -Be @('gA-c1')
+            $script:Removed | Should -BeNullOrEmpty
+        }
+
+        It 'removes the one tenant and does not add another that matches' {
+            $null = Update-CIPPDynamicTenantGroups -GroupId 'gA' -TenantFilter 'c3'
+
+            $script:Removed | Should -Be @('gA-c3')
+            $script:Added | Should -BeNullOrEmpty
+        }
+
+        It 'changes nothing for a tenant that is not found' {
+            $Result = Update-CIPPDynamicTenantGroups -GroupId 'gA' -TenantFilter 'gone'
+
+            $Result.GroupsProcessed | Should -Be 0
+            $script:Added | Should -BeNullOrEmpty
+            $script:Removed | Should -BeNullOrEmpty
+        }
+    }
 }

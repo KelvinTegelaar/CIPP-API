@@ -166,6 +166,32 @@ Describe 'Timer runs that must not overlap themselves' {
             $Run.Calls[0].AllowCollision | Should -BeTrue
         }
 
+        It 'starts several named dynamic groups for one tenant without looking them up' {
+            Mock Get-TenantGroups { throw 'named groups must not go through the cached, scoped lookup' }
+
+            $Run = Invoke-Timer -Start { Start-TenantDynamicGroupOrchestrator -GroupId 'g1', 'g2' -TenantFilter 't1' } -Active "UpdateDynamicTenantGroups-$script:QueueId"
+
+            $Run.Calls.Count | Should -Be 1
+            $Run.Calls[0].AllowCollision | Should -BeTrue
+            @($script:Logs | Where-Object { $_.Sev -eq 'Error' }) | Should -BeNullOrEmpty
+        }
+
+        It 'hands the named groups and the tenant to the task, with a single label' {
+            Mock Start-CIPPOrchestrator { $script:Queued = $InputObject }
+
+            Start-TenantDynamicGroupOrchestrator -GroupId 'g1', 'g2' -TenantFilter 't1'
+
+            $script:Queued.Batch[0].Id | Should -Be @('g1', 'g2')
+            $script:Queued.Batch[0].TenantId | Should -Be 't1'
+            $script:Queued.Batch[0].Name | Should -BeOfType [string]
+        }
+
+        It 'throws when the run cannot be queued, so a caller does not report it as started' {
+            Mock Start-CIPPOrchestrator { throw 'queue down' }
+
+            { Start-TenantDynamicGroupOrchestrator -GroupId 'g1' } | Should -Throw '*queue down*'
+        }
+
         It 'starts a single-tenant domain analyser run while the all-tenants run is active' {
             $Run = Invoke-Timer -Start { Start-DomainOrchestrator -TenantFilter 'a.onmicrosoft.com' } -Active 'DomainAnalyser_Tenants'
 

@@ -23,13 +23,25 @@ function Invoke-ExecRunTenantGroupRule {
             })
     }
 
+    if (-not $GroupId) {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::BadRequest
+                Body       = @{ Results = 'groupId is required' }
+            })
+    }
+
     try {
         $GroupTable = Get-CippTable -tablename 'TenantGroups'
         $Group = Get-CIPPAzDataTableEntity @GroupTable -Filter "PartitionKey eq 'TenantGroup' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $GroupId)'"
 
-        if (-not $Group) { $Body = @{ Results = 'Group not found' } }
+        if (-not $Group) {
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::NotFound
+                    Body       = @{ Results = 'Group not found' }
+                })
+        }
 
-        $null = Start-TenantDynamicGroupOrchestrator -GroupId $GroupId
+        $null = Start-TenantDynamicGroupOrchestrator -GroupId $Group.RowKey
 
         $Result = "Dynamic rules executed successfully for group '$($Group.Name)'. Processing will continue in the background. Check the logbook for details."
         Write-LogMessage -API 'TenantGroups' -tenant 'Global' -headers $Request.Headers -message $Result -Sev 'Info'
