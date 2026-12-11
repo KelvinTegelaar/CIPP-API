@@ -24,54 +24,40 @@ function Get-CIPPTenantVariables {
         [switch]$IncludeGlobal
     )
 
-    try {
-        $ReplaceTable = Get-CIPPTable -tablename 'CippReplacemap'
-        $Variables = @{}
+    # A failed read throws instead of returning an empty map: no variables is an answer that dynamic
+    # group rules act on, and the caller keeps a tenant's membership when its variables cannot be read.
+    $ReplaceTable = Get-CIPPTable -tablename 'CippReplacemap'
+    $Variables = @{}
 
-        # Get tenant information to resolve both customerId and defaultDomainName
-        $Tenant = Get-Tenants -TenantFilter $TenantFilter
-        if (!$Tenant) {
-            Write-Warning "Tenant not found: $TenantFilter"
-            return $Variables
-        }
-
-        # Load global variables first if requested (lower priority)
-        if ($IncludeGlobal) {
-            $GlobalMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq 'AllTenants'"
-            if ($GlobalMap) {
-                foreach ($Var in $GlobalMap) {
-                    $Variables[$Var.RowKey] = @{
-                        Value       = $Var.Value
-                        Description = $Var.Description
-                        Scope       = 'Global'
-                    }
-                }
-            }
-        }
-
-        # Load tenant-specific variables (higher priority - will overwrite global)
-        # Try by customerId first
-        $TenantMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq '$($Tenant.customerId)'"
-
-        # If no results found by customerId, try by defaultDomainName
-        if (!$TenantMap) {
-            $TenantMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq '$($Tenant.defaultDomainName)'"
-        }
-
-        if ($TenantMap) {
-            foreach ($Var in $TenantMap) {
-                $Variables[$Var.RowKey] = @{
-                    Value       = $Var.Value
-                    Description = $Var.Description
-                    Scope       = 'Tenant'
-                }
-            }
-        }
-
-        return $Variables
-
-    } catch {
-        Write-LogMessage -API 'TenantGroups' -message "Failed to retrieve tenant variables for $TenantFilter : $($_.Exception.Message)" -sev Error
-        return @{}
+    $Tenant = Get-Tenants -TenantFilter $TenantFilter -ErrorAction Stop
+    if (!$Tenant) {
+        throw "Tenant not found: $TenantFilter"
     }
+
+    # Load global variables first if requested (lower priority)
+    if ($IncludeGlobal) {
+        foreach ($Var in (Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq 'AllTenants'" -ErrorAction Stop)) {
+            $Variables[$Var.RowKey] = @{
+                Value       = $Var.Value
+                Description = $Var.Description
+                Scope       = 'Global'
+            }
+        }
+    }
+
+    # Tenant-specific variables overwrite global ones. Rows are keyed by customerId, older ones by default domain.
+    $TenantMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq '$($Tenant.customerId)'" -ErrorAction Stop
+    if (!$TenantMap) {
+        $TenantMap = Get-CIPPAzDataTableEntity @ReplaceTable -Filter "PartitionKey eq '$($Tenant.defaultDomainName)'" -ErrorAction Stop
+    }
+
+    foreach ($Var in $TenantMap) {
+        $Variables[$Var.RowKey] = @{
+            Value       = $Var.Value
+            Description = $Var.Description
+            Scope       = 'Tenant'
+        }
+    }
+
+    return $Variables
 }

@@ -19,6 +19,7 @@ BeforeAll {
     function Clear-CippAccessScopeCache {}
     function Get-NormalizedError { param($Message) $Message }
     function Get-CippException { param($Exception) $Exception }
+    function Get-CIPPTenantVariables { param($TenantFilter, [switch]$IncludeGlobal) if ($TenantFilter -in $script:FailFetch) { throw 'table unavailable' }; @{} }
     function Get-CIPPTenantCapabilities {
         param($TenantFilter)
         if ($TenantFilter -in $script:FailFetch) { throw 'no token' }
@@ -106,6 +107,19 @@ Describe 'Update-CIPPDynamicTenantGroups' {
         $null = Update-CIPPDynamicTenantGroups
 
         $script:Added | Sort-Object | Should -Be $Expected
+    }
+
+    It 'keeps a member whose variables could not be read' {
+        $script:FailFetch = @('c1')
+        $script:Rows.TenantGroupMembers = @(
+            [pscustomobject]@{ RowKey = 'gV-c1'; GroupId = 'gV'; customerId = 'c1' }
+            [pscustomobject]@{ RowKey = 'gV-c2'; GroupId = 'gV'; customerId = 'c2' }
+        )
+        $script:Rows.TenantGroups = @([pscustomobject]@{ RowKey = 'gV'; Name = 'V'; DynamicRules = '[{"property":"customVariable","operator":"eq","value":{"variableName":"intune","value":"true"}}]' })
+
+        $null = Update-CIPPDynamicTenantGroups
+
+        $script:Removed | Should -Be @('gV-c2')
     }
 
     It 'leaves membership alone when one of the rules is invalid' {
