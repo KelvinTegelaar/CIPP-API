@@ -102,6 +102,7 @@ Describe 'New-CIPPRestoreTask item selection' {
     }
 
     It 'brings an anti-spam policy''s rule along with it' {
+        Mock New-ExoRequest { [pscustomobject]@{ Identity = 'Default'; IsDefault = $true } } -ParameterFilter { $cmdlet -eq 'Get-HostedContentFilterPolicy' }
         $null = Invoke-Restore -Task 'antispam' -Items @('Strict')
         Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'New-HostedContentFilterPolicy' -and $cmdparams.Name -eq 'Strict' }
         Should -Invoke New-ExoRequest -Times 0 -Exactly -ParameterFilter { $cmdlet -eq 'New-HostedContentFilterPolicy' -and $cmdparams.Name -eq 'Default' }

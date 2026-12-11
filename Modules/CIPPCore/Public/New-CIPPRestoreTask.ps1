@@ -358,12 +358,15 @@ function New-CIPPRestoreTask {
                 if ($BackupConfig -is [string]) { $BackupConfig = $BackupConfig | ConvertFrom-Json }
                 $BackupPolicies = $BackupConfig.policies
                 $BackupRules = $BackupConfig.rules
-                $CurrentPolicies = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-HostedContentFilterPolicy' | Select-Object * -ExcludeProperty *odata*, *data.type*
-                $CurrentRules = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-HostedContentFilterRule' | Select-Object * -ExcludeProperty *odata*, *data.type*
+                $CurrentPolicies = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-HostedContentFilterPolicy' -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+                if (-not $CurrentPolicies.Identity) { throw 'Exchange returned no policies. The default policy should always be present.' }
+                $CurrentRules = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-HostedContentFilterRule' -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+                if ($null -ne $CurrentRules -and -not $CurrentRules.Identity) { throw 'Exchange returned a response without rule identities.' }
             } catch {
                 $ErrorMessage = Get-CippException -Exception $_
                 $RestoreData.Add("Could not obtain Anti-Spam Configuration: $($ErrorMessage.NormalizedError) ")
                 Write-LogMessage -Headers $Headers -API $APINAME -message "Could not obtain Anti-Spam Configuration: $($ErrorMessage.NormalizedError) " -Sev 'Error' -LogData $ErrorMessage
+                return $RestoreData
             }
 
             $policyparams = @(
@@ -437,6 +440,7 @@ function New-CIPPRestoreTask {
                 'SentToMemberOf'
             )
 
+            $FailedPolicies = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($policy in $BackupPolicies) {
                 try {
                     if ($policy.Identity -in $CurrentPolicies.Identity) {
@@ -448,7 +452,7 @@ function New-CIPPRestoreTask {
                             foreach ($param in $policyparams) {
                                 if ($policy.PSObject.Properties[$param]) {
                                     if ($param -eq 'IntraOrgFilterState' -and $policy.$param -eq 'Default') {
-                                        $cmdparams[$param] = 'HighConfidencePhish'
+                                        if ('Default' -notin $CurrentPolicies.Where({ $_.Identity -eq $policy.Identity }).IntraOrgFilterState) { $cmdparams[$param] = 'HighConfidencePhish' }
                                     } else {
                                         $cmdparams[$param] = $policy.$param
                                     }
@@ -459,7 +463,8 @@ function New-CIPPRestoreTask {
 
                             Write-LogMessage -message "Restored $($policy.Identity) from backup" -Sev 'Info'
                             $restorationStats['AntiSpam'].success++
-                            $RestoreData.Add("Restored $($policy.Identity) from backup.")
+                            $IntraOrgNote = if ($policy.IntraOrgFilterState -eq 'Default' -and $cmdparams.IntraOrgFilterState) { ' Intra-organisation filtering was set to High confidence phishing, because Microsoft does not accept Default on a policy that has been changed. Default currently means the same.' }
+                            $RestoreData.Add("Restored $($policy.Identity) from backup.$IntraOrgNote")
                         }
                     } else {
                         $cmdparams = @{
@@ -467,12 +472,8 @@ function New-CIPPRestoreTask {
                         }
 
                         foreach ($param in $policyparams) {
-                            if ($policy.PSObject.Properties[$param]) {
-                                if ($param -eq 'IntraOrgFilterState' -and $policy.$param -eq 'Default') {
-                                    $cmdparams[$param] = 'HighConfidencePhish'
-                                } else {
-                                    $cmdparams[$param] = $policy.$param
-                                }
+                            if ($policy.PSObject.Properties[$param] -and ($param -ne 'IntraOrgFilterState' -or $policy.$param -ne 'Default')) {
+                                $cmdparams[$param] = $policy.$param
                             }
                         }
 
@@ -483,6 +484,8 @@ function New-CIPPRestoreTask {
                         $RestoreData.Add("Restored $($policy.Identity) from backup.")
                     }
                 } catch {
+                    $null = $FailedPolicies.Add($policy.Identity)
+                    $null = $FailedPolicies.Add($policy.Name)
                     $restorationStats['AntiSpam'].failed++
                     $ErrorMessage = Get-CippException -Exception $_
                     $RestoreData.Add("Could not restore Anti-spam policy $($policy.Identity) : $($ErrorMessage.NormalizedError) ")
@@ -490,8 +493,13 @@ function New-CIPPRestoreTask {
                 }
             }
 
-            foreach ($rule in $BackupRules) {
+            $RuleCount = $CurrentRules.Count
+            $RestoredRules = [System.Collections.Generic.List[hashtable]]::new()
+            foreach ($rule in ($BackupRules | Sort-Object -Property Priority)) {
                 try {
+                    if ($rule.State -eq 'Enabled' -and $FailedPolicies.Contains($rule.HostedContentFilterPolicy)) {
+                        throw "The linked policy $($rule.HostedContentFilterPolicy) could not be restored."
+                    }
                     if ($rule.Identity -in $CurrentRules.Identity) {
                         if ($overwrite) {
                             $cmdparams = @{
@@ -502,17 +510,26 @@ function New-CIPPRestoreTask {
                                 if ($rule.PSObject.Properties[$param]) {
                                     if ($param -eq 'Enabled') {
                                         $cmdparams[$param] = if ($rule.State -eq 'Enabled') { $true } else { $false }
-                                    } else {
+                                    } elseif ($param -ne 'HostedContentFilterPolicy' -or $rule.$param -notin $CurrentRules.Where({ $_.Identity -eq $rule.Identity }).HostedContentFilterPolicy) {
                                         $cmdparams[$param] = $rule.$param
                                     }
                                 }
                             }
 
+                            if ($cmdparams.Priority -gt $RuleCount - 1) { $cmdparams.Priority = $RuleCount - 1 }
+                            $ChangeState = $rule.State -and $rule.State -notin $CurrentRules.Where({ $_.Identity -eq $rule.Identity }).State
+                            if ($ChangeState -and $rule.State -eq 'Disabled') {
+                                $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'Disable-HostedContentFilterRule' -cmdparams @{ Identity = $rule.Identity } -UseSystemMailbox $true
+                            }
                             $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'Set-HostedContentFilterRule' -cmdparams $cmdparams -UseSystemMailbox $true
+                            if ($ChangeState -and $rule.State -eq 'Enabled') {
+                                $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'Enable-HostedContentFilterRule' -cmdparams @{ Identity = $rule.Identity } -UseSystemMailbox $true
+                            }
 
                             Write-LogMessage -message "Restored $($rule.Identity) from backup" -Sev 'Info'
                             $restorationStats['AntiSpam'].success++
-                            $RestoreData.Add("Restored $($rule.Identity) from backup.")
+                            $RestoredRules.Add(@{ Line = $RestoreData.Count; Identity = $rule.Identity; Priority = $rule.Priority })
+                            $RestoreData.Add("Restored anti-spam rule $($rule.Identity) from backup.")
                         }
                     } else {
                         $cmdparams = @{
@@ -520,7 +537,7 @@ function New-CIPPRestoreTask {
                         }
 
                         foreach ($param in $ruleparams) {
-                            if ($rule.PSObject.Properties[$param]) {
+                            if ($rule.PSObject.Properties[$param] -or ($param -eq 'Enabled' -and $rule.State)) {
                                 if ($param -eq 'Enabled') {
                                     $cmdparams[$param] = if ($rule.State -eq 'Enabled') { $true } else { $false }
                                 } else {
@@ -529,17 +546,37 @@ function New-CIPPRestoreTask {
                             }
                         }
 
+                        if ($cmdparams.Priority -gt $RuleCount) { $cmdparams.Priority = $RuleCount }
                         $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'New-HostedContentFilterRule' -cmdparams $cmdparams -UseSystemMailbox $true
+                        $RuleCount++
 
                         Write-LogMessage -message "Restored $($rule.Identity) from backup" -Sev 'Info'
                         $restorationStats['AntiSpam'].success++
-                        $RestoreData.Add("Restored $($rule.Identity) from backup.")
+                        $RestoredRules.Add(@{ Line = $RestoreData.Count; Identity = $rule.Identity; Priority = $rule.Priority })
+                        $RestoreData.Add("Restored anti-spam rule $($rule.Identity) from backup.")
                     }
                 } catch {
                     $restorationStats['AntiSpam'].failed++
                     $ErrorMessage = Get-CippException -Exception $_
                     $RestoreData.Add("Could not restore Anti-spam rule $($rule.Identity) : $($ErrorMessage.NormalizedError) ")
                     Write-LogMessage -Headers $Headers -API $APINAME -message "Could not restore Anti-spam rule $($rule.Identity) : $($ErrorMessage.NormalizedError) " -Sev 'Error' -LogData $ErrorMessage
+                }
+            }
+
+            if ($RestoredRules.Count -gt 0) {
+                $FinalPriority = @{}
+                try {
+                    foreach ($Live in (New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-HostedContentFilterRule' -ErrorAction Stop)) {
+                        $FinalPriority[$Live.Identity] = $Live.Priority
+                    }
+                } catch {
+                    $ErrorMessage = Get-CippException -Exception $_
+                    Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message "Could not read Anti-spam rules after the restore: $($ErrorMessage.NormalizedError) " -Sev 'Warning' -LogData $ErrorMessage
+                }
+                foreach ($Restored in $RestoredRules) {
+                    $Final = $FinalPriority[$Restored.Identity]
+                    $Note = if ($null -eq $Final) { ' Its final priority could not be confirmed.' } elseif ($null -ne $Restored.Priority -and $Final -ne $Restored.Priority) { " It is at priority $Final; the backup had priority $($Restored.Priority), because other rules were not part of this restore or the tenant has fewer rules now." }
+                    if ($Note) { $RestoreData[$Restored.Line] = "$($RestoreData[$Restored.Line])$Note" }
                 }
             }
         }
@@ -550,12 +587,15 @@ function New-CIPPRestoreTask {
                 if ($BackupConfig -is [string]) { $BackupConfig = $BackupConfig | ConvertFrom-Json }
                 $BackupPolicies = $BackupConfig.policies
                 $BackupRules = $BackupConfig.rules
-                $CurrentPolicies = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-AntiPhishPolicy' | Select-Object * -ExcludeProperty *odata*, *data.type*
-                $CurrentRules = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-AntiPhishRule' | Select-Object * -ExcludeProperty *odata*, *data.type*
+                $CurrentPolicies = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-AntiPhishPolicy' -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+                if (-not $CurrentPolicies.Identity) { throw 'Exchange returned no policies. The default policy should always be present.' }
+                $CurrentRules = New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-AntiPhishRule' -ErrorAction Stop | Select-Object * -ExcludeProperty *odata*, *data.type*
+                if ($null -ne $CurrentRules -and -not $CurrentRules.Identity) { throw 'Exchange returned a response without rule identities.' }
             } catch {
                 $ErrorMessage = Get-CippException -Exception $_
                 $RestoreData.Add("Could not obtain Anti-Phishing Configuration: $($ErrorMessage.NormalizedError) ")
                 Write-LogMessage -Headers $Headers -API $APINAME -message "Could not obtain Anti-Phishing Configuration: $($ErrorMessage.NormalizedError) " -Sev 'Error' -LogData $ErrorMessage
+                return $RestoreData
             }
 
             $policyparams = @(
@@ -609,6 +649,7 @@ function New-CIPPRestoreTask {
                 'SentToMemberOf'
             )
 
+            $FailedPolicies = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($policy in $BackupPolicies) {
                 try {
                     if ($policy.Identity -in $CurrentPolicies.Identity) {
@@ -647,6 +688,8 @@ function New-CIPPRestoreTask {
                         $RestoreData.Add("Restored $($policy.Identity) from backup.")
                     }
                 } catch {
+                    $null = $FailedPolicies.Add($policy.Identity)
+                    $null = $FailedPolicies.Add($policy.Name)
                     $restorationStats['AntiPhishing'].failed++
                     $ErrorMessage = Get-CippException -Exception $_
                     $RestoreData.Add("Could not restore Anti-phishing policy $($policy.Identity) : $($ErrorMessage.NormalizedError) ")
@@ -654,8 +697,13 @@ function New-CIPPRestoreTask {
                 }
             }
 
-            foreach ($rule in $BackupRules) {
+            $RuleCount = $CurrentRules.Count
+            $RestoredRules = [System.Collections.Generic.List[hashtable]]::new()
+            foreach ($rule in ($BackupRules | Sort-Object -Property Priority)) {
                 try {
+                    if ($rule.State -eq 'Enabled' -and $FailedPolicies.Contains($rule.AntiPhishPolicy)) {
+                        throw "The linked policy $($rule.AntiPhishPolicy) could not be restored."
+                    }
                     if ($rule.Identity -in $CurrentRules.Identity) {
                         if ($overwrite) {
                             $cmdparams = @{
@@ -666,17 +714,26 @@ function New-CIPPRestoreTask {
                                 if ($rule.PSObject.Properties[$param]) {
                                     if ($param -eq 'Enabled') {
                                         $cmdparams[$param] = if ($rule.State -eq 'Enabled') { $true } else { $false }
-                                    } else {
+                                    } elseif ($param -ne 'AntiPhishPolicy' -or $rule.$param -notin $CurrentRules.Where({ $_.Identity -eq $rule.Identity }).AntiPhishPolicy) {
                                         $cmdparams[$param] = $rule.$param
                                     }
                                 }
                             }
 
+                            if ($cmdparams.Priority -gt $RuleCount - 1) { $cmdparams.Priority = $RuleCount - 1 }
+                            $ChangeState = $rule.State -and $rule.State -notin $CurrentRules.Where({ $_.Identity -eq $rule.Identity }).State
+                            if ($ChangeState -and $rule.State -eq 'Disabled') {
+                                $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'Disable-AntiPhishRule' -cmdparams @{ Identity = $rule.Identity } -UseSystemMailbox $true
+                            }
                             $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'Set-AntiPhishRule' -cmdparams $cmdparams -UseSystemMailbox $true
+                            if ($ChangeState -and $rule.State -eq 'Enabled') {
+                                $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'Enable-AntiPhishRule' -cmdparams @{ Identity = $rule.Identity } -UseSystemMailbox $true
+                            }
 
                             Write-LogMessage -message "Restored $($rule.Identity) from backup" -Sev 'Info'
                             $restorationStats['AntiPhishing'].success++
-                            $RestoreData.Add("Restored $($rule.Identity) from backup.")
+                            $RestoredRules.Add(@{ Line = $RestoreData.Count; Identity = $rule.Identity; Priority = $rule.Priority })
+                            $RestoreData.Add("Restored anti-phishing rule $($rule.Identity) from backup.")
                         }
                     } else {
                         $cmdparams = @{
@@ -684,7 +741,7 @@ function New-CIPPRestoreTask {
                         }
 
                         foreach ($param in $ruleparams) {
-                            if ($rule.PSObject.Properties[$param]) {
+                            if ($rule.PSObject.Properties[$param] -or ($param -eq 'Enabled' -and $rule.State)) {
                                 if ($param -eq 'Enabled') {
                                     $cmdparams[$param] = if ($rule.State -eq 'Enabled') { $true } else { $false }
                                 } else {
@@ -693,17 +750,37 @@ function New-CIPPRestoreTask {
                             }
                         }
 
+                        if ($cmdparams.Priority -gt $RuleCount) { $cmdparams.Priority = $RuleCount }
                         $null = New-ExoRequest -TenantId $Tenantfilter -cmdlet 'New-AntiPhishRule' -cmdparams $cmdparams -UseSystemMailbox $true
+                        $RuleCount++
 
                         Write-LogMessage -message "Restored $($rule.Identity) from backup" -Sev 'Info'
                         $restorationStats['AntiPhishing'].success++
-                        $RestoreData.Add("Restored $($rule.Identity) from backup.")
+                        $RestoredRules.Add(@{ Line = $RestoreData.Count; Identity = $rule.Identity; Priority = $rule.Priority })
+                        $RestoreData.Add("Restored anti-phishing rule $($rule.Identity) from backup.")
                     }
                 } catch {
                     $restorationStats['AntiPhishing'].failed++
                     $ErrorMessage = Get-CippException -Exception $_
                     $RestoreData.Add("Could not restore Anti-phishing rule $($rule.Identity) : $($ErrorMessage.NormalizedError) ")
                     Write-LogMessage -Headers $Headers -API $APINAME -message "Could not restore Anti-phishing rule $($rule.Identity) : $($ErrorMessage.NormalizedError) " -Sev 'Error' -LogData $ErrorMessage
+                }
+            }
+
+            if ($RestoredRules.Count -gt 0) {
+                $FinalPriority = @{}
+                try {
+                    foreach ($Live in (New-ExoRequest -tenantid $Tenantfilter -cmdlet 'Get-AntiPhishRule' -ErrorAction Stop)) {
+                        $FinalPriority[$Live.Identity] = $Live.Priority
+                    }
+                } catch {
+                    $ErrorMessage = Get-CippException -Exception $_
+                    Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message "Could not read Anti-phishing rules after the restore: $($ErrorMessage.NormalizedError) " -Sev 'Warning' -LogData $ErrorMessage
+                }
+                foreach ($Restored in $RestoredRules) {
+                    $Final = $FinalPriority[$Restored.Identity]
+                    $Note = if ($null -eq $Final) { ' Its final priority could not be confirmed.' } elseif ($null -ne $Restored.Priority -and $Final -ne $Restored.Priority) { " It is at priority $Final; the backup had priority $($Restored.Priority), because other rules were not part of this restore or the tenant has fewer rules now." }
+                    if ($Note) { $RestoreData[$Restored.Line] = "$($RestoreData[$Restored.Line])$Note" }
                 }
             }
         }
