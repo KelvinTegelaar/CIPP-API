@@ -41,7 +41,7 @@ BeforeAll {
     }
 
     . (Join-Path $Modules 'CIPPCore/Public/GraphHelper/New-ExoRequest.ps1')
-    foreach ($File in 'Get-CIPPSensitivityLabelField', 'ConvertTo-CIPPSensitivityLabelParams', 'Format-CIPPCompliancePolicyParams', 'ConvertTo-CIPPExoHashtable', 'Set-CIPPSensitivityLabel', 'Compare-CIPPDlpCompliancePolicy', 'ConvertFrom-CIPPDlpTemplateEntity', 'Resolve-CIPPDlpTemplate') {
+    foreach ($File in 'Get-CIPPSensitivityLabelField', 'ConvertTo-CIPPSensitivityLabelParams', 'Format-CIPPCompliancePolicyParams', 'ConvertTo-CIPPExoHashtable', 'Set-CIPPSensitivityLabel', 'Compare-CIPPDlpCompliancePolicy', 'ConvertFrom-CIPPDlpTemplateEntity', 'Resolve-CIPPDlpTemplate', 'Get-CIPPDlpTemplateRequirement') {
         . (Join-Path $Modules "CIPPCore/Public/$File.ps1")
     }
     . (Join-Path $Security 'Compliance-DLP/Invoke-RemoveDlpCompliancePolicy.ps1')
