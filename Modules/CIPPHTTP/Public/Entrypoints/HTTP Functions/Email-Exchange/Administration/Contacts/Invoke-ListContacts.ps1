@@ -1,11 +1,11 @@
 function Invoke-ListContacts {
     <#
     .FUNCTIONALITY
-        Entrypoint
+        Entrypoint,TenantGroup
     .ROLE
         Exchange.Contact.Read
     .DESCRIPTION
-        Lists Exchange Online mail contacts for a tenant, with optional filtering by contact ID for detailed view.
+        Lists Exchange Online mail contacts for a tenant, with optional filtering by contact ID for detailed view. Supports UseReportDB=true to read the reporting database cache; AllTenants always reads the cache.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -13,6 +13,8 @@ function Invoke-ListContacts {
     # Get query parameters
     $TenantFilter = $Request.Query.tenantFilter
     $ContactID = $Request.Query.id
+    # Serve from the reporting database cache instead of live Exchange. Required for AllTenants.
+    $UseReportDB = $Request.Query.UseReportDB -eq $true
 
     # Early validation and exit
     if (-not $TenantFilter) {
@@ -101,6 +103,39 @@ function Invoke-ListContacts {
 
             $ContactResponse = ConvertTo-ContactObject -Contact $Contact -MailContact $MailContact
 
+        } elseif ($TenantFilter -eq 'AllTenants' -or $UseReportDB) {
+            $ReadContacts = {
+                param($Tenant)
+                $Rows = @(Get-CIPPDbItem -TenantFilter $Tenant -Type 'ExoMailContacts')
+                if ($Rows.Count -eq 0) {
+                    throw [System.Management.Automation.ItemNotFoundException]::new("No contacts cached for $Tenant. Sync the report data first.")
+                }
+                foreach ($Row in $Rows) {
+                    if ($Row.RowKey -eq 'ExoMailContacts-Count') { continue }
+                    try { [CIPP.CippJson]::ConvertFromJson($Row.Data, $null) } catch { continue }
+                }
+            }
+            if ($Request.Query.manualPagination -eq $true) {
+                # Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.
+                $PageSize = $Request.Query.PageSize -as [int]
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::OK
+                        # Continuation token from the previous page's Metadata.nextLink; opaque to callers.
+                        Body       = Get-CIPPReportPage -TenantFilter $TenantFilter -Type 'ExoMailContacts' -PageSize $PageSize -ContinuationToken $Request.Query.nextLink -Report $ReadContacts
+                    })
+            }
+            $ContactResponse = @(if ($TenantFilter -eq 'AllTenants') {
+                    $ByTenant = Get-CIPPDbItem -TenantFilter $TenantFilter -Type 'ExoMailContacts' -ByTenant
+                    foreach ($Tenant in $ByTenant.Keys) {
+                        foreach ($Row in $ByTenant[$Tenant]) {
+                            $Contact = try { [CIPP.CippJson]::ConvertFromJson($Row.Data, $null) } catch { continue }
+                            $Contact.PSObject.Properties.Add([psnoteproperty]::new('Tenant', $Tenant))
+                            $Contact
+                        }
+                    }
+                } else {
+                    & $ReadContacts $TenantFilter
+                })
         } else {
             # Get all contacts - simplified approach
             Write-Information 'Getting all contacts'
@@ -129,7 +164,7 @@ function Invoke-ListContacts {
 
     } catch {
         $ErrorMessage = Get-NormalizedError -Message $_.Exception.Message
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
         $ContactResponse = $ErrorMessage
         Write-Information "Error in ListContacts: $ErrorMessage"
     }

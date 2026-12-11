@@ -56073,7 +56073,7 @@
         "tags": [
           "Email-Exchange > Administration > Contacts"
         ],
-        "description": "Lists Exchange Online mail contacts for a tenant, with optional filtering by contact ID for detailed view.",
+        "description": "Lists Exchange Online mail contacts for a tenant, with optional filtering by contact ID for detailed view. Supports UseReportDB=true to read the reporting database cache; AllTenants always reads the cache.",
         "parameters": [
           {
             "name": "id",
@@ -56084,7 +56084,51 @@
             }
           },
           {
-            "$ref": "#/components/parameters/tenantFilter"
+            "name": "manualPagination",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "nextLink",
+            "in": "query",
+            "description": "Continuation token from the previous page's Metadata.nextLink; opaque to callers.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "description": "Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tenantFilter",
+            "in": "query",
+            "description": "Target tenant: the tenant's default domain, its tenant ID, or 'AllTenants'. Required unless tenantGroup is sent instead; never send both.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/tenantGroup"
+          },
+          {
+            "name": "UseReportDB",
+            "in": "query",
+            "description": "Serve from the reporting database cache instead of live Exchange. Required for AllTenants.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -56141,9 +56185,6 @@
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
-          },
-          "500": {
-            "description": "Internal server error"
           }
         },
         "security": [
@@ -56151,7 +56192,8 @@
             "bearerAuth": []
           }
         ],
-        "x-cipp-role": "Exchange.Contact.Read"
+        "x-cipp-role": "Exchange.Contact.Read",
+        "x-cipp-tenant-group": true
       }
     },
     "/api/ListContactTemplates": {
