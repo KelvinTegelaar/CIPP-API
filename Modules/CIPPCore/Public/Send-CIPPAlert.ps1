@@ -94,7 +94,7 @@ function Send-CIPPAlert {
         try {
             if ($Config.email -like '*@*' -or $altEmail -like '*@*') {
                 $Recipients = if ($AltEmail) {
-                    [pscustomobject]@{EmailAddress = @{Address = $AltEmail } }
+                    foreach ($Address in ($AltEmail -split '[,;]').Trim()) { if ($Address) { [pscustomobject]@{EmailAddress = @{Address = $Address } } } }
                 } else {
                     $Config.email.split($(if ($Config.email -like '*,*') { ',' } else { ';' })).trim() | ForEach-Object {
                         if ($_ -like '*@*') {
