@@ -8996,6 +8996,9 @@
                   "displayName": {
                     "type": "string"
                   },
+                  "enableArchive": {
+                    "type": "boolean"
+                  },
                   "givenName": {
                     "type": "string",
                     "description": "User fields"
@@ -9014,6 +9017,17 @@
                   },
                   "licenses": {
                     "type": "string"
+                  },
+                  "mailboxLocale": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/LabelValue"
+                      }
+                    ],
+                    "description": "Mailbox and OneDrive setup defaults for the onboarding wizard"
+                  },
+                  "mailboxTimeZone": {
+                    "$ref": "#/components/schemas/LabelValue"
                   },
                   "mobilePhone": {
                     "type": "string",
@@ -9036,6 +9050,9 @@
                   },
                   "primDomain": {
                     "$ref": "#/components/schemas/LabelValue"
+                  },
+                  "provisionOneDrive": {
+                    "type": "boolean"
                   },
                   "removeLicenses": {
                     "type": "string"
@@ -9100,6 +9117,18 @@
                   },
                   "usernameSpaceReplacement": {
                     "type": "string"
+                  },
+                  "workDays": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/LabelValue"
+                    }
+                  },
+                  "workHoursEnd": {
+                    "$ref": "#/components/schemas/LabelValue"
+                  },
+                  "workHoursStart": {
+                    "$ref": "#/components/schemas/LabelValue"
                   }
                 },
                 "required": [
@@ -22391,8 +22420,7 @@
                     "type": "string"
                   },
                   "DaysAfterRenewal": {
-                    "type": "string",
-                    "description": "Committed (NCE) subscriptions can only be decreased in the first seven days of a new term, so the task must run just AFTER the renewal date, never before it. Clamp to 1-6 days so it always lands inside that window while giving Sherweb a day to process the renewal."
+                    "type": "string"
                   },
                   "Quantity": {
                     "type": "string"
@@ -31019,50 +31047,16 @@
                   "Action": {
                     "type": "string"
                   },
-                  "ApprovalTenants": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "label": {
-                          "type": "string",
-                          "description": "Tenants or tenant groups where approval applies; none selected means every tenant"
-                        },
-                        "type": {
-                          "type": "string",
-                          "description": "Tenants or tenant groups where approval applies; none selected means every tenant"
-                        },
-                        "value": {
-                          "type": "string",
-                          "description": "Tenants or tenant groups where approval applies; none selected means every tenant"
-                        }
-                      }
-                    },
-                    "description": "Tenants or tenant groups where approval applies; none selected means every tenant"
-                  },
-                  "ApprovalTriggerRoles": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/LabelValue"
-                    },
-                    "description": "Roles that need approval; none selected means every JIT Admin request needs approval"
-                  },
-                  "ApproverRoles": {
-                    "allOf": [
-                      {
-                        "$ref": "#/components/schemas/LabelValue"
-                      }
-                    ],
-                    "description": "CIPP roles whose users can approve requests"
+                  "ApprovalRules": {
+                    "type": "string",
+                    "description": "Ordered approval rules; when several match a request, the one needing the most approvals applies"
                   },
                   "MaxDuration": {
                     "$ref": "#/components/schemas/LabelValue"
                   },
                   "RequireApproval": {
-                    "type": "boolean"
-                  },
-                  "RequiredApprovals": {
-                    "type": "integer"
+                    "type": "boolean",
+                    "description": "Approval is only changed when the request carries it, so a duration-only save leaves the rules alone"
                   }
                 }
               }
@@ -35866,6 +35860,9 @@
                     ],
                     "description": "The partner to offboard from: explicit selection, else the tenant's owning partner."
                   },
+                  "RemoveCrossTenantPartner": {
+                    "type": "boolean"
+                  },
                   "RemoveCSPGuestUsers": {
                     "type": "boolean"
                   },
@@ -36131,6 +36128,9 @@
                       }
                     },
                     "description": "Scheduled: when enabled, date must be a valid Unix timestamp"
+                  },
+                  "SherwebDecrease": {
+                    "type": "boolean"
                   },
                   "StepIndex": {
                     "type": "integer",
@@ -36422,7 +36422,7 @@
         "tags": [
           "Identity > Administration > Users"
         ],
-        "description": "Runs the user onboarding wizard for a returning user: one scheduled onboarding job that applies\nthe selected fixes, immediately or at the scheduled time, reporting live progress under one job\nid. Action=Rerun queues an existing onboarding task again; Action=RerunStep queues one step of\nit, reported to the same progress row.",
+        "description": "Runs the user onboarding wizard for a new or returning user: one scheduled onboarding job that applies\nthe selected fixes, immediately or at the scheduled time, reporting live progress under one job\nid. A CreateUser fix creates the user first, from the Add User form's values in Params.User,\nand the other fixes follow 15 minutes later. Action=Rerun queues an existing onboarding task again; Action=RerunStep queues one step of\nit, reported to the same progress row.",
         "requestBody": {
           "required": true,
           "content": {
@@ -44171,6 +44171,80 @@
           },
           "400": {
             "description": "Bad request - missing required field or invalid input"
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing bearer token"
+          },
+          "403": {
+            "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-cipp-role": "Exchange.Mailbox.ReadWrite"
+      }
+    },
+    "/api/ExecSetMailboxWorkingHours": {
+      "post": {
+        "summary": "ExecSetMailboxWorkingHours",
+        "operationId": "ExecSetMailboxWorkingHours",
+        "tags": [
+          "Email-Exchange > Administration"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "Days": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/LabelValue"
+                    },
+                    "description": "Pickers send either the value or the whole option."
+                  },
+                  "EndTime": {
+                    "$ref": "#/components/schemas/LabelValue"
+                  },
+                  "StartTime": {
+                    "$ref": "#/components/schemas/LabelValue"
+                  },
+                  "tenantFilter": {
+                    "type": "string"
+                  },
+                  "TimeZone": {
+                    "$ref": "#/components/schemas/LabelValue"
+                  },
+                  "user": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tenantFilter",
+                  "user"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardResults"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
@@ -70524,7 +70598,7 @@
         "tags": [
           "Tenant > Conditional"
         ],
-        "description": "Lists Conditional Access named locations (IP ranges and country-based locations) configured in a tenant. AllTenants reads the cached named locations from the reporting database, one row per location with its Tenant.",
+        "description": "Lists Conditional Access named locations (IP ranges and country-based locations) configured in a tenant. AllTenants reads the cached named locations from the reporting database, one row per location with its Tenant. Each location carries isUsed and usedByPolicies: whether any Conditional Access policy includes or excludes it, and the names of those policies. The special values All and AllTrusted in a policy are not counted as using a specific location.",
         "parameters": [
           {
             "name": "TenantFilter",
@@ -70548,31 +70622,8 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "description": "Derived from the Microsoft Graph entity it queries, and the fields the endpoint selects onto each record, and the columns the CIPP UI renders. This endpoint returns the Graph response as-is without selecting fields, so these are the properties the entity CAN carry (x-cipp-field-source: graph-entity) rather than a proven projection - Graph returns a default subset unless asked otherwise.",
+                    "description": "Derived from the columns the CIPP UI renders. The response may carry more; these are the ones known to exist.",
                     "properties": {
-                      "createdDateTime": {
-                        "type": "string",
-                        "x-cipp-field-source": "graph-entity"
-                      },
-                      "deletedDateTime": {
-                        "type": "string",
-                        "x-cipp-field-source": "graph-entity"
-                      },
-                      "displayName": {
-                        "type": "string",
-                        "x-cipp-field-source": "graph-entity"
-                      },
-                      "id": {
-                        "type": "string",
-                        "x-cipp-field-source": "graph-entity"
-                      },
-                      "modifiedDateTime": {
-                        "type": "string",
-                        "x-cipp-field-source": "graph-entity"
-                      },
-                      "rangeOrLocation": {
-                        "x-cipp-field-source": "backend"
-                      },
                       "Tenant": {
                         "x-cipp-field-source": "frontend"
                       }
@@ -71491,6 +71542,9 @@
                         "x-cipp-field-source": "backend"
                       },
                       "Recipients": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "RetryOf": {
                         "x-cipp-field-source": "backend"
                       },
                       "RootItemCount": {
@@ -81762,6 +81816,9 @@
                       "IsReplyAllTheDefaultResponse": {
                         "x-cipp-field-source": "backend"
                       },
+                      "Language": {
+                        "x-cipp-field-source": "backend"
+                      },
                       "LicensedForLitigationHold": {
                         "x-cipp-field-source": "backend"
                       },
@@ -81775,6 +81832,9 @@
                         "x-cipp-field-source": "backend"
                       },
                       "LitigationHoldEnabled": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "Locale": {
                         "x-cipp-field-source": "backend"
                       },
                       "MailSendUndoInterval": {
@@ -81811,6 +81871,9 @@
                         "type": "string",
                         "x-cipp-field-source": "storage"
                       },
+                      "TimeZone": {
+                        "x-cipp-field-source": "backend"
+                      },
                       "Type": {
                         "x-cipp-field-source": "storage"
                       },
@@ -81818,6 +81881,18 @@
                         "x-cipp-field-source": "backend"
                       },
                       "WhenSoftDeleted": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "WorkDays": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "WorkingHoursEnd": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "WorkingHoursStart": {
+                        "x-cipp-field-source": "backend"
+                      },
+                      "WorkingHoursTimeZone": {
                         "x-cipp-field-source": "backend"
                       }
                     }
