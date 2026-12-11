@@ -59,17 +59,13 @@
     "NotifyOutboundSpamRecipients": [
       "%OutboundSpamContact%"
     ],
-    "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%"
+    "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%",
+    "BccSuspiciousOutboundAdditionalRecipients": "%BccSuspiciousOutboundContact%"
   },
   "read": {
-    "cacheType": "ExoHostedOutboundSpamFilterPolicy",
-    "filter": [
-      {
-        "property": "Name",
-        "value": "Default"
-      }
-    ]
+    "cacheType": "ExoHostedOutboundSpamFilterPolicy"
   },
+  "prepare": "Get-CIPPBaselineOutBoundSpamAlertState",
   "remediate": {
     "executor": "ExoRequest",
     "cmdlets": [
@@ -80,7 +76,7 @@
           "NotifyOutboundSpam": "%NotifyOutboundSpam%",
           "NotifyOutboundSpamRecipients": "%OutboundSpamContact%",
           "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%",
-          "BccSuspiciousOutboundAdditionalRecipients": "%BccSuspiciousOutboundContact%"
+          "BccSuspiciousOutboundAdditionalRecipients": "%BccRecipientsEdit%"
         }
       }
     ]

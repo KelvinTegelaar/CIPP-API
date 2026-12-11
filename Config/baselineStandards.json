@@ -12396,7 +12396,8 @@
       "NotifyOutboundSpamRecipients": [
         "%OutboundSpamContact%"
       ],
-      "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%"
+      "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%",
+      "BccSuspiciousOutboundAdditionalRecipients": "%BccSuspiciousOutboundContact%"
     },
     "addedComponent": [
       {
