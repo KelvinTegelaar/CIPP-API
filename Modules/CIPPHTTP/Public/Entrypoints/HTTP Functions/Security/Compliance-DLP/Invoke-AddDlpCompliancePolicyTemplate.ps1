@@ -97,6 +97,15 @@ Function Invoke-AddDlpCompliancePolicyTemplate {
                     }
                 }
             }
+            if ($null -eq $ByAddress) {
+                $UnverifiedFields = @(foreach ($Location in $Fields.BindingWorkloads.Keys) {
+                        foreach ($Field in @($Location, "$($Location)Exception")) {
+                            if ($Clean.ContainsKey($Field)) { $Field }
+                        }
+                    })
+                if ($UnverifiedFields.Count -eq 0) { $UnverifiedFields = @('Teams or device scope') }
+                foreach ($Field in $UnverifiedFields) { $Dropped.Add("policy: $Field (sign-in name or email address missing)") }
+            }
             foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $Source -Carried $Fields.PolicyLookup -Copilot:$Clean.ContainsKey('Locations')) { $Dropped.Add("policy: $Name") }
             foreach ($Rule in @($AssociatedRules)) {
                 foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $Rule -Carried $Fields.RuleLookup -Copilot:$Clean.ContainsKey('Locations')) { $Dropped.Add("rule '$($Rule.Name)': $Name") }

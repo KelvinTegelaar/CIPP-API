@@ -199,7 +199,8 @@ function Compare-CIPPDlpCompliancePolicy {
         PSCustomObject: Name, State ('Missing' | 'PendingDeletion' | 'InSync' | 'Drift'), Differences
         (array of { Scope, Field, Expected, Current }), Remediable (whether deploying the template changes any of
         them) and LocationRefusal (why the deploy cannot make the policy match: the template has no location, or the
-        template's Copilot location or enforcement plane differs from the policy's, which CIPP does not change). A field outside ComparedWhenStated is compared from both sides, with Microsoft's defaults filling the
+        template's Copilot location or enforcement plane differs from the policy's, which CIPP does not change). A Teams or
+        device list the template does not hold at all is reported, never removed, and does not stop the rest of the repair. A field outside ComparedWhenStated is compared from both sides, with Microsoft's defaults filling the
         gaps; a ComparedWhenStated field only when the template states it. A template marked CompleteSnapshot owns the
         whole policy: every field is compared from both sides, the deploy clears and removes what the template lacks,
         and a rule under the policy that the template lacks is reported as '(entire rule)' and never remediable. A
@@ -261,8 +262,9 @@ function Compare-CIPPDlpCompliancePolicy {
     $Complete = $Template.CompleteSnapshot -is [bool] -and $Template.CompleteSnapshot
     $Defaults = $Fields.RuleDefaults
     $Want = ConvertTo-CIPPDlpComparable -PolicySource $Template -RuleSource $Template.RuleParams -KeepDefaults
-    $ByAddress = $Template.ScopeByAddressHash -is [string] -and $Template.ScopeByAddressHash -eq (Get-CIPPDlpScopeStamp -Template $Template)
+    $ByAddress = $Complete -or ($Template.ScopeByAddressHash -is [string] -and $Template.ScopeByAddressHash -eq (Get-CIPPDlpScopeStamp -Template $Template))
     $Have = ConvertTo-CIPPDlpComparable -PolicySource $LivePolicy -RuleSource $LiveRules -Reference $Want.Policy -ByAddress:$ByAddress
+    $NotClearedKeys = @(if (-not $Complete -or -not $Want.Policy.ContainsKey('EndpointDlpLocation')) { $Fields.StatedOnly })
 
     $Differences = [System.Collections.Generic.List[object]]::new()
     $Remediable = $false
@@ -287,7 +289,7 @@ function Compare-CIPPDlpCompliancePolicy {
                 if ($Want.Policy.ContainsKey($Key) -or ($Complete -and $Key -ne 'Mode')) { $Remediable = $true }
             } else {
                 foreach ($Location in @($Expected)) { if ($Location -and $Location -notin @($Current)) { $Remediable = $true } }
-                if ($Complete) { foreach ($Location in @($Current)) { if ($Location -and $Location -notin @($Expected)) { $Remediable = $true } } }
+                if ($Complete -and -not ($Fields.BindingWorkloads.Contains($Key -replace 'Exception$') -and -not $Want.Policy.ContainsKey($Key))) { foreach ($Location in @($Current)) { if ($Location -and $Location -notin @($Expected)) { $Remediable = $true } } }
             }
         }
     }
@@ -313,8 +315,19 @@ function Compare-CIPPDlpCompliancePolicy {
             $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = "Locations ($LocationRefusal)"; Expected = @($Want.Policy['Locations']); Current = $HaveLocations })
         }
     }
+    foreach ($Location in $Fields.BindingWorkloads.Keys) {
+        foreach ($Key in @($Location, "$($Location)Exception")) {
+            if (-not $Complete) { continue }
+            $Difference = $null
+            foreach ($Candidate in $Differences) { if ($Candidate.Scope -eq 'Policy' -and $Candidate.Field -eq $Key) { $Difference = $Candidate; break } }
+            if (-not $Difference) { continue }
+            if (@(foreach ($Entry in @($Want.Policy[$Key])) { if ($Entry) { $Entry } }).Count -gt 0) { continue }
+            $Difference.Field = "$Key (set on the policy but not in the template; CIPP does not remove it, so remove it in Purview or capture the template again)"
+        }
+    }
     if ($Complete) {
         foreach ($Name in Get-CIPPDlpUncopiedSetting -Item $LivePolicy -Carried $Fields.PolicyLookup -KnownOnly -Copilot:$Have.Policy.ContainsKey('Locations')) {
+            if ($Name -eq 'PolicyCategory') { continue }
             $Differences.Add([pscustomobject]@{ Scope = 'Policy'; Field = $Name; Expected = $Fields.CaptureDefaults[$Name]; Current = $LivePolicy.$Name })
         }
     }
@@ -362,7 +375,7 @@ function Compare-CIPPDlpCompliancePolicy {
             if ($Different) {
                 $Differences.Add([pscustomobject]@{ Scope = "Rule '$RuleName'"; Field = $Key; Expected = $WantRule[$Key] ?? $Defaults[$Key]; Current = $HaveRule[$Key] ?? $Defaults[$Key] })
                 if ($KeepAlert -and $Key -eq 'GenerateAlert') { continue }
-                if ($WantRule.ContainsKey($Key) -or $Key -in $Fields.ResetWhenUnstated -or ($Complete -and -not $Fields.StatedOnly.Contains($Key))) { $Remediable = $true }
+                if ($WantRule.ContainsKey($Key) -or $Key -in $Fields.ResetWhenUnstated -or ($Complete -and $Key -notin $NotClearedKeys)) { $Remediable = $true }
             }
         }
         foreach ($Name in $UncopiedRuleFields) {

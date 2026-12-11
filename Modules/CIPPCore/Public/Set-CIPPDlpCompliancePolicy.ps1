@@ -19,7 +19,8 @@ function Set-CIPPDlpCompliancePolicy {
     .OUTPUTS
         String result message describing what happened (Created / Updated / Skipped / Failed ...). Only a policy or rule
         that differs from the template is written. A template marked CompleteSnapshot also clears the settings and
-        removes the locations it does not have, and reports a rule it does not have, or a setting it cannot copy, as a
+        removes the locations it does not have (a Teams or device location or exception list it does not hold at all is
+        reported, never removed), and reports a rule it does not have, or a setting it cannot copy, as a
         failure without deleting or clearing it. A recipient condition it clears is read back once after the rule write.
         A template that states a Copilot location which cannot be read for the tenant (it does not parse, or a variable
         is left in it or stands for all of it), or whose Copilot location or enforcement plane differs from an existing
@@ -51,6 +52,7 @@ function Set-CIPPDlpCompliancePolicy {
         $Template = Resolve-CIPPDlpTemplate -Template $Template -TenantFilter $TenantFilter
         $PolicyName = $Template.Name
         $PolicyParams = ConvertTo-CIPPDlpPolicyParams -Source $Template -ErrorAction Stop
+        $NotClearedKeys = @(if (-not $Complete -or -not $PolicyParams.ContainsKey('EndpointDlpLocation')) { $Fields.StatedOnly })
         $LocationsText = @(foreach ($Value in @($StatedLocations, $Template.Locations)) { if ($Value -is [string]) { $Value } elseif ($null -ne $Value) { [CIPP.CippJson]::ToJson($Value, 10) ?? (ConvertTo-Json -InputObject $Value -Depth 10 -Compress) } }) -join ' '
         $NamesCopilot = @(foreach ($Name in $Fields.CopilotLocationNames) { if ($LocationsText.Contains($Name, [StringComparison]::OrdinalIgnoreCase)) { $Name } }).Count -gt 0
         $Unread = -not $PolicyParams.ContainsKey('Locations') -and ($NamesCopilot -or "$($Template.Locations)" -match '^\s*%[^%\s"]+%\s*$')
@@ -67,7 +69,7 @@ function Set-CIPPDlpCompliancePolicy {
             return $msg
         }
         $ExistingRules = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-DlpComplianceRule' -Compliance -ErrorAction Stop
-        $ByAddress = $Template.ScopeByAddressHash -is [string] -and $Template.ScopeByAddressHash -eq (Get-CIPPDlpScopeStamp -Template $Template)
+        $ByAddress = $Complete -or ($Template.ScopeByAddressHash -is [string] -and $Template.ScopeByAddressHash -eq (Get-CIPPDlpScopeStamp -Template $Template))
         $ExistingParams = if ($ExistingPolicy) { ConvertTo-CIPPDlpPolicyParams -Source $ExistingPolicy -Reference $PolicyParams -ByAddress:$ByAddress -ErrorAction Stop } else { @{} }
         $Refusals = [System.Collections.Generic.List[string]]::new()
         foreach ($key in @('SharePointLocation', 'SharePointLocationException', 'OneDriveLocation', 'OneDriveLocationException')) {
@@ -99,10 +101,12 @@ function Set-CIPPDlpCompliancePolicy {
                 if (-not $DriftByScope.ContainsKey($Difference.Scope)) { $DriftByScope[$Difference.Scope] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase) }
                 $null = $DriftByScope[$Difference.Scope].Add($Difference.Field)
                 $Carried = if ($Difference.Scope -eq 'Policy') { $Fields.PolicyLookup.Contains($Difference.Field) } else { $Fields.RuleLookup.Contains($Difference.Field) }
-                $NotCleared = $Difference.Scope -ne 'Policy' -and $Fields.StatedOnly.Contains($Difference.Field) -and $null -eq $Difference.Expected
-                if ($Complete -and $Difference.Field -ne '(entire rule)' -and ($Fields.CaptureNotCarried.Contains($Difference.Field) -or -not $Carried -or $NotCleared)) {
+                $NotCleared = $Difference.Scope -ne 'Policy' -and $Difference.Field -in $NotClearedKeys -and $null -eq $Difference.Expected
+                $Field = $Difference.Field -replace ' \(.*\)$'
+                $Kept = $Difference.Scope -eq 'Policy' -and $Fields.BindingWorkloads.Contains($Field -replace 'Exception$') -and -not $PolicyParams.ContainsKey($Field)
+                if ($Complete -and $Difference.Field -ne '(entire rule)' -and ($Fields.CaptureNotCarried.Contains($Difference.Field) -or -not $Carried -or $NotCleared -or $Kept)) {
                     $Where = if ($Difference.Scope -eq 'Policy') { 'the live policy' } else { "the live rule $($Difference.Scope.Substring(5))" }
-                    $Uncopied.Add("$($Difference.Field) is set on $Where and CIPP $(if ($NotCleared) { 'does not clear it' } else { 'cannot copy or clear it' })")
+                    $Uncopied.Add("$Field is set on $Where and CIPP $(if ($Kept) { 'does not remove it' } elseif ($NotCleared) { 'does not clear it' } else { 'cannot copy or clear it' })")
                 }
             }
         }
@@ -153,7 +157,7 @@ function Set-CIPPDlpCompliancePolicy {
                 }
                 foreach ($key in $Fields.ResetWhenUnstated) {
                     if ($RuleHash.ContainsKey($key) -or -not $LiveRule.ContainsKey($key)) { continue }
-                    if ([string]$LiveRule[$key] -eq [string]$Fields.RuleDefaults[$key]) { continue }
+                    if ([string]$LiveRule[$key] -eq [string]$Fields.RuleDefaults[$key] -and @(foreach ($Item in @($LiveRule[$key])) { if ($Item -is [System.Management.Automation.PSCustomObject] -or $Item -is [System.Collections.IDictionary]) { $Item } }).Count -eq 0) { continue }
                     $RuleHash[$key] = $Fields.RuleDefaults[$key]
                 }
                 foreach ($key in @($LiveRule.Keys)) {
@@ -162,9 +166,9 @@ function Set-CIPPDlpCompliancePolicy {
                         if ($key -in $TipKeys) { $RuleHash[$key] = $LiveRule[$key] }
                         continue
                     }
-                    if ($Fields.CaptureNotCarried.Contains($key) -or $Fields.StatedOnly.Contains($key) -or ($RuleHash.ContainsKey('AdvancedRule') -and $key -in $Fields.RuleConditions)) { continue }
+                    if ($Fields.CaptureNotCarried.Contains($key) -or $key -in $NotClearedKeys -or ($RuleHash.ContainsKey('AdvancedRule') -and $key -in $Fields.RuleConditions)) { continue }
                     if ($key -eq 'GenerateAlert' -and $Drift -and $Drift.Contains('AlertProperties')) { continue }
-                    if ([string]$LiveRule[$key] -eq [string]$Fields.RuleDefaults[$key]) { continue }
+                    if ([string]$LiveRule[$key] -eq [string]$Fields.RuleDefaults[$key] -and @(foreach ($Item in @($LiveRule[$key])) { if ($Item -is [System.Management.Automation.PSCustomObject] -or $Item -is [System.Collections.IDictionary]) { $Item } }).Count -eq 0) { continue }
                     $RuleHash[$key] = $Fields.RuleClearing[$key].ClearWith
                 }
                 $RecipientClears = @(foreach ($Key in $Fields.RuleClearsRequiringCondition) {
@@ -210,7 +214,7 @@ function Set-CIPPDlpCompliancePolicy {
         }
         if ($Complete -and $ExistingPolicy) {
             $TemplateLocations = @(foreach ($key in $LocationFields) { if ($key -notlike '*Exception' -and $PolicyParams.ContainsKey($key)) { $key } })
-            $LiveLocations = @(foreach ($key in $LocationFields) { if ($key -notlike '*Exception' -and -not $Fields.CaptureNotCarried.Contains($key) -and $ExistingParams.ContainsKey($key)) { $key } })
+            $LiveLocations = @(foreach ($key in $LocationFields) { if ($key -notlike '*Exception' -and -not $Fields.CaptureNotCarried.Contains($key) -and -not $Fields.BindingWorkloads.Contains($key) -and $ExistingParams.ContainsKey($key)) { $key } })
             if ($TemplateLocations.Count -eq 0 -and $LiveLocations.Count -gt 0) { $Refusals.Add('the template has no location, so repairing the policy would remove every location it covers') }
         }
         if ($Refusals.Count -gt 0) {
@@ -234,7 +238,7 @@ function Set-CIPPDlpCompliancePolicy {
                 $DesiredLocs = @(foreach ($Loc in @($PolicyParams[$key])) { if ($Loc) { $Loc } })
                 $NewLocs = @(foreach ($Loc in $DesiredLocs) { if ($Loc -notin $ExistingLocs) { $Loc } })
                 if ($NewLocs.Count -gt 0) { $DeltaParams[$key] = $NewLocs }
-                if (-not $Complete -or $Fields.CaptureNotCarried.Contains($key)) { continue }
+                if (-not $Complete -or $Fields.CaptureNotCarried.Contains($key) -or ($Fields.BindingWorkloads.Contains($key -replace 'Exception$') -and -not $PolicyParams.ContainsKey($key))) { continue }
                 $RemovedLocs = @(foreach ($Loc in $ExistingLocs) { if ($Loc -notin $DesiredLocs) { $Loc } })
                 if ($RemovedLocs.Count -gt 0) { $DeltaParams["Remove$key"] = $RemovedLocs }
             }

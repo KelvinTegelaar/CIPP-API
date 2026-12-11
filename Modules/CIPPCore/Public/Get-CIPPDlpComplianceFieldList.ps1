@@ -168,7 +168,6 @@ function Get-CIPPDlpComplianceFieldList {
     )
 
     $CaptureNotCarried = @(
-        'TeamsLocation', 'TeamsLocationException', 'EndpointDlpLocation', 'EndpointDlpLocationException',
         'OnPremisesScannerDlpLocation', 'OnPremisesScannerDlpLocationException', 'ThirdPartyAppDlpLocation',
         'ThirdPartyAppDlpLocationException', 'PowerBIDlpLocation', 'PowerBIDlpLocationException', 'AlertProperties'
     )
