@@ -219,6 +219,7 @@ function Invoke-CIPPStandardAntiPhishPolicy {
                           (!(Compare-Object -ReferenceObject $RuleState.RecipientDomainIs -DifferenceObject $AcceptedDomains.Name))
 
     if ($Settings.remediate -eq $true) {
+        $EnableRule = $ExistingRule.State -eq 'Disabled'
         if ($StateIsCorrect -eq $true) {
             Write-LogMessage -API 'Standards' -tenant $Tenant -message 'Anti-phishing policy already correctly configured' -sev Info
         } else {
@@ -265,6 +266,7 @@ function Invoke-CIPPStandardAntiPhishPolicy {
                     New-ExoRequest -tenantid $Tenant -cmdlet 'Set-AntiPhishPolicy' -cmdParams $cmdParams -UseSystemMailbox $true
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Updated Anti-phishing policy $PolicyName." -sev Info
                 } catch {
+                    $EnableRule = $false
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Failed to update Anti-phishing policy $PolicyName." -sev Error -LogData $_
                 }
             } else {
@@ -273,6 +275,7 @@ function Invoke-CIPPStandardAntiPhishPolicy {
                     New-ExoRequest -tenantid $Tenant -cmdlet 'New-AntiPhishPolicy' -cmdParams $cmdParams -UseSystemMailbox $true
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Created Anti-phishing policy $PolicyName." -sev Info
                 } catch {
+                    $EnableRule = $false
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Failed to create Anti-phishing policy $PolicyName." -sev Error -LogData $_
                 }
             }
@@ -294,6 +297,7 @@ function Invoke-CIPPStandardAntiPhishPolicy {
                     New-ExoRequest -tenantid $Tenant -cmdlet 'Set-AntiPhishRule' -cmdParams $cmdParams -UseSystemMailbox $true
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Updated Anti-phishing rule $RuleName." -sev Info
                 } catch {
+                    $EnableRule = $false
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Failed to update Anti-phishing rule $RuleName." -sev Error -LogData $_
                 }
             } else {
@@ -304,6 +308,15 @@ function Invoke-CIPPStandardAntiPhishPolicy {
                 } catch {
                     Write-LogMessage -API 'Standards' -tenant $Tenant -message "Failed to create Anti-phishing rule $RuleName." -sev Error -LogData $_
                 }
+            }
+        }
+
+        if ($EnableRule) {
+            try {
+                $null = New-ExoRequest -tenantid $Tenant -cmdlet 'Enable-AntiPhishRule' -cmdParams @{ Identity = $RuleName } -UseSystemMailbox $true
+                Write-LogMessage -API 'Standards' -tenant $Tenant -message "Enabled Anti-phishing rule $RuleName." -sev Info
+            } catch {
+                Write-LogMessage -API 'Standards' -tenant $Tenant -message "Failed to enable Anti-phishing rule $RuleName." -sev Error -LogData $_
             }
         }
     }

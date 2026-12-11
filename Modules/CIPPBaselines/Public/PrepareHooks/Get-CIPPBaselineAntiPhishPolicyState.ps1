@@ -343,6 +343,7 @@ function Get-CIPPBaselineAntiPhishPolicyState {
     $Current.PSObject.Properties.Remove('policyExists'); $Current.PSObject.Properties.Add([psnoteproperty]::new('policyExists', ([bool]$Policy)))
     $Current.PSObject.Properties.Remove('ruleExists'); $Current.PSObject.Properties.Add([psnoteproperty]::new('ruleExists', ([bool]$Rule)))
     $Current.PSObject.Properties.Remove('ruleLinkedPolicy'); $Current.PSObject.Properties.Add([psnoteproperty]::new('ruleLinkedPolicy', "$($Rule.AntiPhishPolicy)"))
+    $Current.PSObject.Properties.Add([psnoteproperty]::new('enableRule', ("$($Rule.State)" -eq 'Disabled')))
     $Current.PSObject.Properties.Remove('acceptedDomains'); $Current.PSObject.Properties.Add([psnoteproperty]::new('acceptedDomains', @($AcceptedDomains)))
     $Current.PSObject.Properties.Remove('mdoLicensed'); $Current.PSObject.Properties.Add([psnoteproperty]::new('mdoLicensed', $MDOLicensed))
     # DERIVED write params the static remediate spec cannot express. Same derivations as

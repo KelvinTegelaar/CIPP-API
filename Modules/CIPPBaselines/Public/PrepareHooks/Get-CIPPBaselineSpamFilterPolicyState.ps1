@@ -174,6 +174,7 @@ function Get-CIPPBaselineSpamFilterPolicyState {
     $Current | Add-Member -NotePropertyName 'ruleLinkedPolicy' -NotePropertyValue "$($Rule.HostedContentFilterPolicy)"
     $Current | Add-Member -NotePropertyName 'acceptedDomains' -NotePropertyValue @($AcceptedDomains)
     $Current | Add-Member -NotePropertyName 'skipRule' -NotePropertyValue $IsDefaultPolicy
+    $Current.PSObject.Properties.Add([psnoteproperty]::new('enableRule', (-not $IsDefaultPolicy -and "$($Rule.State)" -eq 'Disabled')))
     # DERIVED write params the static remediate spec cannot express (On/Off strings from
     # switches). Same derivation as the graded Expected above, so grade and write can
     # never disagree - these were graded but never written, drifting forever.
