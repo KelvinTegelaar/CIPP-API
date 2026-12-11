@@ -11,6 +11,8 @@ function New-HaloPSATicket {
     # priority id or the {label, value} shape the alert form stores, matching how the
     # integration-wide DefaultPriority is read below.
     $TicketPriority,
+    # TicketPriority comes from an escalation step, so an open ticket the alert is added to takes it too.
+    [switch]$RaisePriority,
     [int]$TicketId,
     [string]$ConsolidationKey
   )
@@ -156,6 +158,18 @@ function New-HaloPSATicket {
           Write-Information "Body we tried to ship: $body"
         }
 
+        $EscalatedPriority = ($TicketPriority.value ?? $TicketPriority) -as [int]
+        if ($NoteAdded -and $RaisePriority -and $EscalatedPriority -gt 0 -and $Ticket.priority_id -ne $EscalatedPriority -and $PSCmdlet.ShouldProcess("HaloPSA ticket $TargetTicketId", 'Set priority')) {
+          try {
+            $PriorityBody = ConvertTo-Json -Compress -InputObject @(@{ id = [int]$TargetTicketId; priority_id = $EscalatedPriority })
+            $null = Invoke-RestMethod -UserAgent $UserAgent -Uri "$($Configuration.ResourceURL)/Tickets" -ContentType 'application/json; charset=utf-8' -Method Post -Body $PriorityBody -Headers @{Authorization = "Bearer $($token.access_token)" }
+            Write-Information "Priority of HaloPSA ticket $TargetTicketId set to $EscalatedPriority"
+          }
+          catch {
+            Write-LogMessage -message "Failed to set the priority of HaloPSA ticket $($TargetTicketId): $($_.Exception.Message)" -API 'HaloPSATicket' -sev Warning -LogData (Get-CippException -Exception $_)
+          }
+        }
+
         if ($NoteAdded) {
           return "Note added to ticket in HaloPSA: $TargetTicketId"
         }
@@ -220,7 +234,7 @@ function New-HaloPSATicket {
   #
   # This only runs on the create path. The note path above (a caller-supplied TicketId or a
   # ConsolidateTickets match) returns before here, so appending a note to an existing ticket
-  # deliberately leaves its priority alone - the same way tickettype_id is not re-applied.
+  # leaves its priority alone unless RaisePriority is set - the same way tickettype_id is not re-applied.
   $PrioritySources = @(
     @{ Label = 'alert'; Value = ($TicketPriority.value ?? $TicketPriority) }
     @{ Label = 'HaloPSA.DefaultPriority'; Value = ($Configuration.DefaultPriority.value ?? $Configuration.DefaultPriority) }

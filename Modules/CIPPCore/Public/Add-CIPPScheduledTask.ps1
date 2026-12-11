@@ -282,6 +282,15 @@ function Add-CIPPScheduledTask {
                 $entity['Tag'] = [string]$task.Tag
             }
 
+            $Severity = [string]($task.Severity.value ?? $task.Severity)
+            if ($Severity -in 'Informational', 'Low', 'Medium', 'High', 'Critical') {
+                $entity['Severity'] = $Severity
+                # Two occurrences cannot fit in a window shorter than the alert's own run interval.
+                $IntervalHours = if ("$Recurrence" -match '^(\d+)([mhd])$') { [double]$Matches[1] * @{ m = 1 / 60; h = 1; d = 24 }[$Matches[2]] } else { 1 }
+                $Escalation = ConvertTo-CIPPAlertEscalation -Escalation $task.SeverityEscalation -MinimumHours $IntervalHours
+                if ($Escalation) { $entity['SeverityEscalation'] = $Escalation }
+            }
+
             if ($PrivilegedUserRestricted) {
                 $entity['PrivilegedUserRestricted'] = $true
             }

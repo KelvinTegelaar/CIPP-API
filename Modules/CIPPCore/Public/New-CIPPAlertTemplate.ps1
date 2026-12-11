@@ -11,7 +11,8 @@ function New-CIPPAlertTemplate {
         $Tenant,
         $AuditLogLink,
         $AlertComment,
-        $CustomSubject
+        $CustomSubject,
+        [string]$Severity
     )
     $AppName = Get-CIPPMicrosoftFirstPartyApp -AppId "$($data.applicationId)"
     $TemplatePath = Join-Path $env:CIPPRootPath 'Config\TemplateEmail.html'
@@ -425,6 +426,10 @@ function New-CIPPAlertTemplate {
                 if ($Distinct.Count -eq 1) { $Distinct[0] } else { $Match.Value }
             })
         $Title = '{0} - {1}' -f $Tenant, $ResolvedSubject
+    }
+
+    if ($Severity) {
+        $IntroText = "<p>Severity: <strong>$([System.Net.WebUtility]::HtmlEncode($Severity))</strong></p>$IntroText"
     }
 
     if ($AlertComment) {

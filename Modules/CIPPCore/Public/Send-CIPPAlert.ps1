@@ -25,6 +25,10 @@ function Send-CIPPAlert {
         # can attach a device use it; the others ignore it.
         $AffectedDevice,
         $PsaTicketPriority,
+        # The alert's severity, for PSA extensions that have a severity of their own.
+        [string]$Severity,
+        # PsaTicketPriority comes from an escalation step rather than the alert's own setting.
+        [switch]$PsaPriorityEscalated,
         $PSAReference,
         $PSATicketId,
         $PSAConsolidationKey,
@@ -499,6 +503,8 @@ function Send-CIPPAlert {
                     $Alert.AffectedDevice = $AffectedDevice
                     Write-Information "PSA alert AffectedDevice: $($AffectedDevice.DisplayName ?? $AffectedDevice.SerialNumber ?? $AffectedDevice.IntuneId)"
                 }
+                if ($Severity) { $Alert.Severity = $Severity }
+                if ($PsaPriorityEscalated) { $Alert.PsaPriorityEscalated = $true }
                 if ($PsaTicketPriority) {
                     $Alert.PsaTicketPriority = $PsaTicketPriority
                     Write-Information "PSA alert priority override: $PsaTicketPriority"

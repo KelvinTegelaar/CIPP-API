@@ -36,6 +36,7 @@ function Invoke-ListAlertsQueue {
             RepeatsEvery    = 'When received'
             AlertComment    = $Task.AlertComment
             CustomSubject   = $Task.CustomSubject
+            Severity        = $Task.Severity
             Enabled         = $Task.Disabled -ne $true
             RawAlert        = @{
                 Conditions        = @($Conditions)
@@ -48,6 +49,8 @@ function Invoke-ListAlertsQueue {
                 AlertComment      = $Task.AlertComment
                 CustomSubject     = $Task.CustomSubject
                 PsaTicketPriority = $Task.PsaTicketPriority
+                Severity          = $Task.Severity
+                SeverityEscalation = $Task.SeverityEscalation
             }
         }
 
@@ -174,6 +177,7 @@ function Invoke-ListAlertsQueue {
             EventType       = 'Scheduled Task'
             RepeatsEvery    = $Task.Recurrence
             AlertComment    = $Task.AlertComment
+            Severity        = $Task.Severity
             RawAlert        = $Task
             ScriptName      = $ScriptName
             Enabled         = $Task.Disabled -ne $true

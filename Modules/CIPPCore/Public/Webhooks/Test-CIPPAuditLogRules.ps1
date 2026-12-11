@@ -856,6 +856,9 @@ function Test-CIPPAuditLogRules {
                         AlertComment       = $Config.AlertComment
                         CustomSubject      = $Config.CustomSubject
                         PsaTicketPriority  = $Config.PsaTicketPriority
+                        RuleId             = $Config.RuleId
+                        Severity           = $Config.Severity
+                        SeverityEscalation = $Config.SeverityEscalation
                         HasGeoCondition    = $HasGeoCondition
                         ExcludedUserKeys   = $LocationExcludedUserKeys
                     }
@@ -922,6 +925,9 @@ function Test-CIPPAuditLogRules {
                                     CIPPAlertComment      = $clause.AlertComment
                                     CIPPCustomSubject     = $clause.CustomSubject
                                     CIPPPsaTicketPriority = $clause.PsaTicketPriority
+                                    CIPPRuleId            = $clause.RuleId
+                                    CIPPSeverity          = $clause.Severity
+                                    CIPPSeverityEscalation = $clause.SeverityEscalation
                                 }) -Force -ErrorAction SilentlyContinue
                             $MatchedRules.Add($clause.CIPPClause -join ' and ')
                             $item

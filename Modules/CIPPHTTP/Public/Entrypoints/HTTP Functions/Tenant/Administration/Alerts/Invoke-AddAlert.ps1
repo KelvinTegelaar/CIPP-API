@@ -71,6 +71,12 @@ function Invoke-AddAlert {
             # {label, value} object - unwrap it to the bare Halo priority id before storing.
             PsaTicketPriority = [string]($Request.Body.PsaTicketPriority.value ?? $Request.Body.PsaTicketPriority)
         }
+        $Severity = [string]($Request.Body.Severity.value ?? $Request.Body.Severity)
+        if ($Severity -in 'Informational', 'Low', 'Medium', 'High', 'Critical') {
+            $CompleteObject.Severity = $Severity
+            $Escalation = ConvertTo-CIPPAlertEscalation -Escalation $Request.Body.SeverityEscalation
+            if ($Escalation) { $CompleteObject.SeverityEscalation = $Escalation }
+        }
         $WebhookTable = Get-CippTable -TableName 'WebhookRules'
         if ($Request.Body.RowKey) {
             # Editing replaces the entity, so carry the disabled state over to keep a disabled alert disabled

@@ -103,6 +103,7 @@ function New-CippExtAlert {
                     if ($Alert.PsaTicketPriority) {
                         $TicketParams.TicketPriority = $Alert.PsaTicketPriority
                     }
+                    if ($Alert.PsaPriorityEscalated) { $TicketParams.RaisePriority = $true }
 
                     # HaloPSA may use a stable consolidation key independently
                     # from the visible ticket title.
@@ -155,6 +156,7 @@ function New-CippExtAlert {
                             Description    = $Alert.AlertText
                             Client         = $Mapping.IntegrationId
                             TicketPriority = $Alert.PsaTicketPriority
+                            Severity       = $Alert.Severity
                         }
                         if ($Alert.PSAConsolidationKey) { $TicketParams.ConsolidationKey = $Alert.PSAConsolidationKey }
                         if ($Alert.AffectedUser -and $Configuration.NinjaOne.LinkTicketsToUsers) {
