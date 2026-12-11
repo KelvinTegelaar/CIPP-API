@@ -5,9 +5,9 @@ function Get-CIPPBaselineSafeAttachmentPolicyState {
     .DESCRIPTION
         Three things here cannot be expressed declaratively:
 
-        Legacy name adoption. The policy is whichever of the configured name, 'CIPP Default
-        Safe Attachment Policy' or 'Default Safe Attachment Policy' the tenant already has -
-        first match wins, and the found name becomes the name everything else is keyed on. A
+        Legacy name adoption. With the name left at 'CIPP Default Safe Attachment Policy', the
+        policy is whichever of that name or 'Default Safe Attachment Policy' the tenant already
+        has - first match wins, and the found name becomes the name everything else is keyed on. A
         read filter takes one fixed value and cannot express 'whichever of these exists'.
         Adopting matters: without it a tenant carrying the older name gets a SECOND policy
         rather than an update.
@@ -36,19 +36,27 @@ function Get-CIPPBaselineSafeAttachmentPolicyState {
     $AcceptedDomains = @((Get-CIPPBaselineCacheRows -TenantFilter $TenantFilter -Type 'ExoAcceptedDomains').Name | Where-Object { $_ } | Sort-Object)
 
     $Configured = if ([string]::IsNullOrWhiteSpace("$($Item.Variables.name)")) { 'CIPP Default Safe Attachment Policy' } else { "$($Item.Variables.name)" }
-    $PolicyCandidates = @($Configured, 'CIPP Default Safe Attachment Policy', 'Default Safe Attachment Policy')
+    $UseDefaultName = $Configured -eq 'CIPP Default Safe Attachment Policy'
+    $PolicyCandidates = if ($UseDefaultName) { @($Configured, 'Default Safe Attachment Policy') } else { @($Configured) }
     $ExistingPolicy = @(foreach ($Candidate in $PolicyCandidates) { $Policies.Where({ "$($_.Name)" -eq $Candidate }, 'First') })[0]
     $PolicyName = if ($ExistingPolicy.Name) { "$($ExistingPolicy.Name)" } else { $Configured }
 
     $DesiredRuleName = "$PolicyName Rule"
-    $RuleCandidates = @($DesiredRuleName, 'CIPP Default Safe Attachment Rule', 'CIPP Default Safe Attachment Policy')
+    $RuleCandidates = if ($UseDefaultName) { @($DesiredRuleName, 'CIPP Default Safe Attachment Rule', 'CIPP Default Safe Attachment Policy') } else { @($DesiredRuleName) }
     # A rule made in the Defender portal shares the policy's name, so the link is matched first
     $LinkedRules = $Rules.Where({ "$($_.SafeAttachmentPolicy)" -eq $PolicyName })
-    $ExistingRule = @($LinkedRules.Where({ $RuleCandidates -contains "$($_.Name)" }); $LinkedRules; $Rules.Where({ $RuleCandidates -contains "$($_.Name)" }))[0]
+    $PolicyNames = $Policies.Name
+    $ExistingRule = @(
+        $LinkedRules.Where({ $RuleCandidates -contains "$($_.Name)" })
+        $LinkedRules
+        if ($UseDefaultName -or $ExistingPolicy.Name) {
+            $Rules.Where({ $RuleCandidates -contains "$($_.Name)" -and ($UseDefaultName -or $PolicyNames -notcontains "$($_.SafeAttachmentPolicy)") })
+        }
+    )[0]
     $RuleName = if ($ExistingRule.Name) { "$($ExistingRule.Name)" } else { $DesiredRuleName }
 
     $Policy = @($Policies.Where({ "$($_.Name)" -eq $PolicyName })) | Select-Object -First 1
-    $Rule = @($Rules.Where({ "$($_.Name)" -eq $RuleName })) | Select-Object -First 1
+    $Rule = $ExistingRule
 
     $Expected = [PSCustomObject]@{
         name          = $PolicyName
