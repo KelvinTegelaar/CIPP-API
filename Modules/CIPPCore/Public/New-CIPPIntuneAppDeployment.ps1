@@ -196,8 +196,8 @@ function New-CIPPIntuneAppDeployment {
             if ($AppConfig.detectionScript) { $Properties['detectionScript'] = $AppConfig.detectionScript }
             if ($AppConfig.detectionPath) { $Properties['detectionPath'] = $AppConfig.detectionPath }
             if ($AppConfig.detectionFile) { $Properties['detectionFile'] = $AppConfig.detectionFile }
-            if ($AppConfig.runAsAccount) { $Properties['runAsAccount'] = $AppConfig.runAsAccount }
-            if ($AppConfig.deviceRestartBehavior) { $Properties['deviceRestartBehavior'] = $AppConfig.deviceRestartBehavior }
+            $Properties['runAsAccount'] = if ($AppConfig.runAsAccount) { $AppConfig.runAsAccount } elseif ($null -ne $AppConfig.InstallAsSystem -and -not [bool]$AppConfig.InstallAsSystem) { 'user' } else { 'system' }
+            $Properties['deviceRestartBehavior'] = if ($AppConfig.deviceRestartBehavior) { $AppConfig.deviceRestartBehavior } elseif ($null -ne $AppConfig.DisableRestart -and -not [bool]$AppConfig.DisableRestart) { 'allow' } else { 'suppress' }
             if ($null -ne $AppConfig.runAs32Bit) { $Properties['runAs32Bit'] = $AppConfig.runAs32Bit }
             if ($null -ne $AppConfig.enforceSignatureCheck) { $Properties['enforceSignatureCheck'] = $AppConfig.enforceSignatureCheck }
 
