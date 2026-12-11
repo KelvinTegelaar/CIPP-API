@@ -11,7 +11,8 @@ function Build-CippExecutiveReportTree {
         Hashtable of the report's data:
           TenantName, UserStats, SecureScore (currentScore/maxScore/percentageCurrent/percentageVsSimilar/
           percentageVsAllTenants/trend), Licenses[], Devices[], CAPolicies[] (raw state), SecurityControls[]
-          (name/description/tags/status).
+          (name/description/tags/status), Baseline (the Build-CippBaselineWhatIfReportTree -Data of a tenant
+          on baselines; when set its pages replace the SecurityControls table).
     .PARAMETER SectionConfig
         Which sections to include (executiveSummary/securityStandards/secureScore/licenseManagement/
         deviceManagement/conditionalAccess/infographics).
@@ -56,8 +57,14 @@ function Build-CippExecutiveReportTree {
 
     Hero 'board' $null '83%' $null "of organizations experienced`nmore than one cyberattack`nin the past year" "Proactive security prevents`nrepeated attacks"
 
-    # -- Security Standards --
-    if ($cfg.securityStandards -and $Data.SecurityControls -and @($Data.SecurityControls).Count -gt 0) {
+    # -- Security Baseline (a tenant on baselines), else Security Standards --
+    if ($cfg.securityStandards -and $Data.Baseline) {
+        $baseline = @((Build-CippBaselineWhatIfReportTree -Data $Data.Baseline).Blocks)
+        $blocks.Add((New-CippReportPage -Title 'Security Baseline' -Subtitle 'What is protecting you today, and what we will improve next'))
+        $blocks.Add((New-CippReportParagraph -Html '<p>Your environment is protected by a <b>managed security baseline</b>: an agreed set of security policies and settings that we deploy, check continuously, and repair when anything drifts out of line. The following pages show where that baseline stands today, what we will change next, and why each choice was made.</p>'))
+        # The baseline report opens with its own summary page and intro, replaced by the two blocks above.
+        $blocks.AddRange([object[]]$baseline[2..($baseline.Count - 1)])
+    } elseif ($cfg.securityStandards -and $Data.SecurityControls -and @($Data.SecurityControls).Count -gt 0) {
         $blocks.Add((New-CippReportPage -Title 'Security Standards Assessment' -Subtitle 'Detailed evaluation of implemented security standards'))
         $blocks.Add((New-CippReportParagraph -Html '<p>Your security standards have been carefully evaluated against industry best practices to protect your business from cyber threats while ensuring smooth daily operations. These standards help maintain business continuity, protect sensitive data, and meet regulatory requirements that are essential for your industry.</p>'))
         $rows = foreach ($c in $Data.SecurityControls) {

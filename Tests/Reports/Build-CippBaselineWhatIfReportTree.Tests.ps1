@@ -18,7 +18,7 @@ BeforeAll {
 
     $Reporting = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Directory -Filter 'Reporting' | Select-Object -First 1
     Get-ChildItem -Path $Reporting.FullName -Filter '*.ps1' | ForEach-Object { . $_.FullName }
-    foreach ($Name in 'ConvertTo-CippReportPdf.ps1', 'Get-CippReportTenantName.ps1', 'Invoke-ExecGetBaselineWhatIfReportPdf.ps1') {
+    foreach ($Name in 'ConvertTo-CippReportPdf.ps1', 'Get-CippReportTenantName.ps1', 'Invoke-ExecGetBaselineWhatIfReportPdf.ps1', 'Invoke-ExecGetExecutiveReportPdf.ps1') {
         . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter $Name | Select-Object -First 1 -ExpandProperty FullName)
     }
     function Get-CIPPBrandingSettings { @{ colour = '#F77F00' } }
@@ -421,5 +421,73 @@ Describe 'Invoke-ExecGetBaselineWhatIfReportPdf' {
         $Response = Invoke-Report $body
         $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::BadRequest)
         $Response.Body | Should -Be $expected
+    }
+}
+
+Describe 'Invoke-ExecGetExecutiveReportPdf: baselines or classic standards' {
+    BeforeAll {
+        $script:Sample = $script:SampleJson | ConvertFrom-Json
+        function Get-Tenants { param($TenantFilter) @{ displayName = 'Contoso' } }
+        function Get-CIPPFeatureFlag { param($Id) @{ Enabled = $script:BaselinesOn } }
+        function Assert-CippTenantAccess { param($Request, $TenantFilter, $RequiredPermission) if ($script:Denied) { throw 'no access' } }
+        function Get-CIPPBaselineAlignment { param($TenantFilter) [pscustomobject]@{ rows = $script:Sample.tenant.rows; stageStates = $script:Sample.stageStates } }
+        function Get-CIPPBaseline { @($script:Sample.assignedTemplates) }
+        function Get-CIPPBaselineDefinition { $script:Sample.catalog }
+        function Get-CippTable { @{} }
+        function Get-CIPPAzDataTableEntity {
+            param($Filter)
+            if ($Filter -like "*'CATemplate'*") {
+                foreach ($Template in $script:Sample.resolvers.caByGuid.PSObject.Properties) {
+                    @{ RowKey = "$($Template.Name).CATemplate.json"; GUID = $Template.Name; JSON = (ConvertTo-Json -InputObject $Template.Value -Depth 20 -Compress) }
+                }
+            } elseif ($Filter -like "PartitionKey eq 'contoso*") {
+                @{ RowKey = 'standards.ClassicOne'; Value = $true }
+            }
+        }
+        function Invoke-Report($Body = @{}) {
+            $Body.tenantFilter = 'contoso.onmicrosoft.com'
+            Invoke-ExecGetExecutiveReportPdf -Request @{ Body = $Body; Query = @{}; Headers = @{} } -TriggerMetadata @{ FunctionName = 'ExecGetExecutiveReportPdf' }
+        }
+    }
+    BeforeEach {
+        $script:BaselinesOn = $true
+        $script:Denied = $false
+        Mock ConvertTo-CippReportPdf { [byte[]](37, 80, 68, 70, 45) }
+        Mock Get-CIPPBaselineAlignment { [pscustomobject]@{ rows = $script:Sample.tenant.rows; stageStates = $script:Sample.stageStates } }
+    }
+
+    It 'shows the baseline, with a pending policy named from its stored template, when Baselines is on' {
+        (Invoke-Report).StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        Should -Invoke ConvertTo-CippReportPdf -Times 1 -Exactly -ParameterFilter {
+            $Text = ConvertTo-Json -InputObject @($Blocks) -Depth 20 -Compress
+            $Blocks.title -contains 'Security Baseline' -and $Blocks.title -notcontains 'Security Standards Assessment' -and
+            $Text -match '"policy":"CA05 - Require MFA for admins"' -and $Text -notmatch 'guid-ca-pend\.CATemplate\.json'
+        }
+    }
+
+    It 'shows classic standards and never reads the baseline when Baselines is off' {
+        $script:BaselinesOn = $false
+        (Invoke-Report).StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        Should -Invoke Get-CIPPBaselineAlignment -Times 0 -Exactly
+        Should -Invoke ConvertTo-CippReportPdf -Times 1 -Exactly -ParameterFilter {
+            $Blocks.title -contains 'Security Standards Assessment' -and $Blocks.title -notcontains 'Security Baseline'
+        }
+    }
+
+    It 'keeps the graded table, without setting values, for a caller who may not read baselines' {
+        $script:Denied = $true
+        (Invoke-Report).StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        Should -Invoke ConvertTo-CippReportPdf -Times 1 -Exactly -ParameterFilter {
+            $Blocks.title -notcontains 'Security Baseline' -and $Blocks.title -contains 'Security Standards Assessment'
+        }
+    }
+
+    It 'checks no baseline permission and shows neither when the section is switched off' {
+        Mock Assert-CippTenantAccess { }
+        (Invoke-Report @{ sectionConfig = @{ securityStandards = $false } }).StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        Should -Invoke Assert-CippTenantAccess -Times 0 -Exactly
+        Should -Invoke ConvertTo-CippReportPdf -Times 1 -Exactly -ParameterFilter {
+            $Blocks.title -notcontains 'Security Baseline' -and $Blocks.title -notcontains 'Security Standards Assessment'
+        }
     }
 }
