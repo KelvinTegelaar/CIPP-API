@@ -784,7 +784,7 @@ function New-CIPPRestoreTask {
             $WebhookTable = Get-CIPPTable -TableName 'WebhookRules'
             $Backup = if ($BackupData.CippWebhookAlerts -is [string]) { $BackupData.CippWebhookAlerts | ConvertFrom-Json } else { $BackupData.CippWebhookAlerts }
             try {
-                Add-CIPPAzDataTableEntity @WebhookTable -Entity $Backup -Force
+                Add-CIPPAzDataTableEntity @WebhookTable -Entity ($Backup | Select-Object * -ExcludeProperty Timestamp) -Force
                 $restorationStats['WebhookAlerts'].success++
                 Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message 'Restored Webhook Alerts from backup' -Sev 'Info'
                 $RestoreData.Add('Restored Webhook Alerts from backup')
@@ -800,7 +800,7 @@ function New-CIPPRestoreTask {
             $ScheduledTasks = Get-CIPPTable -TableName 'ScheduledTasks'
             $Backup = if ($BackupData.CippScriptedAlerts -is [string]) { $BackupData.CippScriptedAlerts | ConvertFrom-Json } else { $BackupData.CippScriptedAlerts }
             try {
-                Add-CIPPAzDataTableEntity @ScheduledTasks -Entity $Backup -Force
+                Add-CIPPAzDataTableEntity @ScheduledTasks -Entity ($Backup | Select-Object * -ExcludeProperty Timestamp) -Force
                 $restorationStats['ScriptedAlerts'].success++
                 Write-LogMessage -Headers $Headers -API $APINAME -tenant $TenantFilter -message 'Restored Scripted Alerts from backup' -Sev 'Info'
                 $RestoreData.Add('Restored Scripted Alerts from backup')
