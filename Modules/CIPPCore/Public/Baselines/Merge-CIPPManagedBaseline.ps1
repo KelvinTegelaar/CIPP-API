@@ -4,9 +4,11 @@ function Merge-CIPPManagedBaseline {
         Works out what Align or Merge writes for a managed baseline, without touching a table.
     .DESCRIPTION
         Align makes the standards and the stage layout identical to CyberDrain's. Merge
-        overwrites the standards both sides have, keeps the partner's own, and adds only the
-        CyberDrain-only standards named in -Add. Name, description, tenants, exclusions and
-        alerting always stay the partner's.
+        overwrites the settings of the standards both sides have, keeps the partner's own
+        standards, and adds only the CyberDrain-only standards named in -Add. On a standard both
+        sides have, Merge leaves the partner's remediation and alert switches alone: only Align
+        and a newly added standard take them from CyberDrain. Name, description, tenants,
+        exclusions and alerting always stay the partner's.
         Two standards are the same when the engine would treat them as one thing: the instance
         key, or the selected template for standards that carry one. A standard that sits in
         more than one stage is paired in stage order.
@@ -76,9 +78,10 @@ function Merge-CIPPManagedBaseline {
         $Pairs -join ';'
     }
     $DifferencesOf = {
-        param($Was, $Becomes)
+        param($Was, $Becomes, [bool]$CompareSwitches = $true)
         $Differences = [System.Collections.Generic.List[string]]::new()
         if ((& $SettingsOf $Was) -cne (& $SettingsOf $Becomes)) { $Differences.Add('Settings') }
+        if (-not $CompareSwitches) { return , @($Differences) }
         foreach ($Flag in @(
                 @{ Name = 'remediateEnabled'; Label = 'Automatic remediation' }
                 @{ Name = 'alertEnabled'; Label = 'Alerts' }
@@ -127,14 +130,15 @@ function Merge-CIPPManagedBaseline {
         }
     }
     $ConfigFrom = {
-        param($Source, $Instance)
+        param($Source, $Instance, $Switches)
+        $Switches = $Switches ?? $Source
         [PSCustomObject]@{
             standard         = "$($Instance.standard ?? (& $BaseNameOf $Instance))"
             instance         = "$($Instance.instance ?? $Instance.standard)"
             variables        = $Source.variables ?? [PSCustomObject]@{}
-            remediateEnabled = [bool]$Source.remediateEnabled
-            alertEnabled     = [bool]$Source.alertEnabled
-            alertOnRemediate = [bool]$Source.alertOnRemediate
+            remediateEnabled = [bool]$Switches.remediateEnabled
+            alertEnabled     = [bool]$Switches.alertEnabled
+            alertOnRemediate = [bool]$Switches.alertOnRemediate
         }
     }
 
@@ -179,13 +183,14 @@ function Merge-CIPPManagedBaseline {
             }
             # The template a shared standard points at follows CyberDrain even when its settings did not move.
             & $AddTemplate $Match.Config
-            $Differences = & $DifferencesOf $Item.Config $Match.Config
+            # Merge takes CyberDrain's settings only: the partner's switches are kept and are not a difference.
+            $Differences = & $DifferencesOf $Item.Config $Match.Config $false
             if ($Differences.Count -eq 0) {
                 $Unchanged++
                 $StageConfigs[$Item.StageIndex].Add($Item.Config)
             } else {
                 $Overwritten.Add((& $EntryOf $Item $Differences))
-                $StageConfigs[$Item.StageIndex].Add((& $ConfigFrom $Match.Config $Item.Config))
+                $StageConfigs[$Item.StageIndex].Add((& $ConfigFrom $Match.Config $Item.Config $Item.Config))
             }
         }
         foreach ($Item in $RemoteItems) {

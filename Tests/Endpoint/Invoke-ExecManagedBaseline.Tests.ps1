@@ -90,13 +90,17 @@ Describe 'Invoke-ExecManagedBaseline' {
     }
 
     Context 'Align and Merge' {
-        It 'previews <Action> without writing anything' -ForEach @(@{ Action = 'Align' }, @{ Action = 'Merge' }) {
+        # The local copy differs from the package only in automatic remediation: Align lists that, Merge does not.
+        It 'previews <Action> without writing anything' -ForEach @(
+            @{ Action = 'Align'; Overwritten = 'SmartLockout,OauthConsent' }
+            @{ Action = 'Merge'; Overwritten = '' }
+        ) {
             $Response = Invoke-ExecManagedBaseline -Request (& $script:NewRequest @{ Action = $Action; GUID = 'baseline-1'; Preview = $true })
 
             $Response.StatusCode | Should -Be 200
             $Response.Body.Metadata.currentVersion | Should -Be '1'
             $Response.Body.Metadata.newVersion | Should -Be '2'
-            $Response.Body.Metadata.overwritten.standard | Should -Be @('SmartLockout', 'OauthConsent')
+            (@($Response.Body.Metadata.overwritten.standard) -join ',') | Should -Be $Overwritten
             Should -Invoke Import-CIPPManagedBaseline -Times 0 -Exactly
         }
 
@@ -125,10 +129,11 @@ Describe 'Invoke-ExecManagedBaseline' {
         It 'writes a Merge with only the ticked standards added and only the templates it touched' {
             $Response = Invoke-ExecManagedBaseline -Request (& $script:NewRequest @{ Action = 'Merge'; GUID = 'baseline-1'; Add = @('EnableFIDO2|1') })
 
-            $Response.Body.Results | Should -BeLike "Merged*into 'Contoso baseline': 2 overwritten, 1 added, 1 of your own kept."
+            $Response.Body.Results | Should -BeLike "Merged*into 'Contoso baseline': 0 overwritten, 1 added, 1 of your own kept."
             Should -Invoke Import-CIPPManagedBaseline -Times 1 -Exactly -ParameterFilter {
                 $PesterBoundParameters.ContainsKey('TemplateIds') -and @($TemplateIds).Count -eq 0 -and
-                (@($Baseline.stages[0].standards.standard) -join ',') -eq 'SmartLockout,OauthConsent,DisableReshare,EnableFIDO2'
+                (@($Baseline.stages[0].standards.standard) -join ',') -eq 'SmartLockout,OauthConsent,DisableReshare,EnableFIDO2' -and
+                (@($Baseline.stages[0].standards.remediateEnabled) -join ',') -eq 'True,True,True,False'
             }
         }
 
