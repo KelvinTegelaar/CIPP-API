@@ -143,7 +143,7 @@ function Get-CIPPNhiScore {
     $MassMailboxes = [int]($Cfg.massMailboxes ?? 25)
     $MassFiles = [int]($Cfg.massFiles ?? 100)
     $Descriptions = @{
-        RogueAppMatch                = 'The app is in the rogue-app catalog (CIPP and the Huntress feed)'
+        RogueAppMatch                = 'The app is in the CIPP rogue-app catalog'
         DisabledByMicrosoft          = 'Microsoft disabled the app as malicious or abusive'
         ConfirmedCompromised         = 'Identity Protection: an administrator confirmed the service principal compromised'
         RiskyHigh                    = 'Identity Protection: service principal at high risk'

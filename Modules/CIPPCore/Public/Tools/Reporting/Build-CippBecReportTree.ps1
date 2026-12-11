@@ -1144,7 +1144,7 @@ function Build-CippBecReportTree {
             $lines = @(
                 "Scopes: $(if ($g.Scope) { $g.Scope } else { 'N/A' })"
                 "Publisher: $(if ($g.Publisher) { $g.Publisher } else { 'Unknown' }) $(if ($g.PublisherVerified) { '(verified)' } else { '(not verified)' })"
-                $(if ($g.CatalogMatch.Name) { "Catalog: $($g.CatalogMatch.Name) ($($g.CatalogMatch.Source))" })
+                $(if ($g.CatalogMatch.Name) { "Catalog: $($g.CatalogMatch.Name)" })
             )
             $b.Add((New-CippReportInfoBox -Lines -Title "$(if ($g.ClientDisplayName) { $g.ClientDisplayName } else { $g.ClientAppId }) ($($g.Risk))" -Content ($lines -join "`n")))
         }

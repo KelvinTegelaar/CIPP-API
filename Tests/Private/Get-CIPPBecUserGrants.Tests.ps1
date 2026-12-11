@@ -1,7 +1,7 @@
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     function New-GraphBulkRequest { param($Requests, $tenantid, $asapp) }
-    function Get-CIPPBecRogueAppFeed { param($MaxAgeHours, [switch]$Force) }
+    function Get-CIPPBecRogueAppFeed { }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/New-CIPPBecCollectorResult.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecUserGrants.ps1')
 
@@ -13,8 +13,7 @@ BeforeAll {
     }
     $script:CatalogAppId = '2ef68ccc-8a4d-42ff-ae88-2d7bb89ad139'
     $script:Feed = [pscustomobject]@{
-        Apps              = @{ $script:CatalogAppId = [pscustomobject]@{ Name = 'Mail_Backup'; Source = 'CIPP'; Categories = @('Mailbox exfiltration'); Description = 'x' } }
-        HuntressAvailable = $true
+        Apps = @{ $script:CatalogAppId = [pscustomobject]@{ Name = 'Mail_Backup'; Categories = @('Mailbox exfiltration'); Description = 'x' } }
     }
     $script:Sps = @{
         'sp-rogue'  = [pscustomobject]@{ id = 'sp-rogue'; appId = $script:CatalogAppId.ToUpperInvariant(); displayName = 'Mail_Backup'; publisherName = $null; verifiedPublisher = [pscustomobject]@{ verifiedPublisherId = $null }; appOwnerOrganizationId = 'aaaa'; accountEnabled = $true; createdDateTime = '2026-08-01T00:00:00Z' }
@@ -125,8 +124,8 @@ Describe 'Get-CIPPBecUserGrants' {
         }
     }
 
-    It 'fetches the rogue-app feed itself when none is supplied and still works when the feed is down' {
-        Mock Get-CIPPBecRogueAppFeed { [pscustomobject]@{ Apps = @{}; HuntressAvailable = $false } }
+    It 'fetches the rogue-app catalog itself when none is supplied and still works when it is empty' {
+        Mock Get-CIPPBecRogueAppFeed { [pscustomobject]@{ Apps = @{} } }
         $script:GrantsFixture = @([pscustomobject]@{ id = 'g1'; clientId = 'sp-rogue'; resourceId = 'sp-graph'; consentType = 'Principal'; scope = 'User.Read' })
         $Result = Get-CIPPBecUserGrants -TenantFilter 'contoso.com' -UserId 'user-1' -Heuristics $script:Heuristics
         $Result.Data[0].CatalogMatch | Should -BeNullOrEmpty

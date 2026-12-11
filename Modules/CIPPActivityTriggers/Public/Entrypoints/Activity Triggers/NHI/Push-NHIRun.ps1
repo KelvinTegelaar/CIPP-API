@@ -316,7 +316,7 @@ function Push-NHIRun {
                     New-CIPPBecCollectorResult -Data $Row -Count ([int][bool]$Row)
                 }
                 & $Mark 'Exposure' $Exposure
-                $Rogue = try { (Get-CIPPBecRogueAppFeed).Apps[([string]$Sp.appId).ToLowerInvariant()] } catch { Write-Information "NHI: rogue-app feed unavailable: $($_.Exception.Message)"; $null }
+                $Rogue = try { (Get-CIPPBecRogueAppFeed).Apps[([string]$Sp.appId).ToLowerInvariant()] } catch { Write-Information "NHI: rogue-app catalog unavailable: $($_.Exception.Message)"; $null }
                 $SubjectValues = [pscustomobject]@{
                     Id                     = [string]$Sp.id
                     AppId                  = [string]$Sp.appId
@@ -369,7 +369,7 @@ function Push-NHIRun {
                     AppRoleAssignments = $AppRoleAssignments
                     DelegatedGrants    = $DelegatedGrants
                     DirectoryRoles     = $DirectoryRoles
-                    RogueMatch         = if ($Rogue) { [pscustomobject]@{ Name = $Rogue.Name; Categories = @($Rogue.Categories); Description = $Rogue.Description; Source = $Rogue.Source } } else { $null }
+                    RogueMatch         = if ($Rogue) { [pscustomobject]@{ Name = $Rogue.Name; Categories = @($Rogue.Categories); Description = $Rogue.Description } } else { $null }
                     RiskState          = @($Body.Risk) | Select-Object -First 1
                     RiskDetections     = @($Body.Detections)
                 }

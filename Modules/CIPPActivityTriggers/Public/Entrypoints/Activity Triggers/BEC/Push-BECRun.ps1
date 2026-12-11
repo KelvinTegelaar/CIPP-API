@@ -620,7 +620,7 @@ function Push-BECRun {
 
             'Tenant' {
                 $HasIntune = & $HasPlan 'INTUNE_A', 'MDM_Services', 'EMS', 'SCCM', 'MICROSOFTINTUNEPLAN1', 'INTUNE_EDU'
-                # The rogue-application catalog (CIPP MaliciousApps.json + the Huntress feed) keyed by lowercase
+                # The rogue-application catalog (CIPP MaliciousApps.json) keyed by lowercase
                 # appId; shared with the consent collector so every section matches the same list.
                 $RogueAppFeed = Get-CIPPBecRogueAppFeed
                 $RogueApps = $RogueAppFeed.Apps
@@ -688,7 +688,7 @@ function Push-BECRun {
                 $NewSPs = @(foreach ($SP in @($NewSPs)) {
                         $CatalogEntry = & $RogueMatch $SP.appId
                         $Match = if ($CatalogEntry) {
-                            [PSCustomObject]@{ Name = $CatalogEntry.Name; Categories = @($CatalogEntry.Categories); Description = $CatalogEntry.Description; Source = $CatalogEntry.Source }
+                            [PSCustomObject]@{ Name = $CatalogEntry.Name; Categories = @($CatalogEntry.Categories); Description = $CatalogEntry.Description }
                         } else { $null }
                         $SP | Select-Object *, @{ Name = 'MaliciousMatch'; Expression = { $Match } }
                     })
@@ -706,7 +706,6 @@ function Push-BECRun {
                             CatalogName     = $CatalogEntry.Name
                             Categories      = @($CatalogEntry.Categories)
                             Description     = $CatalogEntry.Description
-                            Source          = $CatalogEntry.Source
                         }
                     })
 

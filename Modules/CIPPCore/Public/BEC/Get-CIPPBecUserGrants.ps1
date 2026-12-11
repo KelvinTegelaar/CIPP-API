@@ -7,7 +7,7 @@ function Get-CIPPBecUserGrants {
         and resource service principals, and flags each entry when it carries a high-risk delegated
         scope from an unverified, non-Microsoft publisher whose application first appeared in the tenant
         on or after StartDate (older ones are listed as Review), or when the application matches the rogue-app
-        catalog (CIPP MaliciousApps.json + Huntress). Consent-based access survives a password reset,
+        catalog (CIPP MaliciousApps.json). Consent-based access survives a password reset,
         which is why this check exists. Metadata only: application identity, scopes and publisher.
     .PARAMETER TenantFilter
         Tenant default domain name.
@@ -92,7 +92,7 @@ function Get-CIPPBecUserGrants {
             IsMicrosoft            = ($Sp.appOwnerOrganizationId -in $MicrosoftTenantIds)
             AccountEnabled         = $Sp.accountEnabled
             CreatedDateTime        = $Sp.createdDateTime
-            CatalogMatch           = if ($Match) { [pscustomobject]@{ Name = $Match.Name; Source = $Match.Source; Categories = @($Match.Categories); Description = $Match.Description } } else { $null }
+            CatalogMatch           = if ($Match) { [pscustomobject]@{ Name = $Match.Name; Categories = @($Match.Categories); Description = $Match.Description } } else { $null }
         }
     }
 
