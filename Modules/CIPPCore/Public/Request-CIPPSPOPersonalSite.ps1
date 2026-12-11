@@ -5,7 +5,7 @@ function Request-CIPPSPOPersonalSite {
         [string]$TenantFilter,
         [Parameter(Mandatory = $true)]
         [string[]]$UserEmails,
-        [string]$Headers = 'CIPP',
+        $Headers = 'CIPP',
         [string]$APIName = 'Request-CIPPSPOPersonalSite'
     )
 
