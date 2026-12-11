@@ -430,6 +430,20 @@
                   "RowKey": {
                     "type": "string"
                   },
+                  "Severity": {
+                    "$ref": "#/components/schemas/LabelValue"
+                  },
+                  "SeverityEscalation": {
+                    "type": "object",
+                    "properties": {
+                      "Steps": {
+                        "type": "string"
+                      },
+                      "WindowHours": {
+                        "type": "string"
+                      }
+                    }
+                  },
                   "tenantFilter": {
                     "type": "array",
                     "items": {
@@ -473,7 +487,10 @@
             "bearerAuth": []
           }
         ],
-        "x-cipp-role": "CIPP.Alert.ReadWrite"
+        "x-cipp-role": "CIPP.Alert.ReadWrite",
+        "x-cipp-reads-via": [
+          "ConvertTo-CIPPAlertEscalation"
+        ]
       }
     },
     "/api/AddAPDevice": {
@@ -40577,7 +40594,7 @@
         ],
         "description": "This function executes dynamic tenant group rules for immediate membership updates",
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -40586,7 +40603,10 @@
                   "groupId": {
                     "type": "string"
                   }
-                }
+                },
+                "required": [
+                  "groupId"
+                ]
               }
             }
           }
@@ -40648,11 +40668,17 @@
               }
             }
           },
+          "400": {
+            "description": "Bad request - missing required field or invalid input"
+          },
           "401": {
             "description": "Unauthorized - invalid or missing bearer token"
           },
           "403": {
             "description": "Forbidden - caller lacks the required RBAC role"
+          },
+          "404": {
+            "description": "Not found"
           },
           "500": {
             "description": "Internal server error"
@@ -50333,6 +50359,9 @@
                       "RepeatsEvery": {
                         "x-cipp-field-source": "frontend"
                       },
+                      "Severity": {
+                        "x-cipp-field-source": "frontend"
+                      },
                       "Tenants": {
                         "x-cipp-field-source": "frontend"
                       }
@@ -52654,6 +52683,13 @@
                         "x-cipp-field-source": "storage"
                       },
                       "RowKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "RuleId": {
+                        "type": "string",
+                        "x-cipp-field-source": "storage"
+                      },
+                      "Severity": {
                         "x-cipp-field-source": "storage"
                       },
                       "Tenant": {
@@ -71000,6 +71036,9 @@
                         "x-cipp-field-source": "storage"
                       },
                       "PSAConsolidationKey": {
+                        "x-cipp-field-source": "storage"
+                      },
+                      "PsaPriorityEscalated": {
                         "x-cipp-field-source": "storage"
                       },
                       "PsaTicketId": {
