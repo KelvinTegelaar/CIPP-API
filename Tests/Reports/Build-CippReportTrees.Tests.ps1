@@ -160,6 +160,51 @@ Describe 'Report tree builders' {
         Test-Report $r 'SECURITY ASSESSMENT'
     }
 
+    It 'Executive: lists graded baseline rows with their catalog text and leaves out ungraded ones' {
+        $Definitions = @(
+            [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout'; executiveText = 'Locks out brute force.'; tag = @('CIS 1.1', 'EIDSCA', 'Extra') }
+            [pscustomobject]@{ name = 'IntuneTemplate'; label = 'Intune Template'; helpText = 'Deploys an Intune policy.' }
+        )
+        $Rows = @(
+            [pscustomobject]@{ standardName = 'SmartLockout'; standardLabel = 'Configure Smart Lockout'; status = 'Compliant' }
+            [pscustomobject]@{ standardName = 'IntuneTemplate#abc'; standardLabel = 'Intune Template - Edge'; status = 'Accepted' }
+            [pscustomobject]@{ standardName = 'IntuneTemplate#def'; standardLabel = 'Intune Template - Defender'; status = 'Partially Accepted' }
+            [pscustomobject]@{ standardName = 'Gone'; status = 'Drift' }
+            [pscustomobject]@{ standardName = 'SmartLockout#x'; status = 'No Data' }
+            [pscustomobject]@{ standardName = 'SmartLockout#y'; status = 'Skipped - No License' }
+        )
+        $Controls = @(Convert-CippExecStandardsToControls -BaselineRows $Rows -BaselineDefinitions $Definitions)
+
+        $Controls.Count | Should -Be 4
+        $Controls[0].name | Should -Be 'Configure Smart Lockout'
+        $Controls[0].description | Should -Be 'Locks out brute force.'
+        $Controls[0].tags | Should -Be 'CIS 1.1, EIDSCA'
+        $Controls[0].status | Should -Be 'Compliant'
+        $Controls[1].name | Should -Be 'Intune Template - Edge'
+        $Controls[1].description | Should -Be 'Deploys an Intune policy.'
+        $Controls[1].status | Should -Be 'Accepted'
+        $Controls[2].status | Should -Be 'Review'
+        $Controls[3].name | Should -Be 'Gone'
+        $Controls[3].description | Should -Be 'No description available'
+        $Controls[3].tags | Should -Be 'No tags'
+        $Controls[3].status | Should -Be 'Review'
+
+        $r = Build-CippExecutiveReportTree -Data @{ TenantName = 'Contoso'; UserStats = @{}; SecurityControls = $Controls } -SectionConfig @{ executiveSummary = $false }
+        $Table = $r.Blocks | Where-Object { $_.type -eq 'richtable' } | Select-Object -First 1
+        @($Table.rows.tone) | Should -Be @('pass', 'warn', 'fail', 'fail')
+        Test-Report $r 'SECURITY ASSESSMENT'
+    }
+
+    It 'Executive: says so when there are no standards or baseline results, unless the section is off' {
+        $r = Build-CippExecutiveReportTree -Data @{ TenantName = 'Contoso'; UserStats = @{}; SecurityControls = @() } -SectionConfig @{ executiveSummary = $false }
+        ($r.Blocks | Where-Object { $_.type -eq 'page' }).title | Should -Be 'Security Standards Assessment'
+        ($r.Blocks | Where-Object { $_.type -eq 'blank' }).content | Should -Match 'No standards or baseline results'
+        Test-Report $r 'SECURITY ASSESSMENT'
+
+        $Off = Build-CippExecutiveReportTree -Data @{ TenantName = 'Contoso'; UserStats = @{}; SecurityControls = @() } -SectionConfig @{ executiveSummary = $false; securityStandards = $false }
+        @($Off.Blocks | Where-Object { $_.type -eq 'page' }) | Should -BeNullOrEmpty
+    }
+
     It 'BEC: renders the server-computed threat level, names the user on the cover and renders' {
         # The threat level is computed server-side (Get-CIPPBecScore) and stored on the run; the builder
         # renders that stored Score rather than scoring the findings itself.

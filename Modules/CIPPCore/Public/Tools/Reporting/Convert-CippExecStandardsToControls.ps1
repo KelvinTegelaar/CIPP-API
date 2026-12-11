@@ -19,14 +19,45 @@ function Convert-CippExecStandardsToControls {
     .PARAMETER TemplateNames
         Template GUID -> display name, read straight from the templates table (CATemplate/IntuneTemplate
         rows). Takes precedence over names found in -Templates.
+    .PARAMETER BaselineRows
+        The tenant's Baselines alignment rows (Get-CIPPBaselineAlignment -TenantFilter .rows). When given,
+        these are converted instead of -Compare: Compliant and Accepted keep their status, every other graded
+        status becomes Review, and rows not graded yet ('No Data') or not licensed are left out.
+    .PARAMETER BaselineDefinitions
+        The baseline catalog (Get-CIPPBaselineDefinition), for each row's description and tags.
     #>
     [CmdletBinding()]
     param(
         $Compare,
         $Templates = @(),
         $Catalog = @(),
-        [hashtable]$TemplateNames = @{}
+        [hashtable]$TemplateNames = @{},
+        $BaselineRows,
+        $BaselineDefinitions = @()
     )
+
+    if ($PSBoundParameters.ContainsKey('BaselineRows')) {
+        $DefinitionByName = @{}
+        foreach ($Definition in @($BaselineDefinitions)) { if ($Definition.name) { $DefinitionByName["$($Definition.name)"] = $Definition } }
+        return @(foreach ($Row in @($BaselineRows)) {
+                $Status = switch ("$($Row.status)") {
+                    'Compliant' { 'Compliant' }
+                    'Accepted' { 'Accepted' }
+                    { $_ -in @('', 'No Data', 'Skipped - No License') } { $null }
+                    default { 'Review' }
+                }
+                if (-not $Status) { continue }
+                $Definition = $DefinitionByName[("$($Row.standardName)" -split '#')[0]]
+                $Tags = @(@($Definition.tag).Where({ $_ }))
+                $Description = if ("$($Definition.executiveText)") { "$($Definition.executiveText)" } elseif ("$($Definition.helpText)") { "$($Definition.helpText)" } else { 'No description available' }
+                @{
+                    name        = "$($Row.standardLabel ?? $Definition.label ?? $Row.standardName)"
+                    description = $Description
+                    tags        = $(if ($Tags.Count) { $Tags[0..([Math]::Min(1, $Tags.Count - 1))] -join ', ' } else { 'No tags' })
+                    status      = $Status
+                }
+            })
+    }
 
     # JS parity: JSON.stringify of an object whose top-level keys are sorted. Nested objects keep their
     # order, which ConvertTo-Json also does, so structurally-equal values serialize identically on both

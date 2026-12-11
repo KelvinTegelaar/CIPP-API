@@ -62,7 +62,7 @@ function Build-CippExecutiveReportTree {
         $blocks.Add((New-CippReportParagraph -Html '<p>Your security standards have been carefully evaluated against industry best practices to protect your business from cyber threats while ensuring smooth daily operations. These standards help maintain business continuity, protect sensitive data, and meet regulatory requirements that are essential for your industry.</p>'))
         $rows = foreach ($c in $Data.SecurityControls) {
             @{ name = $c.name; description = $c.description; tags = $c.tags; status = $c.status
-                tone = @{ Compliant = 'pass'; Partial = 'warn'; Review = 'fail'; 'Review Required' = 'fail' }[$c.status]
+                tone = @{ Compliant = 'pass'; Partial = 'warn'; Accepted = 'warn'; Review = 'fail'; 'Review Required' = 'fail' }[$c.status]
             }
         }
         $blocks.Add((New-CippReportTable -Title 'Security Standards Status' -Limit @($Data.SecurityControls).Count -Columns @(
@@ -77,6 +77,9 @@ function Build-CippExecutiveReportTree {
                     @{ label = 'Monitoring:'; text = 'Establish regular review cycles for all security standards' }
                     @{ label = 'Training:'; text = 'Implement security awareness programs to reduce human risk factors' }
                 )))
+    } elseif ($cfg.securityStandards) {
+        $blocks.Add((New-CippReportPage -Title 'Security Standards Assessment' -Subtitle 'Detailed evaluation of implemented security standards'))
+        $blocks.Add((New-CippReportParagraph -Html '<p>No standards or baseline results are available for this tenant yet.</p>'))
     }
 
     Hero 'glasses' $null '95%' $null "of successful cyber attacks`ncould have been prevented with`nproactive security measures" "Your security resilience is`nour primary mission"

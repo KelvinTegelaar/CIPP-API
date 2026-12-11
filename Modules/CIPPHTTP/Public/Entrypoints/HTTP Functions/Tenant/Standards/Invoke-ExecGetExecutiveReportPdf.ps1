@@ -8,7 +8,8 @@ function Invoke-ExecGetExecutiveReportPdf {
         Server-renders the Executive Summary report as application/pdf bytes. Every figure is read from the
         nightly Reporting DB cache via New-CIPPDbRequest (Users/Guests/Roles for the environment overview,
         LicenseOverview, ManagedDevices, ConditionalAccessPolicies and SecureScore) plus the standards
-        comparison from the CippStandardsReports table resolved against the standards catalog - the same
+        comparison from the CippStandardsReports table resolved against the standards catalog (or, with the
+        Baselines feature enabled, the tenant's Baselines alignment) - the same
         cached data the rest of CIPP reports from, with no live Graph or cross-endpoint HTTP calls. The
         shaped data is composed through the shared CIPPSharp component kit (Build-CippExecutiveReportTree),
         the server-side replacement for the client react-pdf ExecutiveReportButton. Each source is gathered
@@ -130,11 +131,12 @@ function Invoke-ExecGetExecutiveReportPdf {
             }
         } catch { Write-Information "Executive report: secure score unavailable - $($_.Exception.Message)" }
 
-        # -- Security standards (CippStandardsReports table + the standards catalog) --
+        # -- Security standards: Baselines alignment when the Baselines feature is on, else the classic CippStandardsReports rows --
         $SecurityControls = @()
+        $UseBaselines = ($(try { Get-CIPPFeatureFlag -Id 'Baselines' } catch { $null })).Enabled -eq $true
         try {
             $StdTable = Get-CIPPTable -TableName 'CippStandardsReports'
-            $StdRows = @(Get-CIPPAzDataTableEntity @StdTable -Filter "PartitionKey eq '$TenantFilter'")
+            $StdRows = @(if (-not $UseBaselines) { Get-CIPPAzDataTableEntity @StdTable -Filter "PartitionKey eq '$TenantFilter'" })
             if ($StdRows.Count -gt 0) {
                 $TenantStd = [ordered]@{ tenantFilter = $TenantFilter }
                 foreach ($Row in $StdRows) {
@@ -175,6 +177,13 @@ function Invoke-ExecGetExecutiveReportPdf {
                 $SecurityControls = @(Convert-CippExecStandardsToControls -Compare @([pscustomobject]$TenantStd) -Catalog $Catalog -TemplateNames $TemplateNames)
             }
         } catch { Write-Information "Executive report: standards unavailable - $($_.Exception.Message)" }
+
+        try {
+            $BaselineRows = @(if ($UseBaselines) { (Get-CIPPBaselineAlignment -TenantFilter $TenantFilter).rows }).Where({ $_ })
+            if ($BaselineRows.Count -gt 0) {
+                $SecurityControls = @(Convert-CippExecStandardsToControls -BaselineRows $BaselineRows -BaselineDefinitions @(Get-CIPPBaselineDefinition))
+            }
+        } catch { Write-Information "Executive report: baselines unavailable - $($_.Exception.Message)" }
 
         $Data = @{
             TenantName       = $TenantName
