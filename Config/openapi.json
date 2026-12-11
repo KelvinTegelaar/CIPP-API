@@ -59660,13 +59660,13 @@
                       "RuleCount": {
                         "x-cipp-field-source": "backend,frontend"
                       },
+                      "ScopedLocations": {
+                        "x-cipp-field-source": "frontend"
+                      },
                       "WhenChangedUTC": {
                         "x-cipp-field-source": "frontend"
                       },
                       "WhenCreatedUTC": {
-                        "x-cipp-field-source": "frontend"
-                      },
-                      "Workload": {
                         "x-cipp-field-source": "frontend"
                       }
                     }
