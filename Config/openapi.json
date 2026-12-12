@@ -28112,61 +28112,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "Derived from the fields written into the storage table it reads. Fields taken from the storage writers may be omitted by this endpoint, and the response may carry computed fields not listed here.",
-                  "properties": {
-                    "CompleteSnapshotHash": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ContentHash": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ETag": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "GUID": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "JSON": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "ManualImport": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Package": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "PartitionKey": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Permissions": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "RowKey": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SHA": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Source": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "SourcePath": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "TemplateName": {
-                      "x-cipp-field-source": "storage"
-                    },
-                    "Timestamp": {
-                      "type": "string",
-                      "x-cipp-field-source": "storage"
-                    },
-                    "UpdatedBy": {
-                      "x-cipp-field-source": "storage"
-                    }
-                  }
+                  "description": "Not described statically: this endpoint returns the upstream response as-is, so its fields are determined by the upstream API rather than by CIPP. Call the endpoint to see the actual shape, or add a response schema in backend/Config/openapi-overrides."
                 }
               }
             }
@@ -28478,7 +28424,7 @@
         "tags": [
           "Tenant > Standards"
         ],
-        "description": "Server-renders the Executive Summary report as application/pdf bytes. Every figure is read from the\nnightly Reporting DB cache via New-CIPPDbRequest (Users/Guests/Roles for the environment overview,\nLicenseOverview, ManagedDevices, ConditionalAccessPolicies and SecureScore) plus the standards\ncomparison from the CippStandardsReports table resolved against the standards catalog (or, with the\nBaselines feature enabled, the tenant's Baselines alignment) - the same\ncached data the rest of CIPP reports from, with no live Graph or cross-endpoint HTTP calls. The\nshaped data is composed through the shared CIPPSharp component kit (Build-CippExecutiveReportTree),\nthe server-side replacement for the client react-pdf ExecutiveReportButton. Each source is gathered\ndefensively: a source with no cached data simply drops its section.",
+        "description": "Server-renders the Executive Summary report as application/pdf bytes. Every figure is read from the\nnightly Reporting DB cache via New-CIPPDbRequest (Users/Guests/Roles for the environment overview,\nLicenseOverview, ManagedDevices, ConditionalAccessPolicies and SecureScore) plus the standards\ncomparison from the CippStandardsReports table resolved against the standards catalog (or, with the\nBaselines feature enabled, the tenant's Baselines alignment: its graded results, or for a caller who\nmay read baselines the baseline pages with each setting's value today and its target) - the same\ncached data the rest of CIPP reports from, with no live Graph or cross-endpoint HTTP calls. The\nshaped data is composed through the shared CIPPSharp component kit (Build-CippExecutiveReportTree),\nthe server-side replacement for the client react-pdf ExecutiveReportButton. Each source is gathered\ndefensively: a source with no cached data simply drops its section.",
         "requestBody": {
           "required": true,
           "content": {
@@ -28491,7 +28437,13 @@
                     "description": "The branding preset a caller picked for this render, else the global branding settings."
                   },
                   "sectionConfig": {
-                    "type": "string"
+                    "type": "object",
+                    "properties": {
+                      "securityStandards": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": true
                   },
                   "tenantFilter": {
                     "type": "string"
