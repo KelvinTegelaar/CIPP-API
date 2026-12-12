@@ -339,5 +339,14 @@
     "JitterMinutes": 15,
     "Priority": 6,
     "RunOnProcessor": true
+  },
+  {
+    "Id": "4fbb8638-37bb-4092-9c94-2a3f8f50dcc6",
+    "Command": "Start-CIPPLegacyInfrastructureEmailTimer",
+    "Description": "Daily email to the notification address while the instance is on the unsupported Function App infrastructure",
+    "Cron": "0 0 9 * * *",
+    "Priority": 20,
+    "RunOnProcessor": true,
+    "IsSystem": true
   }
 ]

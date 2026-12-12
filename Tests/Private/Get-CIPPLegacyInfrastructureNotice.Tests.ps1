@@ -42,15 +42,15 @@ Describe 'Get-CIPPLegacyInfrastructureNotice' {
         Get-CIPPLegacyInfrastructureNotice | Should -BeNullOrEmpty
     }
 
-    It 'warns a self-hosted Function App instance and links the migration guide' {
+    It 'tells a self-hosted Function App instance it is unsupported and links the migration guide' {
         $Notice = Get-CIPPLegacyInfrastructureNotice
 
         $Notice | Should -Not -BeNullOrEmpty
-        $Notice.type | Should -Be 'warning'
-        $Notice.title | Should -Be 'Legacy infrastructure'
+        $Notice.type | Should -Be 'error'
+        $Notice.title | Should -Be 'This instance is no longer supported'
         $Notice.Alert | Should -BeLike '*legacy Function App infrastructure*'
-        $Notice.Alert | Should -BeLike '*no longer receives updates starting December 2026*'
-        $Notice.Alert | Should -BeLike '*faster*'
+        $Notice.Alert | Should -BeLike '*no longer supported*'
+        $Notice.Alert | Should -BeLike '*does not receive security updates or new features*'
         $Notice.link | Should -Be $script:MigrationGuide
         $Notice.linkText | Should -Be 'Migration guide'
     }

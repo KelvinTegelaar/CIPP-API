@@ -1,16 +1,16 @@
 function Get-CIPPLegacyInfrastructureNotice {
     <#
     .SYNOPSIS
-    Build the legacy infrastructure warning for instances still running on Azure Function Apps.
+    Build the unsupported infrastructure error for instances still running on Azure Function Apps.
 
     .DESCRIPTION
     CIPP now ships as a single Linux container Web App. Instances that are still on the original
-    Function App and Static Web App deployment are on legacy infrastructure that will stop receiving
-    updates. This returns a warning shaped as a GetCippAlerts maintenance alert so the frontend
+    Function App and Static Web App deployment are on legacy infrastructure that is no longer
+    supported. This returns an error shaped as a GetCippAlerts maintenance alert so the frontend
     renders it in the same full-width banner as a hosted maintenance notice and raises a blocking
-    migration dialog, or $null when the
-    instance is already on the new infrastructure (CIPPNG) or is running locally   This runs on every page load for every user, so it never throws and never touches Graph or table
-    storage.
+    migration dialog, or $null when the instance is already on the new infrastructure (CIPPNG) or
+    is running locally. This runs on every page load for every user, so it never throws and never
+    touches Graph or table storage.
 
     .EXAMPLE
     Get-CIPPLegacyInfrastructureNotice
@@ -23,14 +23,14 @@ function Get-CIPPLegacyInfrastructureNotice {
         if ($env:CIPPNG -eq 'true' -or $env:CIPP_HOSTED -eq 'true') { return $null }
         if ($env:AzureWebJobsStorage -eq 'UseDevelopmentStorage=true' -or $env:NonLocalHostAzurite -eq 'true') { return $null }
     }
-    $Message = 'This CIPP instance is running on the legacy Function App infrastructure, which no longer receives updates starting December 2026. The new infrastructure is a single container that is faster, more reliable, cheaper to run and keeps itself up to date automatically. Migrate now to keep receiving new features and fixes. The migration keeps your storage account and Key Vault, so your configuration carries across.'
+    $Message = 'This CIPP instance is running on the legacy Function App infrastructure, which is no longer supported. It does not receive security updates or new features. Migrate to the new infrastructure to get them again. The migration keeps your storage account and Key Vault, so your configuration carries across.'
 
     return @{
-        title       = 'Legacy infrastructure'
+        title       = 'This instance is no longer supported'
         Alert       = $Message
         link        = 'https://docs.cipp.app/setup/maintaining-cipp/migrating-to-the-new-infrastructure'
         linkText    = 'Migration guide'
-        type        = 'warning'
+        type        = 'error'
         maintenance = $true
         noticeId    = 'legacy-function-app-infrastructure'
         startTime   = $null
