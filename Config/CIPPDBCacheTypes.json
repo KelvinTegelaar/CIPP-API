@@ -156,6 +156,11 @@
     "description": "All active directory role assignments with their principal, including custom roles and administrative unit scopes"
   },
   {
+    "type": "GDAPAccessAssignments",
+    "friendlyName": "GDAP Access Assignments",
+    "description": "For a partner tenant: the roles each of its security groups holds in customer tenants through active GDAP relationships, and in how many customers"
+  },
+  {
     "type": "AdministrativeUnits",
     "friendlyName": "Administrative Units",
     "description": "Administrative unit ids and names"
@@ -209,6 +214,11 @@
     "type": "DelegatedGrantChanges",
     "friendlyName": "Delegated Grant Changes",
     "description": "Delegated permission grants added in the last 30 days and who added them, a user or an app (Entra ID P1)"
+  },
+  {
+    "type": "LicenseChanges",
+    "friendlyName": "Licence Changes",
+    "description": "Licences added to and removed from users in the last 30 days and who made the change, a user or an app (Entra ID P1)"
   },
   {
     "type": "OAuth2PermissionGrants",
@@ -331,6 +341,11 @@
     "description": "Exchange Online sharing policies"
   },
   {
+    "type": "ExoOrganizationRelationship",
+    "friendlyName": "Exchange Organization Relationship",
+    "description": "Exchange Online organization relationships (cross-tenant free/busy and MailTips)"
+  },
+  {
     "type": "ExoAdminAuditLogConfig",
     "friendlyName": "Exchange Admin Audit Log Config",
     "description": "Exchange Online admin audit log configuration"
@@ -379,6 +394,11 @@
     "type": "ExoCASMailboxSmtpAuth",
     "friendlyName": "CAS Mailbox SMTP AUTH Overrides",
     "description": "Mailboxes with SMTP AUTH explicitly enabled despite the tenant default"
+  },
+  {
+    "type": "ExoMailboxAuditBypass",
+    "friendlyName": "Mailbox Audit Bypass",
+    "description": "Accounts with mailbox audit bypass enabled, whose actions are not written to mailbox audit logs"
   },
   {
     "type": "MailboxMessageConfiguration",
@@ -796,7 +816,7 @@
   {
     "type": "ComplianceRetentionPolicies",
     "friendlyName": "Retention Compliance Policies",
-    "description": "Microsoft Purview retention compliance policies from the compliance portal"
+    "description": "Microsoft Purview retention compliance policies from the compliance portal, including Teams, Viva Engage and Copilot (app retention) policies"
   },
   {
     "type": "ComplianceRetentionRules",
@@ -870,5 +890,28 @@
     "type": "PlannerUserPolicies",
     "friendlyName": "Planner User Policies",
     "description": "Planner tenant-admin UserPolicy (block deleting tasks not created by self) for each enabled Planner-licensed member; collected on demand by the PlannerBlockTaskDelete baseline"
+  },
+  {
+    "type": "IntegratedApps",
+    "friendlyName": "Integrated Apps",
+    "description": "Microsoft 365 admin center Integrated apps: deployed apps, blocked store apps and org-wide app settings"
+  },
+  {
+    "type": "IntegratedAppsBlocked",
+    "collectedBy": "IntegratedApps",
+    "friendlyName": "Blocked Integrated Apps",
+    "description": "Store apps blocked for the whole organization in Integrated apps"
+  },
+  {
+    "type": "IntegratedAppSettings",
+    "collectedBy": "IntegratedApps",
+    "friendlyName": "Integrated Apps Settings",
+    "description": "Org-wide Integrated apps settings: Microsoft, third-party, certified-only and custom apps"
+  },
+  {
+    "type": "IntegratedAppsOutlook",
+    "collectedBy": "IntegratedApps",
+    "friendlyName": "Integrated Apps Outlook Add-ins",
+    "description": "Outlook add-ins installed for the organization through Exchange Online (Get-App -OrganizationApp)"
   }
 ]

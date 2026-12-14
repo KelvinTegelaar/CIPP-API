@@ -32,6 +32,14 @@ function Get-CIPPBecErrorInfo {
             Requirement = 'this user has no Exchange Online mailbox'
         }
     }
+    # No Entra ID P1/P2: Graph refuses the tenant's sign-in log. A licence gap, not a failure.
+    if ($Raw -match "(?i)doesn't have premium license") {
+        return [pscustomobject]@{
+            Message     = 'Sign-in logs need Entra ID P1/P2, which this tenant does not have.'
+            Skipped     = $true
+            Requirement = 'requires Entra ID P1/P2 (sign-in logs)'
+        }
+    }
     # Intune not licensed: the device service rejects the tenant outright. A licence gap, not a failure.
     if ($Raw -match '(?i)not applicable to (the )?target tenant') {
         return [pscustomobject]@{

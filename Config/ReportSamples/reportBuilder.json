@@ -104,19 +104,19 @@
       "chartCaption": "Current: 61 / 100 (61%)",
       "chartData": [
         {
-          "label": "Jul 29",
+          "label": "2026-07-29",
           "value": 50
         },
         {
-          "label": "Jul 31",
+          "label": "2026-07-31",
           "value": 55
         },
         {
-          "label": "Aug 2",
+          "label": "2026-08-02",
           "value": 58
         },
         {
-          "label": "Aug 4",
+          "label": "2026-08-04",
           "value": 61
         }
       ]

@@ -6,12 +6,13 @@ function Invoke-CIPPBaselineExchangeConnectorTemplate {
         New- when absent, Set- when present, with the cmdlet noun picked by the template's
         direction (InboundConnector/OutboundConnector) - the classic's exact write. The full
         template body is applied on every remediation run, which pairs with
-        checkBeforeRun:false: the compare only grades presence, and the rewrite is what
-        repairs setting drift it cannot see.
+        checkBeforeRun:false: the rewrite also repairs settings the compare does not grade.
 
         The comment field runs through Get-CIPPTextReplacement first (tenant tokens like
-        %tenantname%), and defaults to 'no comment' when the template has none - both
-        carried from the classic.
+        %tenantname%); a template without one leaves the connector's comment alone.
+
+        On a rewrite, a template that sets any Enhanced Filtering field has the ones it
+        omits sent as off, so a skip list left over from an earlier setting is cleared.
     .FUNCTIONALITY
         Internal
     #>
@@ -26,13 +27,26 @@ function Invoke-CIPPBaselineExchangeConnectorTemplate {
     $Direction = "$($Current.direction)"
     if (-not $Body -or $Direction -notin @('inbound', 'outbound')) { return }
 
-    if ($Body.comment) {
-        $Body.comment = Get-CIPPTextReplacement -Text $Body.comment -TenantFilter $TenantFilter
+    if ([string]::IsNullOrWhiteSpace("$($Body.comment)")) {
+        $Body = $Body | Select-Object -Property * -ExcludeProperty comment
     } else {
-        $Body | Add-Member -NotePropertyName 'comment' -NotePropertyValue 'no comment' -Force
+        $Body.comment = Get-CIPPTextReplacement -Text $Body.comment -TenantFilter $TenantFilter
     }
 
     if ($Current.deployed -eq $true) {
+        $EnhancedFilteringFields = @('EFSkipLastIP', 'EFSkipIPs', 'EFUsers')
+        $SetsEnhancedFiltering = [bool]($EnhancedFilteringFields | Where-Object { $null -ne $Body.PSObject.Properties[$_] })
+        if ($Direction -eq 'inbound' -and $SetsEnhancedFiltering) {
+            if ($null -eq $Body.PSObject.Properties['EFSkipLastIP']) { $Body | Add-Member -NotePropertyName 'EFSkipLastIP' -NotePropertyValue $false }
+            foreach ($Field in @('EFSkipIPs', 'EFUsers')) {
+                if ($null -eq $Body.PSObject.Properties[$Field]) { $Body | Add-Member -NotePropertyName $Field -NotePropertyValue ([string[]]@()) }
+            }
+        }
+        # Exchange refuses Require TLS off while a sender certificate name is set, so a template
+        # that turns it off without naming a certificate also clears the name.
+        if ($Direction -eq 'inbound' -and $null -ne $Body.PSObject.Properties['RequireTls'] -and "$($Body.RequireTls)" -in @('False', 'false', '0') -and $null -eq $Body.PSObject.Properties['TlsSenderCertificateName']) {
+            $Body | Add-Member -NotePropertyName 'TlsSenderCertificateName' -NotePropertyValue $null
+        }
         $Body | Add-Member -NotePropertyName 'Identity' -NotePropertyValue "$($Current.existingIdentity)" -Force
         $null = New-ExoRequest -tenantid $TenantFilter -cmdlet "Set-$($Direction)connector" -cmdParams $Body -useSystemMailbox $true
         Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Updated $Direction connector '$($Body.name)'." -Sev 'Info'

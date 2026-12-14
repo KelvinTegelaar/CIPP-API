@@ -7,9 +7,13 @@ BeforeAll {
     }
     function Get-CippTable { param($tablename) @{ TableName = $tablename } }
     function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
+    function Get-CIPPAzDataTableEntity { param($TableName, $Filter) }
+    function Remove-AzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Get-Tenants { param($TenantFilter) [pscustomobject]@{ defaultDomainName = 'contoso.com' } }
     function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
     function Get-CippException { param($Exception) [pscustomobject]@{ NormalizedError = [string]$Exception.Exception.Message } }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantLookup.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantPartitionKey.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/ConvertTo-CIPPIPRange.ps1')
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecAddTrustedIP.ps1' | Select-Object -First 1).FullName
 
@@ -38,6 +42,30 @@ Describe 'Invoke-ExecAddTrustedIP' {
     It 'accepts several addresses in one call, as an array or a separated string, and dedupes them' {
         $null = Invoke-ExecAddTrustedIP -Request (New-Request -Body @{ IP = @('198.51.100.7', '198.51.100.8, 198.51.100.7'); State = 'Trusted' }) -TriggerMetadata $null
         Should -Invoke Add-CIPPAzDataTableEntity -Times 2 -ParameterFilter { $Entity.PartitionKey -eq 'contoso.com' -and $Entity.state -eq 'Trusted' }
+    }
+
+    It 'stores a tenant entry under the customerId and removes the old domain-keyed copy' {
+        Mock Get-Tenants { [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' } }
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = '198.51.100.7' } } -ParameterFilter { $Filter -like "PartitionKey eq 'contoso.com'*" }
+        Mock Get-CIPPAzDataTableEntity { }
+        Mock Remove-AzDataTableEntity { }
+
+        $null = Invoke-ExecAddTrustedIP -Request (New-Request -Body @{ IP = '198.51.100.7'; State = 'Trusted' }) -TriggerMetadata $null
+
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -ParameterFilter { $Entity.PartitionKey -eq '11111111-1111-1111-1111-111111111111' }
+        Should -Invoke Remove-AzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.PartitionKey -eq 'contoso.com' }
+    }
+
+    It 'removes an old domain-keyed entry without deleting a customerId row that does not exist' {
+        Mock Get-Tenants { [pscustomobject]@{ customerId = '11111111-1111-1111-1111-111111111111'; defaultDomainName = 'contoso.com'; initialDomainName = 'contoso.onmicrosoft.com' } }
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = '198.51.100.7' } } -ParameterFilter { $Filter -like "PartitionKey eq 'contoso.com'*" }
+        Mock Get-CIPPAzDataTableEntity { }
+        Mock Remove-AzDataTableEntity { }
+
+        $null = Invoke-ExecAddTrustedIP -Request (New-Request -Body @{ IP = '198.51.100.7'; State = 'NotTrusted' }) -TriggerMetadata $null
+
+        Should -Invoke Remove-AzDataTableEntity -Times 1 -Exactly
+        Should -Invoke Remove-AzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.PartitionKey -eq 'contoso.com' }
     }
 
     It 'rejects an invalid address or state without writing anything' {

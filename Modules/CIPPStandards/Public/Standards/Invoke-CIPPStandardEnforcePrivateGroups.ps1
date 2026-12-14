@@ -14,6 +14,7 @@ function Invoke-CIPPStandardEnforcePrivateGroups {
             Entra (AAD) Standards
         TAG
             "CIS M365 6.0.1 (1.2.1)"
+            "aad_managed_approved_public_groups_only"
         EXECUTIVETEXT
             Enforces private visibility on all Microsoft 365 groups to prevent unauthorised external access to group resources such as Teams, SharePoint sites, and Planner boards. Approved public groups can be excluded by name, ensuring governance while retaining flexibility for intentionally public collaboration spaces.
         ADDEDCOMPONENT

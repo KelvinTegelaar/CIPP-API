@@ -25,6 +25,7 @@ BeforeAll {
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Get-CIPPPrivilegedUserTaskTarget.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
 
+    function Get-Tenants { param($TenantFilter) @{ defaultDomainName = $TenantFilter } }
     function New-OnboardRequest {
         param([hashtable]$Body = @{}, [hashtable]$Query = @{})
         $RequestBody = [pscustomobject]@{
@@ -143,11 +144,26 @@ Describe 'Invoke-ExecOnboardUser' {
             Should -Invoke Assert-CippPrivilegedUserAccess -Times 1 -Exactly -ParameterFilter { $UserId -eq 'maria@contoso.com' }
         }
 
-        It 'accepts the post-licence keys' {
-            $Fixes = @('ProvisionOneDrive', 'SetMailboxLocale', 'EnableArchive', 'GrantMailboxAccess', 'GrantCalendarAccess', 'AddOneDriveShortcuts' | ForEach-Object { [pscustomobject]@{ Key = $_; Params = [pscustomobject]@{} } })
+        It 'queues a new user with the creation details' {
+            $Fixes = @([pscustomobject]@{ Key = 'CreateUser'; Params = [pscustomobject]@{ User = [pscustomobject]@{ username = 'maria'; Domain = 'contoso.com' } } }, [pscustomobject]@{ Key = 'EnableArchive'; Params = [pscustomobject]@{} })
             $Response = Invoke-ExecOnboardUser -Request (New-OnboardRequest -Body @{ Fixes = $Fixes })
             $Response.StatusCode | Should -Be ([HttpStatusCode]::OK)
-            Should -Invoke Add-CIPPScheduledTask -Times 1 -Exactly -ParameterFilter { @($Task.Parameters.Options.Fixes.Key).Count -eq 6 }
+            Should -Invoke Add-CIPPScheduledTask -Times 1 -Exactly -ParameterFilter { $RunNow -and $Task.Parameters.Options.Fixes[0].Params.User.username -eq 'maria' }
+        }
+
+        It 'refuses a new user without details or across all tenants' {
+            $Fixes = @([pscustomobject]@{ Key = 'CreateUser'; Params = [pscustomobject]@{} })
+            $Response = Invoke-ExecOnboardUser -Request (New-OnboardRequest -Body @{ Fixes = $Fixes; tenantFilter = 'AllTenants' })
+            $Response.StatusCode | Should -Be ([HttpStatusCode]::BadRequest)
+            @($Response.Body.Results) -join ' ' | Should -BeLike "*Params.User*single-tenant only*"
+            Should -Invoke Add-CIPPScheduledTask -Times 0 -Exactly
+        }
+
+        It 'accepts the post-licence keys' {
+            $Fixes = @('ProvisionOneDrive', 'SetMailboxLocale', 'SetWorkingHours', 'EnableArchive', 'GrantMailboxAccess', 'GrantCalendarAccess', 'AddOneDriveShortcuts' | ForEach-Object { [pscustomobject]@{ Key = $_; Params = [pscustomobject]@{} } })
+            $Response = Invoke-ExecOnboardUser -Request (New-OnboardRequest -Body @{ Fixes = $Fixes })
+            $Response.StatusCode | Should -Be ([HttpStatusCode]::OK)
+            Should -Invoke Add-CIPPScheduledTask -Times 1 -Exactly -ParameterFilter { @($Task.Parameters.Options.Fixes.Key).Count -eq 7 }
         }
 
         It 'refuses a privileged user and queues nothing' {

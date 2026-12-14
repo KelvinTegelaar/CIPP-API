@@ -69,10 +69,6 @@ function Add-CIPPDbItem {
         $ShapeSampleSize = 10
         $ShapeMaxFields = 300
 
-        # Cache regex instances so each row pays only the match cost, not regex compilation.
-        # Two passes preserve the original semantics: path/wildcard chars → '_', control chars → stripped.
-        $RowKeyPathRegex = [regex]::new('[/\\#?]')
-        $RowKeyControlRegex = [regex]::new('[\u0000-\u001F\u007F-\u009F]')
         $HasToJson = [bool](('CIPP.CippJson' -as [type])?.GetMethod('ToJson'))
 
         if ($TenantFilter -match '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') {
@@ -94,7 +90,8 @@ function Add-CIPPDbItem {
         foreach ($Item in @($InputObject)) {
             if ($null -eq $Item) { continue }
             $ItemId = $Item.ExternalDirectoryObjectId ?? $Item.id ?? $Item.Identity ?? $Item.skuId ?? $Item.userPrincipalName ?? [guid]::NewGuid().ToString()
-            $RowKey = $RowKeyControlRegex.Replace($RowKeyPathRegex.Replace("$Type-$ItemId", '_'), '')
+            # Same as ConvertTo-CIPPTableKey, inlined because it runs per row
+            $RowKey = "$Type-$ItemId" -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', ''
             if ($SeenInBatch.Add($RowKey)) {
                 # Piping a list into ConvertTo-Json unrolls it, so lists keep the old path
                 $Data = if ($HasToJson -and $Item -isnot [System.Collections.IList]) { [CIPP.CippJson]::ToJson($Item, 100) }

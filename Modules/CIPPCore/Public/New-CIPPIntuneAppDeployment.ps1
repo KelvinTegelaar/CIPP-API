@@ -70,20 +70,16 @@ function New-CIPPIntuneAppDeployment {
         $PackageNameArg = ConvertTo-CIPPSafePwshArg -Value $PackageName
         $IntuneBody.installCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Install.ps1 -InstallChoco -Packagename $PackageNameArg"
         if ($AppConfig.customrepo) {
-            $CustomRepoArg = ConvertTo-CIPPSafePwshArg -Value ([string]$AppConfig.CustomRepo)
+            $CustomRepoArg = ConvertTo-CIPPSafePwshArg -Value (Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text ([string]$AppConfig.CustomRepo))
             $IntuneBody.installCommandLine = $IntuneBody.installCommandLine + " -CustomRepo $CustomRepoArg"
         }
         if ($AppConfig.customArguments) {
-            $CustomArgumentsArg = ConvertTo-CIPPSafePwshArg -Value ([string]$AppConfig.customArguments)
+            $CustomArgumentsArg = ConvertTo-CIPPSafePwshArg -Value (Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text ([string]$AppConfig.customArguments))
             $IntuneBody.installCommandLine = $IntuneBody.installCommandLine + " -CustomArguments $CustomArgumentsArg"
         }
         $IntuneBody.UninstallCommandLine = "powershell.exe -ExecutionPolicy Bypass .\Uninstall.ps1 -Packagename $PackageNameArg"
         $IntuneBody.detectionRules[0].path = "$($ENV:SystemDrive)\programdata\chocolatey\lib"
         $IntuneBody.detectionRules[0].fileOrFolderName = $PackageName
-
-        if ($IntuneBody.installCommandLine -match '%') {
-            $IntuneBody.installCommandLine = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text $IntuneBody.installCommandLine
-        }
     }
 
     # Build IntuneBody from raw config if not pre-built (template/standard path). MSP apps store
@@ -163,7 +159,7 @@ function New-CIPPIntuneAppDeployment {
             }
             if ($AppConfig.Applicationname) { $Params.DisplayName = $AppConfig.Applicationname }
 
-            $NewApp = Add-CIPPPackagedApplication @Params
+            $NewApp = Add-CIPPPackagedApplication @Params -KeepCommandLines
         }
         'MSPApp' {
             $EncryptionInfo = @{
@@ -186,7 +182,7 @@ function New-CIPPIntuneAppDeployment {
             }
             if ($AppConfig.Applicationname) { $Params.DisplayName = $AppConfig.Applicationname }
 
-            $NewApp = Add-CIPPPackagedApplication @Params
+            $NewApp = Add-CIPPPackagedApplication @Params -KeepCommandLines
         }
         'Win32ScriptApp' {
             $Properties = @{
@@ -200,8 +196,8 @@ function New-CIPPIntuneAppDeployment {
             if ($AppConfig.detectionScript) { $Properties['detectionScript'] = $AppConfig.detectionScript }
             if ($AppConfig.detectionPath) { $Properties['detectionPath'] = $AppConfig.detectionPath }
             if ($AppConfig.detectionFile) { $Properties['detectionFile'] = $AppConfig.detectionFile }
-            if ($AppConfig.runAsAccount) { $Properties['runAsAccount'] = $AppConfig.runAsAccount }
-            if ($AppConfig.deviceRestartBehavior) { $Properties['deviceRestartBehavior'] = $AppConfig.deviceRestartBehavior }
+            $Properties['runAsAccount'] = if ($AppConfig.runAsAccount) { $AppConfig.runAsAccount } elseif ($null -ne $AppConfig.InstallAsSystem -and -not [bool]$AppConfig.InstallAsSystem) { 'user' } else { 'system' }
+            $Properties['deviceRestartBehavior'] = if ($AppConfig.deviceRestartBehavior) { $AppConfig.deviceRestartBehavior } elseif ($null -ne $AppConfig.DisableRestart -and -not [bool]$AppConfig.DisableRestart) { 'allow' } else { 'suppress' }
             if ($null -ne $AppConfig.runAs32Bit) { $Properties['runAs32Bit'] = $AppConfig.runAs32Bit }
             if ($null -ne $AppConfig.enforceSignatureCheck) { $Properties['enforceSignatureCheck'] = $AppConfig.enforceSignatureCheck }
 
@@ -210,7 +206,10 @@ function New-CIPPIntuneAppDeployment {
         'OfficeApp' {
             # Templates built in the wizard carry the individual Office fields rather than a
             # pre-built IntuneBody, so build the body the same way Invoke-AddOfficeApp does.
-            $ObjBody = Get-CIPPOfficeAppBody -Config $AppConfig
+            $ObjBody = Get-CIPPOfficeAppBody -Config $AppConfig -WarningVariable OfficeWarnings
+            foreach ($Warning in $OfficeWarnings) {
+                Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname): $Warning" -Sev 'Warning'
+            }
             if (-not $ObjBody) {
                 throw "No Office configuration could be built from the supplied settings for '$($AppConfig.Applicationname)'."
             }
@@ -231,6 +230,7 @@ function New-CIPPIntuneAppDeployment {
             if (-not $PackageMetadata.Bytes) { throw "The package for '$($AppConfig.Applicationname)' is no longer in CIPP storage. Upload it again in the application template." }
             $Package = [System.Text.Encoding]::UTF8.GetString($PackageMetadata.Bytes) | ConvertFrom-Json
             $Marker = "Package: $PackageId"
+            $SettingsMarker = "[cfg:$(Get-CIPPAppPackageSettingsHash -Config $AppConfig)]"
 
             if ($AppType -eq 'MacOSPackageApp') {
                 $LobType = if ($Package.FileName -match '\.dmg$') { 'macOSDmgApp' } else { 'macOSPkgApp' }
@@ -251,7 +251,7 @@ function New-CIPPIntuneAppDeployment {
                     displayName                     = "$($AppConfig.Applicationname)"
                     description                     = "$($AppConfig.description)"
                     publisher                       = "$($AppConfig.publisher)"
-                    notes                           = $Marker
+                    notes                           = "$Marker $SettingsMarker"
                     fileName                        = $Package.FileName
                     primaryBundleId                 = $PrimaryBundleId
                     primaryBundleVersion            = "$PrimaryBundleVersion"
@@ -308,7 +308,7 @@ function New-CIPPIntuneAppDeployment {
                     description                    = "$($AppConfig.description)"
                     publisher                      = "$($AppConfig.publisher ?? $Package.MsiInfo.MsiPublisher)"
                     displayVersion                 = $AppConfig.displayVersion ?? $Package.MsiInfo.MsiProductVersion
-                    notes                          = $Marker
+                    notes                          = "$Marker $SettingsMarker"
                     fileName                       = $Package.FileName
                     setupFilePath                  = $Package.SetupFile
                     installCommandLine             = $AppConfig.installCommandLine
@@ -342,16 +342,22 @@ function New-CIPPIntuneAppDeployment {
                 UnencryptedSize = [int64]$Package.UnencryptedContentSize; EncryptionInfo = $EncryptionInfo; TenantFilter = $TenantFilter; APIName = $APIName; AppType = $LobType
             }
 
-            $Existing = @(New-GraphGetRequest -Uri "$BaseUri`?`$filter=isof('microsoft.graph.$LobType')&`$select=id,displayName,notes,createdDateTime" -tenantid $TenantFilter).Where({ $_.displayName -eq $AppConfig.Applicationname })
-            if ($Existing.Where({ "$($_.notes)" -like "*$Marker*" }).Count -gt 0) {
-                Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) is already on this package. Skipping this application" -Sev 'Info'
-                return $null
+            $Existing = @(New-GraphGetRequest -Uri "$BaseUri`?`$filter=isof('microsoft.graph.$LobType')&`$select=id,displayName,notes,createdDateTime,isAssigned" -tenantid $TenantFilter).Where({ $_.displayName -eq $AppConfig.Applicationname })
+            $SamePackage = $Existing.Where({ "$($_.notes)" -like "*$Marker*" }, 'First')[0]
+            if ($SamePackage -and "$($SamePackage.notes)".Contains($SettingsMarker)) {
+                if ($SamePackage.isAssigned -or -not $AssignTo -or $AssignTo -eq 'On') {
+                    Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) is already on this package with these settings. Skipping this application" -Sev 'Info'
+                    return $null
+                }
+                # A failed assignment leaves the app deployed but unassigned: retry it.
+                $UnassignedApp = $SamePackage
+                break
             }
-            $Previous = @($Existing | Sort-Object -Property createdDateTime -Descending)[0]
+            $Previous = $SamePackage ?? @($Existing | Sort-Object -Property createdDateTime -Descending)[0]
 
-            # Supersedence exists only for Win32 apps; macOS packages always update in place.
-            if ($Previous -and ($AppConfig.updateMode -ne 'supersede' -or $LobType -ne 'win32LobApp')) {
-                # In place: new content version on the same app keeps its id, assignments and install history.
+            # Supersedence exists only for Win32 apps; macOS packages and settings changes always update in place.
+            if ($Previous -and ($SamePackage -or $AppConfig.updateMode -ne 'supersede' -or $LobType -ne 'win32LobApp')) {
+                # In place: the same app keeps its id, assignments and install history.
                 $PreviousApp = New-GraphGetRequest -Uri "$BaseUri/$($Previous.id)" -tenantid $TenantFilter
                 # Intune updates a macOS app only with the bundle ID it was created with.
                 if ($LobType -ne 'win32LobApp' -and $PreviousApp.primaryBundleId -and $PreviousApp.primaryBundleId -ne $AppBody.primaryBundleId) {
@@ -362,8 +368,13 @@ function New-CIPPIntuneAppDeployment {
                 if (-not $AppProperties.largeIcon -and $PreviousApp.largeIcon.value) {
                     $AppProperties.largeIcon = @{ '@odata.type' = '#microsoft.graph.mimeContent'; type = $PreviousApp.largeIcon.type; value = $PreviousApp.largeIcon.value }
                 }
-                $null = Add-CIPPWin32LobAppContent -AppId $Previous.id @ContentParams -AppProperties $AppProperties
-                Write-LogMessage -API $APIName -tenant $TenantFilter -message "Updated $($AppConfig.Applicationname) to package $PackageId" -Sev 'Info'
+                if ($SamePackage) {
+                    $null = New-GraphPostRequest -Uri "$BaseUri/$($Previous.id)" -tenantid $TenantFilter -Type PATCH -Body (ConvertTo-Json -InputObject $AppProperties -Depth 10)
+                    Write-LogMessage -API $APIName -tenant $TenantFilter -message "Updated the settings of $($AppConfig.Applicationname)" -Sev 'Info'
+                } else {
+                    $null = Add-CIPPWin32LobAppContent -AppId $Previous.id @ContentParams -AppProperties $AppProperties
+                    Write-LogMessage -API $APIName -tenant $TenantFilter -message "Updated $($AppConfig.Applicationname) to package $PackageId" -Sev 'Info'
+                }
                 return $Previous
             }
 
@@ -389,9 +400,9 @@ function New-CIPPIntuneAppDeployment {
     }
 
     # Log success and assign app if requested
-    if ($NewApp) {
-        Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) Successfully created" -Sev 'Info'
-
+    if ($NewApp) { Write-LogMessage -API $APIName -tenant $TenantFilter -message "$($AppConfig.Applicationname) Successfully created" -Sev 'Info' }
+    $AppToAssign = $NewApp ?? $UnassignedApp
+    if ($AppToAssign) {
         if ($AssignTo -and $AssignTo -ne 'On') {
             $Intent = if ($AssignToIntent) { 'Uninstall' } else { 'Required' }
             $AppTypeForAssignment = switch ($AppType) {
@@ -404,7 +415,7 @@ function New-CIPPIntuneAppDeployment {
             }
             Start-Sleep -Milliseconds 200
             $AssignParams = @{
-                ApplicationId = $NewApp.Id
+                ApplicationId = $AppToAssign.Id
                 TenantFilter  = $TenantFilter
                 GroupName     = $AssignTo
                 ExcludeGroup  = $ExcludeGroup
@@ -412,6 +423,7 @@ function New-CIPPIntuneAppDeployment {
                 APIName       = $APIName
             }
             if ($AppTypeForAssignment) { $AssignParams.AppType = $AppTypeForAssignment }
+            if ($AppConfig.AlsoAvailable -eq $true -and $Intent -eq 'Required' -and $AppTypeForAssignment) { $AssignParams.AlsoAvailable = $true }
             # Group ids queued by the deploy drawer's single-tenant picker; they win over the
             # name resolution of assignTo/excludeGroup inside Set-CIPPAssignedApplication.
             # '@($null).Count' is 1, so test the value before counting it.

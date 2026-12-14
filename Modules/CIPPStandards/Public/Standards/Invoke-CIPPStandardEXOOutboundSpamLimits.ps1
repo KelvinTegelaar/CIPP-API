@@ -15,6 +15,10 @@ function Invoke-CIPPStandardEXOOutboundSpamLimits {
         TAG
             "CIS M365 5.0 (2.1.6)"
             "ORCA103"
+            "mdo_recipientexternallimitperhour"
+            "mdo_recipientinternallimitperhour"
+            "mdo_recipientlimitperday"
+            "mdo_thresholdreachedaction"
         EXECUTIVETEXT
             Sets limits on how many emails employees can send per hour and per day to prevent spam and protect the organization's email reputation. When limits are exceeded, the system can alert administrators or temporarily block the user, helping detect compromised accounts or prevent abuse.
         ADDEDCOMPONENT

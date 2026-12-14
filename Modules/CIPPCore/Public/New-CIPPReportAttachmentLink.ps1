@@ -6,6 +6,8 @@ function New-CIPPReportAttachmentLink {
         Used when an attachment is too large for Graph sendMail's 4MB request limit. The blob is recorded
         in the ReportAttachmentBlobs table so Start-ReportAttachmentRetentionCleanup can delete it once the
         report attachment retention period passes; the SAS link expires at the same time.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(

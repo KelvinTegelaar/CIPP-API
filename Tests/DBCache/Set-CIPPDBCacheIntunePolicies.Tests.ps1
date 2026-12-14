@@ -79,6 +79,7 @@ Describe 'Set-CIPPDBCacheIntunePolicies settings catalog device reports' {
         $script:ReportBatches = [System.Collections.Generic.List[object]]::new()
         $script:Writes = [System.Collections.Generic.List[object]]::new()
         $script:Warnings = [System.Collections.Generic.List[string]]::new()
+        $script:OtherReportFamilies = @()
         Mock Write-LogMessage { if ($sev -eq 'Warning') { $script:Warnings.Add($message) } }
         Mock Add-CIPPDbItem { $script:Writes.Add([pscustomobject]@{ Type = $Type; Data = @($Data); AddCount = $AddCount.IsPresent; ClearOnEmpty = $ClearOnEmpty.IsPresent }) }
         Mock New-GraphBulkRequest {
@@ -117,6 +118,8 @@ Describe 'Set-CIPPDBCacheIntunePolicies settings catalog device reports' {
                     @(foreach ($Id in $script:CatalogIds) { [pscustomobject]@{ id = $Id; name = "Policy $Id" } })
                 } elseif ($Request.id -eq 'DeviceConfigurations') {
                     @([pscustomobject]@{ id = 'cfg-1'; displayName = 'Config 1' })
+                } elseif ($Request.id -in $script:OtherReportFamilies) {
+                    @([pscustomobject]@{ id = "$($Request.id)-1"; displayName = "$($Request.id) 1" })
                 } else {
                     @()
                 }
@@ -145,6 +148,19 @@ Describe 'Set-CIPPDBCacheIntunePolicies settings catalog device reports' {
             $Request.body.filter | Should -BeLike "*(PolicyBaseTypeName eq 'DeviceManagementConfigurationPolicy')*"
             $Request.body.filter | Should -BeLike "*(PolicyId eq '$($Request.id)')"
         }
+    }
+
+    It 'requests and caches the device report for administrative template and endpoint security policies too' {
+        $script:OtherReportFamilies = @('GroupPolicyConfigurations', 'Intents')
+
+        Set-CIPPDBCacheIntunePolicies -TenantFilter 'contoso.com' 3>$null
+
+        $script:ReportBatches | Should -HaveCount 3
+        @($script:ReportBatches[0]).body.filter | Should -BeLike "*(PolicyId eq 'GroupPolicyConfigurations-1')"
+        @($script:ReportBatches[0]).body.filter | Should -BeLike "*(PolicyBaseTypeName eq 'DeviceConfigurationAdmxPolicy')*"
+        @($script:ReportBatches[2]).body.filter | Should -BeLike "*(PolicyBaseTypeName eq 'Microsoft.Management.Services.Api.DeviceManagementIntent')*(PolicyId eq 'Intents-1')"
+        $script:Writes.Type | Should -Contain 'IntuneConfigurationPolicyDevices_GroupPolicyConfigurations-1'
+        $script:Writes.Type | Should -Contain 'IntuneConfigurationPolicyDevices_Intents-1'
     }
 
     It 'sends the report requests 20 policies at a time' {

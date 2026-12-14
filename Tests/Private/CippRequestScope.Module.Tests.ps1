@@ -35,7 +35,7 @@ Describe 'Request tenant scope across the module boundary' {
     It 'is only read or written by CIPPCore' {
         $Outside = Get-ChildItem $script:ModulesRoot -Recurse -Include '*.ps1', '*.psm1' |
             Where-Object { $_.FullName -notlike (Join-Path $script:ModulesRoot 'CIPPCore*') } |
-            Select-String -Pattern 'CippAllowed(Tenants|Groups)Storage' |
+            Select-String -Pattern 'CippAllowed(Tenants|Groups)Storage|CippGroupsVisibleByTenantStorage' |
             ForEach-Object { '{0}:{1}' -f $_.Path.Substring($script:ModulesRoot.Length + 1), $_.LineNumber }
         $Outside | Should -BeNullOrEmpty -Because 'outside CIPPCore $script: is a different, always-empty variable; use Get-CippRequestContext'
     }
@@ -59,6 +59,13 @@ Describe 'Request tenant scope across the module boundary' {
         Enter-ProbeScope $null
         (Invoke-ScopeProbe).Context.AllowedTenants | Should -BeNullOrEmpty
     }
+
+    It 'clears the groups-seen-through-tenants flag for the next request' {
+        & $script:Core { Initialize-CippRequestContext; $script:CippGroupsVisibleByTenantStorage.Value = $true }
+        (Invoke-ScopeProbe).Context.GroupsVisibleByTenant | Should -BeTrue
+        Enter-ProbeScope $null
+        (Invoke-ScopeProbe).Context.GroupsVisibleByTenant | Should -BeFalse
+    }
 }
 
 Describe 'Get-CIPPDbItem allTenants honours the request scope when called from another module' {
@@ -81,5 +88,43 @@ Describe 'Get-CIPPDbItem allTenants honours the request scope when called from a
         $null = Invoke-ScopeProbe -Type 'MailboxRules'
         Should -Invoke -ModuleName CIPPCore Get-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Filter -notlike 'PartitionKey*' }
         Should -Invoke -ModuleName CIPPCore Get-Tenants -Times 0 -Exactly
+    }
+}
+
+Describe 'Assert-CippTenantAccess hands back the request scope it borrowed' {
+    It 'restores a restricted scope entitled to no tenants or groups, not an unrestricted one' {
+        Mock -ModuleName CIPPCore Test-CIPPAccess { $true }
+        & $script:Core {
+            Initialize-CippRequestContext
+            $script:CippAllowedTenantsStorage.Value = @()
+            $script:CippAllowedGroupsStorage.Value = @()
+            $script:CippGroupsVisibleByTenantStorage.Value = $true
+        }
+        Assert-CippTenantAccess -Request ([pscustomobject]@{ Query = @{}; Body = @{} }) -TenantFilter @('t1')
+        $Context = Get-CippRequestContext
+        $null -eq $Context.AllowedTenants | Should -BeFalse
+        $null -eq $Context.AllowedGroups | Should -BeFalse
+        $Context.GroupsVisibleByTenant | Should -BeTrue
+    }
+}
+
+Describe 'Expand-CippScopeTenantItem resolves a role''s groups without the request scope' {
+    It 'expands a blocked group in full for a caller who cannot see it, and restores that caller''s scope' {
+        # Stands in for Get-TenantGroups: under a request scope that excludes the group it resolves to nothing
+        Mock -ModuleName CIPPCore Expand-CIPPTenantGroups {
+            if ($null -eq (Get-CippRequestContext).AllowedGroups) { [pscustomobject]@{ addedFields = [pscustomobject]@{ customerId = 't-blocked' } } }
+        }
+        & $script:Core {
+            Initialize-CippRequestContext
+            $script:CippAllowedTenantsStorage.Value = @('t-allowed')
+            $script:CippAllowedGroupsStorage.Value = @()
+            $script:CippGroupsVisibleByTenantStorage.Value = $true
+        }
+        $Blocked = & $script:Core { Expand-CippScopeTenantItem -Items @([pscustomobject]@{ type = 'Group'; value = 'g-blocked'; label = 'Blocked' }) -Kind 'blocked' }
+        @($Blocked) | Should -Be @('t-blocked')
+        $Context = Get-CippRequestContext
+        @($Context.AllowedTenants) | Should -Be @('t-allowed')
+        $null -eq $Context.AllowedGroups | Should -BeFalse
+        $Context.GroupsVisibleByTenant | Should -BeTrue
     }
 }

@@ -17,7 +17,7 @@ BeforeAll {
 Describe 'Get-CIPPSPOAdminListData row normalisation' {
     It 'copies dotted fields, coerces numbers and derives the quota bytes, moving rewritten fields to the end like Add-Member -Force' {
         Get-CIPPSPOAdminListData -TenantFilter 'contoso.com' -ViewXml '<View/>' | ConvertTo-Json -Depth 4 -Compress |
-            Should -BeExactly '[{"Title":"a","StorageUsed.":"1,024","NumOfFiles.":"12","StorageUsed":1024,"NumOfFiles":12,"StorageQuota":2048,"StorageQuotaBytes":2147483648},{"Title":"b","NumOfFiles":" ","StorageQuota":0,"StorageQuotaBytes":5,"StorageUsed":null},{"Title":"c","StorageUsed.":"9","StorageUsed":7,"StorageQuota":1099511627776,"StorageQuotaBytes":1099511627776},{"Title":"d"}]'
+            Should -BeExactly '[{"Title":"a","StorageUsed.":"1,024","NumOfFiles.":"12","StorageUsed":1024,"NumOfFiles":12,"StorageQuota":2048,"StorageQuotaBytes":2147483648},{"Title":"b","NumOfFiles":" ","StorageQuotaBytes":5,"StorageUsed":null,"StorageQuota":0},{"Title":"c","StorageUsed.":"9","StorageUsed":9,"StorageQuota":1099511627776,"StorageQuotaBytes":1099511627776},{"Title":"d"}]'
     }
 }
 
@@ -40,6 +40,20 @@ Describe 'ConvertTo-SPOAdminListInt64 localization' {
         ConvertTo-SPOAdminListInt64 -Raw '630 717 Mo' | Should -BeNullOrEmpty
         ConvertTo-SPOAdminListInt64 -Raw '1024.5' | Should -BeNullOrEmpty
         ConvertTo-SPOAdminListInt64 -Raw '9223372036854775808' | Should -BeNullOrEmpty
+    }
+
+    It 'keeps a numeric zero of type <_.GetType().Name> instead of treating it as empty' -ForEach @(
+        0, [int64]0, [double]0, [decimal]0
+    ) {
+        $Result = ConvertTo-SPOAdminListInt64 -Raw $_
+        $Result | Should -BeOfType [int64]
+        $Result | Should -Be 0
+    }
+
+    It 'still returns null for null, empty and whitespace strings' {
+        ConvertTo-SPOAdminListInt64 -Raw $null | Should -Be $null
+        ConvertTo-SPOAdminListInt64 -Raw '' | Should -Be $null
+        ConvertTo-SPOAdminListInt64 -Raw ' ' | Should -Be $null
     }
 }
 
@@ -64,6 +78,46 @@ Describe 'Get-CIPPSPOAdminListData SPO byte-valued quota' {
         $Rows[0].StorageQuota | Should -Be ([int64]27487790694400)
         $Rows[0].StorageQuotaBytes | Should -Be ([int64]27487790694400)
         $Rows[0].NumOfFiles | Should -Be 30041
+    }
+
+    It 'reads the invariant dotted value when the display value uses dot grouping (da-DK tenant)' {
+        Mock New-GraphPOSTRequest {
+            [pscustomobject]@{ Row = @(
+                    [pscustomobject][ordered]@{
+                        StorageUsed     = '3.332.263.219.860'
+                        'StorageUsed.'  = '3332263219860.00'
+                        StorageQuota    = '27.487.790.694.400'
+                        'StorageQuota.' = '27487790694400.0'
+                        NumOfFiles      = '1.062.569'
+                        'NumOfFiles.'   = '1062569'
+                    }
+                ); NextHref = '' }
+        }
+        $Rows = @(Get-CIPPSPOAdminListData -TenantFilter 'contoso.com' -ViewXml '<View/>')
+        $Rows[0].StorageUsed | Should -Be ([int64]3332263219860)
+        $Rows[0].StorageQuotaBytes | Should -Be ([int64]27487790694400)
+        $Rows[0].NumOfFiles | Should -Be 1062569
+    }
+
+    It 'falls back to the display value when the dotted value is blank or unreadable' {
+        Mock New-GraphPOSTRequest {
+            [pscustomobject]@{ Row = @(
+                    [pscustomobject][ordered]@{
+                        StorageUsed       = '1,024'
+                        'StorageUsed.'    = ' '
+                        NumOfFiles        = '23'
+                        'NumOfFiles.'     = 'unavailable'
+                        StorageQuota      = '5120'
+                        'StorageQuota.'   = 'unavailable'
+                        StorageQuotaBytes = 17
+                    }
+                ); NextHref = '' }
+        }
+        $Rows = @(Get-CIPPSPOAdminListData -TenantFilter 'contoso.com' -ViewXml '<View/>')
+        $Rows[0].StorageUsed | Should -Be ([int64]1024)
+        $Rows[0].NumOfFiles | Should -Be 23
+        $Rows[0].PSObject.Properties['StorageQuotaBytes'] | Should -Not -BeNullOrEmpty
+        $Rows[0].StorageQuotaBytes | Should -BeNullOrEmpty
     }
 
     It 'does not mistake a 5 GiB byte quota for 5 billion MB' {

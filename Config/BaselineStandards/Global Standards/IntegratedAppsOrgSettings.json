@@ -1,0 +1,54 @@
+{
+  "name": "IntegratedAppsOrgSettings",
+  "label": "Integrated Apps Org Settings",
+  "cat": "Global Standards",
+  "tag": [],
+  "impact": "Medium Impact",
+  "helpText": "Sets who can install apps by default in Integrated apps: Microsoft apps, third-party apps (optionally only Microsoft certified ones) and custom apps built by your organization.",
+  "executiveText": "Controls which kinds of apps staff can add to Teams, Outlook and Microsoft 365, so third-party and in-house apps are only available when the business allows them.",
+  "docsDescription": "Sets the org-wide defaults in the Microsoft 365 admin center's Integrated apps settings (Customize default settings): let users access Microsoft apps, let users access third-party apps, restrict third-party apps to Microsoft certified apps, and let users install custom apps built by your organization. These defaults apply to new apps and to apps no admin has changed individually. The defaults of this standard match Microsoft's defaults.",
+  "impactColour": "warning",
+  "addedDate": "2026-11-27",
+  "powershellEquivalent": "Microsoft 365 admin center > Settings > Integrated apps > Available apps > settings",
+  "recommendedBy": [],
+  "requiredCapabilities": [],
+  "disabledFeatures": {
+    "report": false,
+    "warn": false,
+    "remediate": false
+  },
+  "secureScoreImpact": 0,
+  "compare": "subset",
+  "variables": {
+    "allowFirstPartyApps": {
+      "type": "switch",
+      "label": "Let users access Microsoft apps",
+      "default": true
+    },
+    "allowThirdPartyApps": {
+      "type": "switch",
+      "label": "Let users access third-party apps",
+      "default": true
+    },
+    "onlyMicrosoftCertifiedThirdPartyApps": {
+      "type": "switch",
+      "label": "Only allow Microsoft certified third-party apps",
+      "default": false
+    },
+    "allowCustomApps": {
+      "type": "switch",
+      "label": "Let users install custom apps built by your organization",
+      "default": true
+    }
+  },
+  "read": {
+    "cacheType": "IntegratedApps",
+    "requiredCaches": [
+      "IntegratedAppSettings"
+    ]
+  },
+  "prepare": "Get-CIPPBaselineIntegratedAppsOrgSettingsState",
+  "remediate": {
+    "executor": "IntegratedAppsOrgSettings"
+  }
+}

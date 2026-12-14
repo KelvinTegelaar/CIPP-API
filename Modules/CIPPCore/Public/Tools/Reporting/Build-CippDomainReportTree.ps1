@@ -11,6 +11,7 @@ function Build-CippDomainReportTree {
     param([Parameter(Mandatory)][hashtable]$Data)
 
     $TenantName = [string]$Data.TenantName
+    $DateFormat = if ($Data.DateFormat) { [string]$Data.DateFormat } else { 'D MMMM YYYY' }
     $DangerC = '#742A2A'; $WarnC = '#744210'; $GoodC = '#22543D'
     $Labels = @{ pass = 'Pass'; warn = 'Needs attention'; fail = 'Fail'; muted = 'Not checked' }
     $Short = @{ pass = 'Pass'; warn = 'Review'; fail = 'Fail'; muted = 'Unknown' }
@@ -120,7 +121,7 @@ function Build-CippDomainReportTree {
             IsMicrosoftDomain = $IsMicrosoftDomain
             Selectors         = $Selectors
             Checks            = $Graded
-            Analysed          = $(try { [datetime]$Result.LastRefresh } catch { $null })
+            Analysed          = ConvertTo-CippReportTime -Value $Result.LastRefresh
         }
     }
     $Domains = @($Domains | Sort-Object -Property @{ Expression = 'Pending'; Descending = $false }, Score, Domain)
@@ -129,8 +130,8 @@ function Build-CippDomainReportTree {
     $Microsoft = @($Analysed.Where({ $_.IsMicrosoftDomain }))
     $Dates = @($Analysed.Analysed | Where-Object { $_ } | Sort-Object)
     $DateText = if (-not $Dates) { 'an unknown date' }
-    elseif ($Dates[0].Date -eq $Dates[-1].Date) { $Dates[0].ToString('MMMM d, yyyy', [cultureinfo]'en-US') }
-    else { '{0} to {1}' -f $Dates[0].ToString('MMMM d', [cultureinfo]'en-US'), $Dates[-1].ToString('MMMM d, yyyy', [cultureinfo]'en-US') }
+    elseif ($Dates[0].Date -eq $Dates[-1].Date) { Format-CippReportDate -Date $Dates[0] -DateFormat $DateFormat }
+    else { '{0} to {1}' -f (Format-CippReportDate -Date $Dates[0] -Style LongMonthDay -DateFormat $DateFormat), (Format-CippReportDate -Date $Dates[-1] -DateFormat $DateFormat) }
 
     # One group per check: which domains fail, need attention, pass, are Microsoft-managed or could not be checked.
     $Groups = foreach ($Name in $CheckOrder) {
@@ -255,7 +256,7 @@ function Build-CippDomainReportTree {
             $Result = $d.Result
             $Blocks.Add((New-CippReportHeading -Title "$($d.Domain) ($($d.Score)%)"))
             $Records = @(
-                @{ item = 'Analysed'; value = $(if ($d.Analysed) { $d.Analysed.ToString('MMMM d, yyyy', [cultureinfo]'en-US') }) }
+                @{ item = 'Analysed'; value = $(if ($d.Analysed) { Format-CippReportDate -Date $d.Analysed -DateFormat $DateFormat }) }
                 @{ item = 'Name servers'; value = (@($Result.NSRecords) -join ', ') }
                 @{ item = 'Mail provider'; value = [string]$Result.MailProvider }
                 @{ item = 'MX records'; value = (@($Result.ActualMXRecords | ForEach-Object { "$($_.Priority) $($_.Hostname)" }) -join ', ') }

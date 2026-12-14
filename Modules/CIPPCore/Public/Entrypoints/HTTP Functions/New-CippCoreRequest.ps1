@@ -204,6 +204,8 @@ function New-CippCoreRequest {
             } else {
                 $script:CippAllowedGroupsStorage.Value = $null
             }
+            # Groups this caller may see but not target; Get-TenantGroups shows only their reachable members
+            $script:CippGroupsVisibleByTenantStorage.Value = $AllowedGroups -notcontains 'AllGroups' -and (Test-CippAccess -Request $Request -GroupsByTenant) -eq $true
 
             $ErrorMark = if ($global:Error.Count) { $global:Error[0] }
             $HttpResponse = $null

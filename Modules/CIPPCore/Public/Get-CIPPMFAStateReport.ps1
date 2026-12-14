@@ -59,6 +59,9 @@ function Get-CIPPMFAStateReport {
                 }
                 if ($MFAUser['MFAMethods'] -is [string]) {
                     $MFAUser['MFAMethods'] = try { $MFAUser['MFAMethods'] | ConvertFrom-Json -AsHashtable } catch { $MFAUser['MFAMethods'] }
+                } elseif ($null -eq $MFAUser['MFAMethods']) {
+                    # Users with no registration data were [] in the old AllTenants table; keep API callers' shape
+                    $MFAUser['MFAMethods'] = @()
                 }
 
                 $MFAUser['CacheTimestamp'] = $Item.Timestamp
@@ -144,6 +147,9 @@ function Get-CIPPMFAStateReport {
             }
             if ($MFAUser['MFAMethods'] -is [string]) {
                 $MFAUser['MFAMethods'] = try { $MFAUser['MFAMethods'] | ConvertFrom-Json -AsHashtable } catch { $MFAUser['MFAMethods'] }
+            } elseif ($null -eq $MFAUser['MFAMethods']) {
+                # Users with no registration data were [] in the old AllTenants table; keep API callers' shape
+                $MFAUser['MFAMethods'] = @()
             }
 
             $MFAUser['CacheTimestamp'] = $CacheTimestamp

@@ -28,14 +28,18 @@ function Set-CIPPAuditLogUserExclusion {
     )
 
     $AuditLogExclusionsTable = Get-CIPPTable -tablename 'AuditLogUserExclusions'
-    $ExistingEntries = Get-CIPPAzDataTableEntity @AuditLogExclusionsTable -Filter "PartitionKey eq '$TenantFilter'"
+    $Keys = Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter
+    $PartitionKey = $Keys.Primary
+    $ExistingEntries = @(foreach ($Key in $Keys.All) {
+            Get-CIPPAzDataTableEntity @AuditLogExclusionsTable -Filter "PartitionKey eq '$($Key -replace "'", "''")'"
+        })
 
     $Results = foreach ($User in $Users) {
         if ($Action -eq 'Add') {
-            $ExistingUser = $ExistingEntries | Where-Object { $_.RowKey -eq $User -and $_.PartitionKey -eq $TenantFilter -and $_.Type -eq $Type }
+            $ExistingUser = $ExistingEntries | Where-Object { $_.RowKey -eq $User -and $_.Type -eq $Type }
             if (!$ExistingUser) {
                 $NewEntry = [PSCustomObject]@{
-                    PartitionKey = $TenantFilter
+                    PartitionKey = $PartitionKey
                     RowKey       = $User
                     ExcludedOn   = (Get-Date).ToString('o')
                     Type         = $Type
@@ -49,11 +53,13 @@ function Set-CIPPAuditLogUserExclusion {
                 "User $User is already excluded."
             }
         } elseif ($Action -eq 'Remove') {
-            if ($ExistingEntries.RowKey -contains $User) {
+            $Matching = @($ExistingEntries | Where-Object { $_.RowKey -eq $User -and $_.Type -eq $Type })
+            if ($Matching.Count -gt 0) {
                 if ($PSCmdlet.ShouldProcess("Removing exclusion for user: $User")) {
-                    $Entity = $ExistingEntries | Where-Object { $_.RowKey -eq $User -and $_.PartitionKey -eq $TenantFilter -and $_.Type -eq $Type }
-                    Remove-CIPPAzDataTableEntity @AuditLogExclusionsTable -Entity $Entity
-                    Write-LogMessage -headers $Headers -API 'Set-CIPPAuditLogUserExclusion' -message "Removed audit log exclusion for user: $User" -Sev 'Info' -tenant $TenantFilter -LogData $Entity
+                    foreach ($Entity in $Matching) {
+                        Remove-CIPPAzDataTableEntity @AuditLogExclusionsTable -Entity $Entity
+                    }
+                    Write-LogMessage -headers $Headers -API 'Set-CIPPAuditLogUserExclusion' -message "Removed audit log exclusion for user: $User" -Sev 'Info' -tenant $TenantFilter -LogData $Matching
                     "Removed audit log exclusion for user: $User"
                 }
             } else {

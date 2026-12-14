@@ -140,4 +140,22 @@ Describe 'Get-CippApiClient' {
             $Result.Enabled | ForEach-Object { $_ | Should -BeOfType [bool] }
         }
     }
+
+    Context 'MCPAllowed stored as a string' {
+        BeforeEach {
+            $script:Rows = @(
+                [pscustomobject]@{ PartitionKey = 'ApiClients'; RowKey = 'aaaaaaaa-0000-0000-0000-000000000001'; AppName = 'On'; Role = 'readonly'; IPRange = ''; Enabled = $true; MCPAllowed = 'True' }
+                [pscustomobject]@{ PartitionKey = 'ApiClients'; RowKey = 'aaaaaaaa-0000-0000-0000-000000000002'; AppName = 'Off'; Role = 'readonly'; IPRange = ''; Enabled = $true; MCPAllowed = 'False' }
+                [pscustomobject]@{ PartitionKey = 'ApiClients'; RowKey = 'aaaaaaaa-0000-0000-0000-000000000003'; AppName = 'BoolOn'; Role = 'readonly'; IPRange = ''; Enabled = $true; MCPAllowed = $true }
+                [pscustomobject]@{ PartitionKey = 'ApiClients'; RowKey = 'aaaaaaaa-0000-0000-0000-000000000004'; AppName = 'BoolOff'; Role = 'readonly'; IPRange = ''; Enabled = $true; MCPAllowed = $false }
+                [pscustomobject]@{ PartitionKey = 'ApiClients'; RowKey = 'aaaaaaaa-0000-0000-0000-000000000005'; AppName = 'Unset'; Role = 'readonly'; IPRange = ''; Enabled = $true }
+            )
+        }
+
+        It 'returns MCPAllowed as a bool' {
+            $Result = @(Get-CippApiClient)
+            $Result.MCPAllowed | Should -Be @($true, $false, $true, $false, $false)
+            $Result.MCPAllowed | ForEach-Object { $_ | Should -BeOfType [bool] }
+        }
+    }
 }

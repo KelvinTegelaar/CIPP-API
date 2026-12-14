@@ -3,7 +3,7 @@ function Invoke-ExecListAppId {
     .FUNCTIONALITY
         Entrypoint
     .ROLE
-        CIPP.Core.ReadWrite
+        CIPP.AppSettings.ReadWrite
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -89,7 +89,16 @@ function Invoke-ExecListAppId {
                 $NewRedirectUri = "$($URL)/authredirect"
                 $NewAuthCallbackUri = "$($URL)/.auth/callback"
                 $MissingUris = @($NewRedirectUri, $NewAuthCallbackUri) | Where-Object { $AppWeb.redirectUris -notcontains $_ }
-                if ($MissingUris.Count -gt 0) {
+                $UpdateRegistration = $MissingUris.Count -gt 0
+                if ($UpdateRegistration) {
+                    try {
+                        Assert-CippTenantAccess -Request $Request -TenantFilter 'AllTenants' -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+                    } catch {
+                        $UpdateRegistration = $false
+                        Write-Information 'Redirect URIs not updated: no role of the caller holds CIPP.AppSettings.ReadWrite for all tenants.'
+                    }
+                }
+                if ($UpdateRegistration) {
                     try {
                         $RedirectUris = [system.collections.generic.list[string]]::new()
                         $AppWeb.redirectUris | ForEach-Object { $RedirectUris.Add($_) }

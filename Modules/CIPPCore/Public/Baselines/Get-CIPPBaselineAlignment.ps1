@@ -175,7 +175,7 @@ function Get-CIPPBaselineAlignment {
         $Exhausted = $true
         $Rows = if ($Standard) {
             foreach ($Name in $Standard) {
-                $SafeHistoryPk = ConvertTo-CIPPODataFilterValue -Value ('{0}_{1}' -f $TenantFilter, ($Name -replace '#', '~'))
+                $SafeHistoryPk = ConvertTo-CIPPODataFilterValue -Value (ConvertTo-CIPPTableKey -Value ('{0}_{1}' -f $TenantFilter, ($Name -replace '#', '~')))
                 $PartitionRows = @(& $Read "PartitionKey eq '$SafeHistoryPk'" $After $SinceKey $PageSize)
                 if ($PageSize -and $PartitionRows.Count -ge $PageSize) { $Exhausted = $false }
                 $PartitionRows
@@ -246,8 +246,8 @@ function Get-CIPPBaselineAlignment {
             if ($Suffix) { $ManualLabels[$Resolved.StandardName] = '{0} - {1}' -f ($ResolvedDefinition.label ?? $ResolvedBase), $Suffix }
         }
         $Events = foreach ($Row in $Rows) {
-            # Reverse the '#'->'~' key sanitization to recover the instance key.
-            $StandardName = "$($Row.PartitionKey)".Substring($TenantFilter.Length + 1) -replace '~', '#'
+            # Reverse the '#'->'~' key sanitization to recover the instance key on older rows without StandardName.
+            $StandardName = if ($Row.StandardName) { "$($Row.StandardName)" } else { "$($Row.PartitionKey)".Substring($TenantFilter.Length + 1) -replace '~', '#' }
             $Definition = $DefinitionByName[($StandardName -split '#')[0]]
             # The RowKey holds when the row was written; Timestamp moves when a later identical run extends it.
             $Written = if ("$($Row.RowKey)" -match '^\d{19}') { [DateTimeOffset]::new($MaxTicks - [long]$Matches[0], [TimeSpan]::Zero).ToUnixTimeSeconds() }
@@ -274,7 +274,20 @@ function Get-CIPPBaselineAlignment {
 
     if ($TenantFilter) {
         $SafeTenant = ConvertTo-CIPPODataFilterValue -Value $TenantFilter
-        $Entities = Get-CIPPAzDataTableEntity @ResolvedTable -Filter "PartitionKey eq '$SafeTenant'"
+        $Entities = @(Get-CIPPAzDataTableEntity @ResolvedTable -Filter "PartitionKey eq '$SafeTenant'")
+        $AllBaselines = @(Get-CIPPBaseline)
+        # A row holds the stage and grade of the run that wrote it: rows for an instance that no longer resolves, or
+        # graded in another stage of the same baseline, give way to a 'No Data' row for the current stage until the next run.
+        try {
+            $EffectiveItems = @{}
+            foreach ($Item in @(Get-CIPPBaselineWorkItems -TenantFilter $TenantFilter -Baselines $AllBaselines)) { $EffectiveItems["$($Item.Standard)"] = $Item }
+            $Entities = $Entities.Where({
+                    $Item = $EffectiveItems["$($_.StandardName)"]
+                    -not $_.StandardName -or ($Item -and -not ($_.Stage -and "$($_.TemplateId)" -eq "$($Item.TemplateId)" -and [int]$_.Stage -ne [int]$Item.Stage))
+                })
+        } catch {
+            Write-Information "Get-CIPPBaselineAlignment: effective standard lookup failed: $($_.Exception.Message)"
+        }
         $Rows = @($Entities | ForEach-Object { Convert-CIPPBaselineResolvedEntity -Entity $_ -Definitions $Definitions -ResolveTemplateName $ResolveTemplateName })
 
         # Stage states for every baseline assigned to this tenant.
@@ -304,7 +317,7 @@ function Get-CIPPBaselineAlignment {
         $SynthesizedRows = [System.Collections.Generic.List[object]]::new()
         $KnownStandards = [System.Collections.Generic.List[string]]::new()
         foreach ($Known in $Rows.standardName) { $KnownStandards.Add($Known) }
-        $StageStates = foreach ($Baseline in (Get-CIPPBaseline)) {
+        $StageStates = foreach ($Baseline in $AllBaselines) {
             if ($Baseline.excludedTenants -contains $TenantFilter) { continue }
             $Assigned = $Baseline.assignedTenants | Where-Object {
                 $_ -eq 'AllTenants' -or $_ -eq $TenantFilter -or $TenantGroupNames -contains $_
@@ -405,10 +418,13 @@ function Get-CIPPBaselineAlignment {
                             sourceTemplate      = $(if ($Config.fromPackage) { '{0} ({1})' -f $Baseline.templateName, $Config.fromPackage } else { $Baseline.templateName })
                             stage               = $StageDef.name
                             inheritance         = @([PSCustomObject]@{
-                                    templateName = $Baseline.templateName
-                                    assignedTo   = ($Baseline.assignedTenants -join ', ')
-                                    value        = $Expected
-                                    effective    = $true
+                                    templateName     = $Baseline.templateName
+                                    assignedTo       = ($Baseline.assignedTenants -join ', ')
+                                    # Without an expected template the tier shows the configured settings, as the engine writes it.
+                                    value            = $(if ($Definition.expected) { $Expected } else { $Config.variables })
+                                    remediateEnabled = [bool]$Config.remediateEnabled
+                                    alertEnabled     = [bool]$Config.alertEnabled
+                                    effective        = $true
                                 })
                             acceptedPaths       = [PSCustomObject]@{}
                             status              = 'No Data'

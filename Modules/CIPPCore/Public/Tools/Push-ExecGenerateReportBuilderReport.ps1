@@ -195,7 +195,8 @@ function Push-ExecGenerateReportBuilderReport {
         # Data tokens (&Users&, &Devices.complianceState=compliant&, a chart or table's data source)
         # resolve against the reporting database here, on the server, so a scheduled run and a
         # preview read the same data.
-        $EnrichedBlocks = @(Resolve-CippReportDataToken -Blocks $EnrichedBlocks -TenantFilter $TenantFilter)
+        $DateFormat = Get-CippReportDateFormat -BrandingPresetId ([string]$ParsedSettings.brandingPresetId)
+        $EnrichedBlocks = @(Resolve-CippReportDataToken -Blocks $EnrichedBlocks -TenantFilter $TenantFilter -DateFormat $DateFormat)
 
         # -- Render the PDF server-side via the shared CIPPSharp component kit --
         # A render failure must not lose the report: the enriched blocks are still stored so the report
@@ -222,9 +223,10 @@ function Push-ExecGenerateReportBuilderReport {
             return @{ PdfBytes = $PdfBytes }
         }
         $PdfBase64 = if ($PdfBytes) { [Convert]::ToBase64String($PdfBytes) } else { '' }
-        $PdfFileName = ("$($TemplateName ?? 'Report')_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $PdfFileName = ConvertTo-CippReportFileName -Name "$($TemplateName ?? 'Report')_$TenantFilter" -Extension 'pdf'
 
         $ReportGUID = (New-Guid).GUID
+        $PartitionKey = (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter).Primary
 
         # The finished PDF goes in its own table, keyed by the report GUID, so listing reports never pulls
         # the base64. Add-CIPPAzDataTableEntity auto-splits the oversized property across part rows, so a
@@ -234,7 +236,7 @@ function Push-ExecGenerateReportBuilderReport {
             try {
                 $PdfTable = Get-CippTable -tablename 'ReportBuilderPdfs'
                 Add-CIPPAzDataTableEntity @PdfTable -Force -Entity @{
-                    PartitionKey = $TenantFilter
+                    PartitionKey = $PartitionKey
                     RowKey       = [string]$ReportGUID
                     FileName     = $PdfFileName
                     Pdf          = $PdfBase64
@@ -249,7 +251,7 @@ function Push-ExecGenerateReportBuilderReport {
         # The PDF holds the rendered content, so the blocks are only kept for reports without one
         $ReportTable = Get-CippTable -tablename 'ReportBuilderReports'
         $ReportEntity = @{
-            PartitionKey   = $TenantFilter
+            PartitionKey   = $PartitionKey
             RowKey         = [string]$ReportGUID
             TemplateName   = [string]($TemplateName ?? 'Scheduled Report')
             TenantFilter   = [string]$TenantFilter
@@ -289,8 +291,7 @@ function Push-ExecGenerateReportBuilderReport {
             foreach ($Block in $EnrichedBlocks) {
                 if ($Block.type -ne 'database' -or -not $Block.dbType) { continue }
                 $Format = if ($Block.format) { $Block.format } else { 'csv' }
-                $FileName = "$($Block.title ?? $Block.dbType)_$TenantFilter"
-                $FileName = $FileName -replace '[^a-zA-Z0-9_\-]', '_'
+                $FileName = ConvertTo-CippReportFileName -Name "$($Block.title ?? $Block.dbType)_$TenantFilter"
                 switch ($Format) {
                     'json' {
                         $FileContent = $Block.content

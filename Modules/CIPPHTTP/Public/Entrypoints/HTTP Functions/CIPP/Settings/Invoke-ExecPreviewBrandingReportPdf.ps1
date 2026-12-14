@@ -46,14 +46,24 @@ function Invoke-ExecPreviewBrandingReportPdf {
             'name' { 'Contoso Ltd (sample data)' }
             default { 'Contoso (sample data)' }
         }
-        $Data = @{ TenantName = $TenantName } + $Sample
+        $DateFormat = Get-CippReportDateFormat -Branding ($Branding ?? (Get-CIPPBrandingSettings))
+        # Samples hold ISO dates so the preview follows the date format under edit.
+        $TrendPoints = switch ($SampleType) {
+            'executive' {
+                foreach ($Device in $Sample.Devices) { $Device.lastSync = Format-CippReportDate -Date ([datetime]$Device.lastSync) -Style Medium -DateFormat $DateFormat }
+                $Sample.SecureScore.trend
+            }
+            'reportBuilder' { foreach ($Block in $Sample.blocks) { if ($Block['chartKind'] -eq 'trend') { $Block.chartData } } }
+        }
+        foreach ($Point in $TrendPoints) { $Point.label = Format-CippReportDate -Date ([datetime]$Point.label) -Style MonthDay -DateFormat $DateFormat }
+        $Data = @{ TenantName = $TenantName; DateFormat = $DateFormat } + $Sample
         $Report = switch ($ReportType) {
             'reportBuilder' { @{ Blocks = @($Sample.blocks); Variables = @{} } }
             'shadowAI' { Build-CippShadowAIReportTree -Data $Data }
-            'bec' { Build-CippBecReportTree -UserData $Sample.userData -BecData $Sample.becData -TenantName $TenantName -Variant full }
-            'becSummary' { Build-CippBecReportTree -UserData $Sample.userData -BecData $Sample.becData -TenantName $TenantName -Variant summary }
-            'nhi' { Build-CippNhiReportTree -NhiData $Sample.nhiData -Containment $Sample.containment -TenantName $TenantName }
-            'nhiSummary' { Build-CippNhiReportTree -NhiData $Sample.nhiData -Containment $Sample.containment -TenantName $TenantName -Variant summary }
+            'bec' { Build-CippBecReportTree -UserData $Sample.userData -BecData $Sample.becData -TenantName $TenantName -Variant full -DateFormat $DateFormat }
+            'becSummary' { Build-CippBecReportTree -UserData $Sample.userData -BecData $Sample.becData -TenantName $TenantName -Variant summary -DateFormat $DateFormat }
+            'nhi' { Build-CippNhiReportTree -NhiData $Sample.nhiData -Containment $Sample.containment -TenantName $TenantName -DateFormat $DateFormat }
+            'nhiSummary' { Build-CippNhiReportTree -NhiData $Sample.nhiData -Containment $Sample.containment -TenantName $TenantName -Variant summary -DateFormat $DateFormat }
             'sharing' { Build-CippSharingReportTree -Data $Data }
             'permissions' { Build-CippPermissionsReportTree -Data $Data }
             'mailFlow' { Build-CippMailFlowReportTree -Data $Data }

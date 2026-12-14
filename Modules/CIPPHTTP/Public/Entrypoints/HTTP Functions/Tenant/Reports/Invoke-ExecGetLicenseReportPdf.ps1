@@ -68,14 +68,14 @@ function Invoke-ExecGetLicenseReportPdf {
         $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $BrandingPresetId
         $Report = Get-CIPPLicenseRecommendation -TenantFilter $TenantFilter -Currency $Currency -InactiveDays $InactiveDays -TenureMonths $TenureMonths `
             -RecommendDowngrades $RecommendDowngrades -RecommendUpgrades $RecommendUpgrades -RecommendTerms $RecommendTerms -ProtectSecurityFeatures $ProtectSecurityFeatures
-        $Data = @{ TenantName = $TenantName }
+        $Data = @{ TenantName = $TenantName; DateFormat = (Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId) }
         foreach ($Property in $Report.PSObject.Properties) { $Data[$Property.Name] = $Property.Value }
 
         # Both date the report today in the instance's timezone.
         $Tree = Build-CippLicenseReportTree -Data $Data -Sections $Sections
         $Bytes = ConvertTo-CippReportPdf -Blocks $Tree.Blocks -Variables $Tree.Variables -TenantName $TenantName -TenantFilter $TenantFilter `
             -ReportName 'Licensing Report' -BrandingPresetId $BrandingPresetId
-        $FileName = ("Licensing_Report_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $FileName = ConvertTo-CippReportFileName -Name "Licensing_Report_$TenantFilter" -Extension 'pdf'
         return ([HttpResponseContext]@{
                 StatusCode  = [HttpStatusCode]::OK
                 ContentType = 'application/pdf'

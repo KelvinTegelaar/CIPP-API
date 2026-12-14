@@ -474,7 +474,7 @@ function Build-CippBaselineWhatIfReportTree {
         try {
             $number = [double]$epoch
             $ms = if ($number -gt 1e12) { $number } else { $number * 1000 }
-            [TimeZoneInfo]::ConvertTime([DateTimeOffset]::FromUnixTimeMilliseconds([long]$ms), $reportZone).ToString('MMMM d, yyyy', [cultureinfo]::InvariantCulture)
+            Format-CippReportDate -Date ([TimeZoneInfo]::ConvertTime([DateTimeOffset]::FromUnixTimeMilliseconds([long]$ms), $reportZone)) -DateFormat ([string]$Data.DateFormat)
         } catch { $null }
     }
 

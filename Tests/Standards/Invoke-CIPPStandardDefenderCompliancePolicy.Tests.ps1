@@ -1,6 +1,7 @@
 # Pester tests for the MDE connector writers: Invoke-CIPPStandardDefenderCompliancePolicy and
 # Set-CIPPDefenderCompliancePolicy. Pins issue 1219: microsoftDefenderForEndpointAttachEnabled
-# follows the AllowMEMEnforceCompliance switch instead of being forced on.
+# follows the AllowMEMEnforceCompliance switch instead of being forced on. Also pins the Intune licence
+# gate: without it an unlicensed tenant reported every setting as off and alerted on every run.
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -12,6 +13,7 @@ BeforeAll {
     function Write-StandardsAlert { [CmdletBinding()] param($message, $object, $tenant, $standardName, $standardId) }
     function Set-CIPPStandardsCompareField { [CmdletBinding()] param($FieldName, $CurrentValue, $ExpectedValue, $TenantFilter) }
     function Get-NormalizedError { [CmdletBinding()] param($Message) $Message }
+    function Test-CIPPStandardLicense { [CmdletBinding()] param($StandardName, $TenantFilter, $Preset) }
 
     . (Join-Path $RepoRoot 'Modules/CIPPStandards/Public/Standards/Invoke-CIPPStandardDefenderCompliancePolicy.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Set-CIPPDefenderCompliancePolicy.ps1')
@@ -55,6 +57,7 @@ Describe 'MDE connector attach flag (issue 1219)' {
         Mock Write-LogMessage { }
         Mock Write-StandardsAlert { }
         Mock Set-CIPPStandardsCompareField { }
+        Mock Test-CIPPStandardLicense { $true }
     }
 
     Context 'Invoke-CIPPStandardDefenderCompliancePolicy' {
@@ -112,5 +115,38 @@ Describe 'MDE connector attach flag (issue 1219)' {
             $null = Set-CIPPDefenderCompliancePolicy -TenantFilter $script:Tenant -Compliance ([pscustomobject]@{ AllowMEMEnforceCompliance = $false }) -APIName 'Test'
             Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
         }
+    }
+}
+
+Describe 'MDE connector Intune licence gate' {
+    BeforeEach {
+        Mock Enable-CIPPMDEConnector { [pscustomobject]@{ Success = $true; PartnerState = 'enabled' } }
+        Mock New-GraphGetRequest { New-Connector -Attach $false }
+        Mock New-GraphPOSTRequest { }
+        Mock Write-LogMessage { }
+        Mock Write-StandardsAlert { }
+        Mock Set-CIPPStandardsCompareField { }
+        $script:Settings = [pscustomobject]@{ remediate = $true; alert = $true; report = $true; ConnectWindows = $true }
+    }
+
+    It 'checks the Intune licence and does nothing else on an unlicensed tenant' {
+        Mock Test-CIPPStandardLicense { $false }
+
+        $null = Invoke-CIPPStandardDefenderCompliancePolicy -Tenant $script:Tenant -Settings $script:Settings
+
+        Should -Invoke Test-CIPPStandardLicense -Times 1 -Exactly -ParameterFilter { $Preset -contains 'Intune' }
+        Should -Invoke New-GraphGetRequest -Times 0 -Exactly
+        Should -Invoke Enable-CIPPMDEConnector -Times 0 -Exactly
+        Should -Invoke Write-StandardsAlert -Times 0 -Exactly
+        Should -Invoke Set-CIPPStandardsCompareField -Times 0 -Exactly
+    }
+
+    It 'still runs on a licensed tenant' {
+        Mock Test-CIPPStandardLicense { $true }
+
+        $null = Invoke-CIPPStandardDefenderCompliancePolicy -Tenant $script:Tenant -Settings $script:Settings
+
+        Should -Invoke New-GraphGetRequest -Times 1 -Exactly
+        Should -Invoke Set-CIPPStandardsCompareField -Times 1 -Exactly
     }
 }

@@ -36,7 +36,7 @@ function Add-CIPPBaselineHistoryEvent {
     if (-not $RunId) { $RunId = [string](New-Guid).Guid }
     $HistoryTable = Get-CippTable -tablename 'BaselineHistory'
     # '#' is forbidden in Azure Table keys - instance keys sanitize to '~', exactly like run rows (readers reverse the mapping).
-    $PartitionKey = '{0}_{1}' -f $TenantFilter, ("$Standard" -replace '#', '~')
+    $PartitionKey = ConvertTo-CIPPTableKey -Value ('{0}_{1}' -f $TenantFilter, ("$Standard" -replace '#', '~'))
     $DiffJson = $(if ($Diff) { ConvertTo-Json -Compress -Depth 100 -InputObject @($Diff) } else { '' })
     $Fingerprint = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes("$Outcome|$DiffJson|$Detail")))
 
@@ -64,6 +64,7 @@ function Add-CIPPBaselineHistoryEvent {
         PartitionKey = $PartitionKey
         RowKey       = ('{0}-{1}' -f $InvertedTicks, $RunId)
         RunId        = "$RunId"
+        StandardName = "$Standard"
         Mode         = "$Mode"
         TriggeredBy  = "$TriggeredBy"
         Outcome      = "$Outcome"

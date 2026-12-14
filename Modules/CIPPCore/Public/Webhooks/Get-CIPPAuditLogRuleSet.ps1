@@ -46,6 +46,9 @@ function Get-CIPPAuditLogRuleSet {
                     AlertComment      = $ConfigEntry.AlertComment
                     CustomSubject     = $ConfigEntry.CustomSubject
                     PsaTicketPriority = $ConfigEntry.PsaTicketPriority
+                    RuleId            = $ConfigEntry.RowKey
+                    Severity          = $ConfigEntry.Severity
+                    SeverityEscalation = $ConfigEntry.SeverityEscalation
                 }
             }
         }

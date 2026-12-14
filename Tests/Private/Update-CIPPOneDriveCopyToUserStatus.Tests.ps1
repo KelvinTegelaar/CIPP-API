@@ -340,6 +340,12 @@ Describe 'Update-CIPPOneDriveCopyToUserStatus' {
         (Invoke-Status -Interval 60).CheckedSharePoint | Should -BeTrue
         (Update-CIPPOneDriveCopyToUserStatus -TenantFilter 'contoso.com' -OperationId $script:OpId).CheckedSharePoint | Should -BeFalse
     }
+
+    It 'polls no job when no jobs are left for this check' {
+        $Result = Invoke-Status -Max 0
+        $Result.JobsPolled | Should -Be 0
+        Should -Invoke Get-CIPPSharePointCopyJobProgress -Times 0 -Exactly
+    }
     Context 'licence gate safety (tester)' {
         BeforeEach {
             # Moves every stored timestamp back, as if this many seconds had passed before the next check.

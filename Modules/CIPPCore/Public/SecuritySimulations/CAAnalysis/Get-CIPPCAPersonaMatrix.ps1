@@ -9,7 +9,8 @@ function Get-CIPPCAPersonaMatrix {
         All users (group-scoped policies never prove everyone is covered) Guests              - policies
         that include guests/external users, or All users without excluding them Workload identities -
         policies that include service principals A cell is Enforced when an enabled policy in the persona's
-        bucket implements the control, ReportOnly when only a report-only policy does, Missing otherwise,
+        bucket implements the control, Partial when the only enforced guest policies exempt some guest types
+        or external organizations, ReportOnly when only a report-only policy does, Missing otherwise,
         NotApplicable when the persona does not need that control, and Unlicensed when the tenant cannot
         implement it: risk-based controls need Entra ID P2, compliant-device controls need Intune,
         workload-identity risk needs Workload Identities Premium - a tenant is never marked as missing a
@@ -39,19 +40,21 @@ function Get-CIPPCAPersonaMatrix {
     $WorkloadRiskAvailable = $Licenses.HasWorkloadIdPremium -eq $true
 
     $PrivilegedRoleIds = @($Context.Data.HighPrivilegeRoleNames.Keys)
+    $GuestTypes = [string[]]@($Context.Data.Reference.guestTypeOrder)
+    $GuestLabels = $Context.Data.Reference.guestTypeLabels
+    $GuestCoverage = @{}
+    foreach ($Policy in @($Context.Policies)) { $GuestCoverage["$($Policy.id)"] = Get-CIPPCAPolicyGuestCoverage -Policy $Policy -GuestTypes $GuestTypes }
     $PolicyPersonas = {
         param($P)
         $Out = [System.Collections.Generic.List[string]]::new()
         $U = $P.conditions.users
         $All = @($U.includeUsers) -contains 'All'
-        $ExcludesGuests = ($null -ne $U.excludeGuestsOrExternalUsers -and "$($U.excludeGuestsOrExternalUsers.guestOrExternalUserTypes)") -or (@($U.excludeUsers) -contains 'GuestsOrExternalUsers')
-        $IncludesGuests = ($null -ne $U.includeGuestsOrExternalUsers -and "$($U.includeGuestsOrExternalUsers.guestOrExternalUserTypes)") -or (@($U.includeUsers) -contains 'GuestsOrExternalUsers')
         # An All-users policy still covers admins when the roles it excludes are not privileged ones (a
         # directory-synchronization exemption, say). Excluding a privileged role carves admins out of it.
         $ExcludesPrivilegedRole = @($U.excludeRoles | Where-Object { $PrivilegedRoleIds -contains "$_".ToLowerInvariant() }).Count -gt 0
         if (@($U.includeRoles).Count -gt 0 -or ($All -and -not $ExcludesPrivilegedRole)) { $Out.Add('admins') }
         if ($All) { $Out.Add('users') }
-        if ($IncludesGuests -or ($All -and -not $ExcludesGuests)) { $Out.Add('guests') }
+        if ($GuestCoverage["$($P.id)"].coverage -ne 'None') { $Out.Add('guests') }
         if (@($P.conditions.clientApplications.includeServicePrincipals).Count -gt 0) { $Out.Add('workloadIdentities') }
         $Out.ToArray()
     }
@@ -123,11 +126,24 @@ function Get-CIPPCAPersonaMatrix {
                 continue
             }
             $Detector = $Detectors[$Control]
-            $EnabledHits = [string[]]@($Assigned | Where-Object { $_.state -eq 'enabled' -and (& $Detector $_) } | ForEach-Object { "$($_.displayName)" })
+            $EnabledPolicies = @($Assigned | Where-Object { $_.state -eq 'enabled' -and (& $Detector $_) })
+            $FullPolicies = if ($Persona.id -eq 'guests') { @($EnabledPolicies.Where({ $GuestCoverage["$($_.id)"].coverage -eq 'Full' })) } else { $EnabledPolicies }
             $ReportOnlyHits = [string[]]@($Assigned | Where-Object { $_.state -eq 'enabledForReportingButNotEnforced' -and (& $Detector $_) } | ForEach-Object { "$($_.displayName)" })
 
-            if ($EnabledHits.Count -gt 0) {
-                $State = 'Enforced'; $Names = $EnabledHits
+            if ($FullPolicies.Count -gt 0) {
+                $State = 'Enforced'; $Names = [string[]]@(foreach ($Hit in $FullPolicies) { "$($Hit.displayName)" })
+            } elseif ($EnabledPolicies.Count -gt 0) {
+                $State = 'Partial'
+                $Names = [string[]]@(foreach ($Hit in $EnabledPolicies) {
+                        $Coverage = $GuestCoverage["$($Hit.id)"]
+                        $NotApplied = @(foreach ($Type in $GuestTypes) { if ($Coverage.fullTypes -notcontains $Type -and $Coverage.partialTypes -notcontains $Type) { "$($GuestLabels.$Type)" } })
+                        $SomeOrgs = @(foreach ($Type in $GuestTypes) { if ($Coverage.partialTypes -contains $Type) { "$($GuestLabels.$Type)" } })
+                        $Notes = @(
+                            if ($NotApplied.Count -gt 0) { "does not apply to $($NotApplied -join ', ')" }
+                            if ($SomeOrgs.Count -gt 0) { "applies to $($SomeOrgs -join ', ') from only some external organizations" }
+                        )
+                        "$($Hit.displayName) ($($Notes -join '; '))"
+                    })
             } elseif ($ReportOnlyHits.Count -gt 0) {
                 $State = 'ReportOnly'; $Names = $ReportOnlyHits
             } else {

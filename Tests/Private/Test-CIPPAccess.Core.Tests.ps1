@@ -39,6 +39,8 @@ BeforeAll {
     $PrivateAuthDir = Join-Path $RepoRoot 'Modules/CIPPCore/Private/Authentication'
 
     . $ScopeHelperPath
+    . (Join-Path $AuthDir 'Expand-CippScopeTenantItem.ps1')
+    . (Join-Path $AuthDir '../Get-CIPPTenantLookup.ps1')
     . $FunctionPath
     . (Join-Path $AuthDir 'Test-CippAllTenantsBlocked.ps1')
     . (Join-Path $PrivateAuthDir 'New-CippMeResponse.ps1')
@@ -706,6 +708,29 @@ Describe 'Test-CIPPAccess scope-rule permutations' {
         }
         Test-CIPPAccess -Request (New-UserRequest -UserRoles @('customrole')) -GroupList | Should -Be @('group-a', 'group-b')
     }
+
+    # 'All tenants except' sees groups through the tenants it reaches; it never gains a group to target.
+    It '<Case>: -GroupsByTenant is <Expect>, -GroupList is <Groups>' -ForEach @(
+        @{ Case = 'all tenants except one'; Rule = @{ AllowAllTenants = $true; BlockedTenants = @('tenant-b') }; Expect = $true; Groups = @() }
+        @{ Case = 'all tenants except one, tenant groups blocked'; Rule = @{ AllowAllTenants = $true; BlockedTenants = @('tenant-b'); BlockTenantGroups = $true }; Expect = $false; Groups = @() }
+        @{ Case = 'all tenants except one, endpoint blocked'; Rule = @{ AllowAllTenants = $true; BlockedTenants = @('tenant-b'); BlockedEndpoints = @('ExecResetPass') }; Expect = $false; Groups = @() }
+        @{ Case = 'explicit tenants and groups'; Rule = @{ AllowedTenants = @('tenant-a'); AllowedGroups = @('group-a') }; Expect = $false; Groups = @('group-a') }
+        @{ Case = 'unrestricted'; Rule = @{ Unrestricted = $true }; Expect = $false; Groups = @('AllGroups') }
+    ) {
+        $Fields = @{ Permissions = @('Identity.User.ReadWrite'); Unrestricted = $false; AllowAllTenants = $false; AllowedTenants = @(); BlockedTenants = @(); AllowedGroups = @(); BlockedEndpoints = @() }
+        foreach ($Key in $Rule.Keys) { $Fields[$Key] = $Rule[$Key] }
+        $script:TestRule = [pscustomobject]$Fields
+        Mock -CommandName Get-CippAccessScopeRule -MockWith { $script:TestRule }
+        Test-CIPPAccess -Request (New-UserRequest -UserRoles @('customrole')) -GroupsByTenant | Should -Be $Expect
+        @(Test-CIPPAccess -Request (New-UserRequest -UserRoles @('customrole')) -GroupList) | Should -Be $Groups
+    }
+
+    It '-GroupsByTenant is false for <Roles>, which see every group' -ForEach @(
+        @{ Roles = @('admin') }
+        @{ Roles = @('editor') }
+    ) {
+        Test-CIPPAccess -Request (New-UserRequest -UserRoles $Roles) -GroupsByTenant | Should -BeFalse
+    }
 }
 
 Describe 'Test-CIPPAccess IP quirks' {
@@ -845,6 +870,13 @@ Describe 'Test-CIPPAccess tenant group requests' {
             $Result = @(Test-CIPPAccess -Request (New-UserRequest -CIPPEndpoint 'ListUsers' -UserRoles @('scopedrole') -Query @{ tenantFilter = 'AllTenants'; tenantGroup = 'g1' }) -TenantList)
             $Result.Count | Should -Be 1
             $Result[0] | Should -Be 't2'
+        }
+
+        It 'keeps the required permission when a tenant group narrows the list' {
+            $Request = New-UserRequest -CIPPEndpoint 'ListUsers' -UserRoles @('scopedrole') -Query @{ tenantFilter = 'AllTenants' }
+            @(Test-CIPPAccess -Request $Request -TenantList -RequiredPermission 'CIPP.AppSettings.ReadWrite').Count | Should -Be 0
+            $Request.Query.tenantGroup = 'g1'
+            @(Test-CIPPAccess -Request $Request -TenantList -RequiredPermission 'CIPP.AppSettings.ReadWrite').Count | Should -Be 0
         }
 
         It 'returns no tenants when none of the role''s tenants are in the group' {

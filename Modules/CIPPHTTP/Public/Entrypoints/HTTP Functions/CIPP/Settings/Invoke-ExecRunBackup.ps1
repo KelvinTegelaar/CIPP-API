@@ -10,6 +10,13 @@ Function Invoke-ExecRunBackup {
 
     $APIName = $Request.Params.CIPPEndpoint
 
+    if (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = [pscustomobject]@{ 'Results' = 'Creating a CIPP backup requires access to all tenants.' }
+            })
+    }
+
     $StatusCode = [HttpStatusCode]::OK
     try {
         $CSVfile = New-CIPPBackup -BackupType 'CIPP' -Headers $Request.Headers

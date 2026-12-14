@@ -4,7 +4,24 @@ function Get-SharePointAdminLink {
     Internal
     #>
     [CmdletBinding()]
-    param ($Public, $TenantFilter)
+    param ($Public, $TenantFilter, $SiteUrl)
+
+    # Multi-Geo: a site on a satellite geo host is managed from that geo's own admin centre.
+    if ($SiteUrl) {
+        $Primary = Get-SharePointAdminLink -Public $Public -TenantFilter $TenantFilter
+        $ParsedSite = $null
+        if ([uri]::TryCreate([string]$SiteUrl, [System.UriKind]::Absolute, [ref]$ParsedSite) -and
+            $ParsedSite.Host -match "^(?<Name>[^.]+?)(?:-my|-admin)?\.$([regex]::Escape($Primary.SharePointDomain))`$" -and
+            $Matches.Name -ne $Primary.TenantName) {
+            return [PSCustomObject]@{
+                AdminUrl         = "https://$($Matches.Name)-admin.$($Primary.SharePointDomain)"
+                TenantName       = $Matches.Name
+                SharePointUrl    = "https://$($Matches.Name).$($Primary.SharePointDomain)"
+                SharePointDomain = $Primary.SharePointDomain
+            }
+        }
+        return $Primary
+    }
 
     if ($Public) {
         # Do it through domain discovery, unreliable

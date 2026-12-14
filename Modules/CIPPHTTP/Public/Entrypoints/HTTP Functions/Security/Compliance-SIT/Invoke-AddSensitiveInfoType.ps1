@@ -21,12 +21,15 @@ Function Invoke-AddSensitiveInfoType {
         $Tenants = $Tenants | Where-Object { $_ -in $AllowedTenantList.defaultDomainName }
     }
 
+    $Failed = 0
     $Result = foreach ($TenantFilter in $Tenants) {
-        Set-CIPPSensitiveInfoType -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers
+        $DeployResult = Set-CIPPSensitiveInfoType -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers
+        $State = if ("$DeployResult" -match '^(Created|Updated)') { 'success' } else { $Failed++; 'error' }
+        [pscustomobject]@{ resultText = "$DeployResult"; state = $State }
     }
 
     return ([HttpResponseContext]@{
-            StatusCode = [HttpStatusCode]::OK
+            StatusCode = Get-CippBulkStatusCode -Total @($Result).Count -Failed $Failed
             Body       = @{Results = @($Result) }
         })
 }

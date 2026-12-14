@@ -1,6 +1,7 @@
-# Align makes a managed baseline's standards identical to CyberDrain's. Merge overwrites what
-# both sides have, keeps the partner's own standards, and adds a CyberDrain-only standard only
-# when the partner ticked it. Neither touches the name, the tenants or the alerting.
+# Align makes a managed baseline's standards identical to CyberDrain's. Merge overwrites the
+# settings of what both sides have and leaves the partner's remediation and alert switches on
+# them alone, keeps the partner's own standards, and adds a CyberDrain-only standard only when
+# the partner ticked it. Neither touches the name, the tenants or the alerting.
 
 BeforeAll {
     $BackendRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -15,14 +16,14 @@ BeforeAll {
     )
 
     function New-Config {
-        param($Standard, $Variables = @{}, [bool]$Remediate = $false, $Instance)
+        param($Standard, $Variables = @{}, [bool]$Remediate = $false, $Instance, [bool]$Alert = $true, [bool]$AlertOnRemediate = $false)
         [pscustomobject]@{
             standard         = ($Standard -split '#')[0]
             instance         = ($Instance ?? $Standard)
             variables        = [pscustomobject]$Variables
             remediateEnabled = $Remediate
-            alertEnabled     = $true
-            alertOnRemediate = $false
+            alertEnabled     = $Alert
+            alertOnRemediate = $AlertOnRemediate
         }
     }
     function New-LocalBaseline {
@@ -59,18 +60,49 @@ BeforeAll {
 }
 
 Describe 'Merge-CIPPManagedBaseline merge' {
-    It 'overwrites a standard both sides have and says what changes' {
-        $Local = New-LocalBaseline @(@{ name = 'Baseline'; configs = @(New-Config 'SmartLockout' @{ LockoutThreshold = 5 }) })
-        $Remote = New-RemoteBaseline @(@{ name = 'Baseline'; configs = @(New-Config 'SmartLockout' @{ LockoutThreshold = 10 } $true) })
+    It 'overwrites the settings of a standard both sides have and keeps the partner''s switches' {
+        $Local = New-LocalBaseline @(@{ name = 'Baseline'; configs = @(New-Config 'SmartLockout' @{ LockoutThreshold = 5 } $true -Alert $false -AlertOnRemediate $true) })
+        $Remote = New-RemoteBaseline @(@{ name = 'Baseline'; configs = @(New-Config 'SmartLockout' @{ LockoutThreshold = 10 }) })
 
         $Plan = Invoke-Plan $Local $Remote 'merge'
 
         $Plan.Changes.overwritten.Count | Should -Be 1
         $Plan.Changes.overwritten[0].label | Should -Be 'Configure Smart Lockout'
-        $Plan.Changes.overwritten[0].changes | Should -Be @('Settings', 'Automatic remediation: off to on')
+        $Plan.Changes.overwritten[0].changes | Should -Be @('Settings')
         $Written = $Plan.Payload.stages[0].standards[0]
         $Written.variables.LockoutThreshold | Should -Be 10
         $Written.remediateEnabled | Should -BeTrue
+        $Written.alertEnabled | Should -BeFalse
+        $Written.alertOnRemediate | Should -BeTrue
+    }
+
+    It 'does not list or change a standard that differs only in <Name>' -ForEach @(
+        @{ Name = 'automatic remediation'; Local = @{ Remediate = $true }; Remote = @{} }
+        @{ Name = 'automatic remediation turned off by the partner'; Local = @{}; Remote = @{ Remediate = $true } }
+        @{ Name = 'alerts'; Local = @{ Alert = $false }; Remote = @{} }
+        @{ Name = 'alert on remediation'; Local = @{ AlertOnRemediate = $true }; Remote = @{} }
+    ) {
+        $LocalConfig = New-Config 'SmartLockout' @{ LockoutThreshold = 10 } @Local
+        $RemoteConfig = New-Config 'SmartLockout' @{ LockoutThreshold = 10 } @Remote
+        $Plan = Invoke-Plan (New-LocalBaseline @(@{ name = 'Baseline'; configs = @($LocalConfig) })) (New-RemoteBaseline @(@{ name = 'Baseline'; configs = @($RemoteConfig) })) 'merge'
+
+        $Plan.Changes.unchanged | Should -Be 1
+        $Plan.Changes.overwritten.Count | Should -Be 0
+        $Written = $Plan.Payload.stages[0].standards[0]
+        $Written.remediateEnabled | Should -Be $LocalConfig.remediateEnabled
+        $Written.alertEnabled | Should -Be $LocalConfig.alertEnabled
+        $Written.alertOnRemediate | Should -Be $LocalConfig.alertOnRemediate
+    }
+
+    It 'gives a ticked CyberDrain-only standard CyberDrain''s switches' {
+        $Local = New-LocalBaseline @(@{ name = 'Baseline'; configs = @(New-Config 'SmartLockout' @{} $true) })
+        $Remote = New-RemoteBaseline @(@{ name = 'Baseline'; configs = @((New-Config 'SmartLockout'), (New-Config 'EnableFIDO2' @{} $false -Alert $false -AlertOnRemediate $true)) })
+
+        $Added = (Invoke-Plan $Local $Remote 'merge' @('EnableFIDO2|1')).Payload.stages[0].standards | Where-Object { $_.standard -eq 'EnableFIDO2' }
+
+        $Added.remediateEnabled | Should -BeFalse
+        $Added.alertEnabled | Should -BeFalse
+        $Added.alertOnRemediate | Should -BeTrue
     }
 
     It 'reads <Name> as the same as the declared default' -ForEach @(
@@ -180,22 +212,25 @@ Describe 'Merge-CIPPManagedBaseline merge' {
 
         $Plan = Invoke-Plan $Local $Remote 'merge'
 
-        $Plan.Changes.overwritten.key | Should -Be @('ConditionalAccessTemplate#tpl-1|1')
+        $Plan.Changes.unchanged | Should -Be 1
+        $Plan.Changes.overwritten.Count | Should -Be 0
         $Plan.Changes.available.key | Should -Be @('ConditionalAccessTemplate#tpl-2|1')
         $Plan.Payload.stages[0].standards[0].instance | Should -Be 'ConditionalAccessTemplate#m11'
-        $Plan.Payload.stages[0].standards[0].remediateEnabled | Should -BeTrue
+        $Plan.Payload.stages[0].standards[0].remediateEnabled | Should -BeFalse
         $Plan.TemplateIds | Should -Be @('tpl-1')
     }
 }
 
 Describe 'Merge-CIPPManagedBaseline align' {
     It 'makes the standards identical to CyberDrain and removes the ones only the partner has' {
-        $Local = New-LocalBaseline @(@{ name = 'Baseline'; configs = @((New-Config 'SmartLockout' @{ LockoutThreshold = 5 }), (New-Config 'DisableReshare')) })
+        $Local = New-LocalBaseline @(@{ name = 'Baseline'; configs = @((New-Config 'SmartLockout' @{ LockoutThreshold = 5 } $true), (New-Config 'DisableReshare')) })
         $Remote = New-RemoteBaseline @(@{ name = 'Baseline'; configs = @((New-Config 'SmartLockout' @{ LockoutThreshold = 10 }), (New-Config 'EnableFIDO2')) })
 
         $Plan = Invoke-Plan $Local $Remote 'align'
 
         $Plan.Changes.overwritten.standard | Should -Be @('SmartLockout')
+        $Plan.Changes.overwritten[0].changes | Should -Be @('Settings', 'Automatic remediation: on to off')
+        $Plan.Payload.stages[0].standards[0].remediateEnabled | Should -BeFalse
         $Plan.Changes.removed.standard | Should -Be @('DisableReshare')
         $Plan.Changes.added.standard | Should -Be @('EnableFIDO2')
         $Plan.Changes.available.Count | Should -Be 0

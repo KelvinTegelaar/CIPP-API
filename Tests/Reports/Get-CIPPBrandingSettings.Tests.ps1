@@ -9,6 +9,7 @@ BeforeAll {
     $FunctionPath = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Get-CIPPBrandingSettings.ps1' -File -ErrorAction SilentlyContinue |
         Select-Object -First 1 -ExpandProperty FullName
     if (-not $FunctionPath) { throw 'Could not locate Get-CIPPBrandingSettings.ps1 under Modules/' }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/Get-CippReportDateFormat.ps1')
 
     function Get-CIPPTable { param($TableName) @{} }
     function Get-CIPPAzDataTableEntity { param($Filter) return $script:Rows }

@@ -12,6 +12,7 @@ BeforeAll {
 
     function Set-CIPPAsyncDeploymentStep { param($JobId, $Name, $StepIndex, $StepStatus, $Message) }
     function Write-Information { param($MessageData) }
+    function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
 
     . $FunctionPath
 

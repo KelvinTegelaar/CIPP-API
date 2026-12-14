@@ -33,7 +33,7 @@ function Get-CIPPRolePermissions {
     }
 
     $Table = Get-CippTable -tablename 'CustomRoles'
-    $Filter = "RowKey eq '$RoleName'"
+    $Filter = "RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $RoleName)'"
     $Role = Get-CIPPAzDataTableEntity @Table -Filter $Filter
     if ($Role) {
         $Rules = $null

@@ -27,6 +27,7 @@ BeforeAll {
     function Test-CIPPSAMSecret { param([switch]$IncludeRefreshGrant) }
     function Clear-CippTokenCache { param($TenantFilter) }
     function Set-CIPPCredentialVersion {}
+    function Test-CIPPAccess { param($Request, [switch]$TenantList) 'AllTenants' }
 
     . (Join-Path $SetupRoot 'Invoke-ExecCombinedSetup.ps1')
     . (Join-Path $SetupRoot 'Invoke-ExecCreateSAMApp.ps1')

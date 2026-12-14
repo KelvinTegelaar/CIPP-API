@@ -16,6 +16,11 @@ Describe 'Get-CIPPBecErrorInfo' {
         $I.Skipped | Should -BeTrue
     }
 
+    It 'treats a sign-in log read without Entra ID P1/P2 as not-applicable' {
+        $I = Get-CIPPBecErrorInfo -Message "Colleague sample failed: Tenant is not a B2C tenant and doesn't have premium license"
+        $I.Skipped | Should -BeTrue
+        $I.Requirement | Should -Be 'requires Entra ID P1/P2 (sign-in logs)'
+    }
     It 'treats an Intune 404 / not-provisioned as not-applicable with a retry hint' {
         $I = Get-CIPPBecErrorInfo -Message 'Intune returned an unexpected error (HTTP 404). ... the tenant does not have Intune provisioned. Microsoft support reference (Activity ID): 1967-68c5'
         $I.Skipped | Should -BeTrue

@@ -35,6 +35,7 @@ BeforeAll {
     function Get-Tenants { param($TenantFilter, [switch]$IncludeErrors) }
     function Get-CippException { param($Exception) }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPTableKey.ps1')
     . $FunctionPath
 
     function New-SiteRow {

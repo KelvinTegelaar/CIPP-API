@@ -18,7 +18,7 @@ Function Invoke-ListApplicationQueue {
         [PSCustomObject]@{
             tenantName      = $ApplicationFile.tenant
             applicationName = $ApplicationFile.applicationName
-            cmdLine         = $ApplicationFile.IntuneBody.installCommandLine
+            cmdLine         = $ApplicationFile.IntuneBody.installCommandLine ?? $ApplicationFile.cmdLine
             assignTo        = $ApplicationFile.assignTo
             id              = $($QueueFile.RowKey)
             status          = $($QueueFile.status)

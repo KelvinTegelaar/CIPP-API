@@ -19,4 +19,12 @@ Describe 'Get-CIPPDomainAnalyser' {
 
         @($script:CIPPDomainAnalyserCache.Keys) | Should -Be @('AllTenants')
     }
+
+    It 'reads the table again with SkipCache and caches what it read' {
+        $script:CIPPDomainAnalyserCache = @{ AllTenants = @{ Results = @([pscustomobject]@{ Domain = 'old.com' }); Timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } }
+
+        (Get-CIPPDomainAnalyser -TenantFilter 'AllTenants').Domain | Should -Be 'old.com'
+        (Get-CIPPDomainAnalyser -TenantFilter 'AllTenants' -SkipCache).Domain | Should -Be 'contoso.com'
+        (Get-CIPPDomainAnalyser -TenantFilter 'AllTenants').Domain | Should -Be 'contoso.com'
+    }
 }

@@ -164,10 +164,17 @@ function Invoke-CustomDataSync {
     Write-Information ($BulkRequests | ConvertTo-Json -Depth 10)
     if ($BulkRequests.Count -gt 0) {
         Write-Information "Sending $($BulkRequests.Count) requests to Graph API"
-        $Responses = New-GraphBulkRequest -tenantid $TenantFilter -Requests @($BulkRequests)
-        if ($Responses | Where-Object { $_.statusCode -ne 204 }) {
-            Write-Warning 'Some requests failed'
-            Write-Information ($Responses | Where-Object { $_.status -ne 204 } | ConvertTo-Json -Depth 10)
+        try {
+            $Responses = @(New-GraphBulkRequest -tenantid $TenantFilter -Requests @($BulkRequests))
+            $FailedResponses = @($Responses.Where({ $_.status -ne 204 -and $_.status -ne 200 }))
+            if ($FailedResponses.Count -gt 0) {
+                Write-Warning 'Some requests failed'
+                Write-Information ($FailedResponses | ConvertTo-Json -Depth 10)
+                Write-LogMessage -API 'CustomDataSync' -tenant $TenantFilter -message "Custom data sync updated $($BulkRequests.Count - $FailedResponses.Count) of $($BulkRequests.Count) object(s); $($FailedResponses.Count) failed" -Sev 'Warning'
+            }
+        } catch {
+            Write-LogMessage -API 'CustomDataSync' -tenant $TenantFilter -message "Custom data sync failed: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
+            throw
         }
     }
 }

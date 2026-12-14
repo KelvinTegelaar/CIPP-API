@@ -2,6 +2,8 @@ function Get-CIPPSharePointLibraryCopyOperation {
     <#
     .SYNOPSIS
         Loads a SharePointLibraryCopy operation row and reassembles chunked CopyJobInfo handles.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

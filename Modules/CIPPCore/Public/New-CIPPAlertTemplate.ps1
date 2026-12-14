@@ -11,7 +11,8 @@ function New-CIPPAlertTemplate {
         $Tenant,
         $AuditLogLink,
         $AlertComment,
-        $CustomSubject
+        $CustomSubject,
+        [string]$Severity
     )
     $AppName = Get-CIPPMicrosoftFirstPartyApp -AppId "$($data.applicationId)"
     $TemplatePath = Join-Path $env:CIPPRootPath 'Config\TemplateEmail.html'
@@ -343,12 +344,12 @@ function New-CIPPAlertTemplate {
                 if (-not $AppName) { $AppName = $data.ApplicationId }
                 $Title = "$($Tenant) - Service Principal $($data.ObjectId) has been added."
                 $Table = ($data.ModifiedProperties | ConvertTo-Html -Fragment | Out-String).Replace('<table>', ' <table class="table-modern">')
+                $IntroText = "$($data.ObjectId) has been added by $($data.UserId).$Table"
                 if ($ActionResults) { $IntroText = $IntroText + "<p>Based on the rule, the following actions have been taken: $($ActionResults -join '<br/>' )</p>" }
                 if ($LocationInfo) {
                     $LocationTable = ($LocationInfo | ConvertTo-Html -Fragment -As List | Out-String).Replace('<table>', ' <table class="table-modern">')
                     $IntroText = $IntroText + "<p>The (potential) location information for this IP is as follows:</p>$LocationTable"
                 }
-                $IntroText = "$($data.ObjectId) has been added by $($data.UserId)."
                 $ButtonUrl = "$CIPPURL/tenant/administration/applications/enterprise-apps?tenantFilter=$Tenant"
                 $ButtonText = 'Enterprise Apps'
             }
@@ -356,12 +357,12 @@ function New-CIPPAlertTemplate {
                 if (-not $AppName) { $AppName = $data.ApplicationId }
                 $Title = "$($Tenant) - Service Principal $($data.ObjectId) has been removed."
                 $Table = ($data.CIPPModifiedProperties | ConvertFrom-Json | ConvertTo-Html -Fragment | Out-String).Replace('<table>', ' <table class="table-modern">')
+                $IntroText = "$($data.ObjectId) has been removed by $($data.UserId).$Table"
                 if ($ActionResults) { $IntroText = $IntroText + "<p>Based on the rule, the following actions have been taken: $($ActionResults -join '<br/>' )</p>" }
                 if ($LocationInfo) {
                     $LocationTable = ($LocationInfo | ConvertTo-Html -Fragment -As List | Out-String).Replace('<table>', ' <table class="table-modern">')
                     $IntroText = $IntroText + "<p>The (potential) location information for this IP is as follows:</p>$LocationTable"
                 }
-                $IntroText = "$($data.ObjectId) has been removed by $($data.UserId)."
                 $ButtonUrl = "$CIPPURL/tenant/administration/applications/enterprise-apps?tenantFilter=$Tenant"
                 $ButtonText = 'Enterprise Apps'
             }
@@ -425,6 +426,10 @@ function New-CIPPAlertTemplate {
                 if ($Distinct.Count -eq 1) { $Distinct[0] } else { $Match.Value }
             })
         $Title = '{0} - {1}' -f $Tenant, $ResolvedSubject
+    }
+
+    if ($Severity) {
+        $IntroText = "<p>Severity: <strong>$([System.Net.WebUtility]::HtmlEncode($Severity))</strong></p>$IntroText"
     }
 
     if ($AlertComment) {

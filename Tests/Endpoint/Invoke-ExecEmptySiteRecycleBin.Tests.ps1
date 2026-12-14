@@ -33,6 +33,7 @@ BeforeAll {
     # Like the real helper, read the message from the ErrorRecord's exception.
     function Get-CippException { param($Exception) [PSCustomObject]@{ NormalizedError = $Exception.Exception.Message } }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippBulkStatusCode.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
 
     . $ExecPath
     . $SummaryPath
@@ -326,6 +327,8 @@ Describe 'Invoke-ListSiteRecycleBin' {
         @($Response.Body.Results.Id | Select-Object -Unique).Count | Should -Be 520
         $Response.Body.Results[0].ItemType | Should -Be 'File'
         $Response.Body.Results[0].ItemState | Should -Be 'First Stage'
+        # Row actions scope to the row's tenant; without it a tenant group selection sends both tenantGroup and tenantFilter.
+        $Response.Body.Results[0].Tenant | Should -Be 'contoso.onmicrosoft.com'
         $Response.Body.Metadata.nextLink | Should -BeNullOrEmpty
     }
 

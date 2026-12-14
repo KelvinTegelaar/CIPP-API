@@ -16,6 +16,8 @@ BeforeAll {
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/New-CIPPBecCaseId.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecRunSteps.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/New-CIPPBecRunRequest.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Resolve-CIPPBecWindowRequest.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/ConvertTo-CIPPBecHostAddress.ps1')
     $FunctionPath = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecBECBulkCheck.ps1' | Select-Object -First 1
     . $FunctionPath.FullName
@@ -106,8 +108,40 @@ Describe 'Invoke-ExecBECBulkCheck' {
     It 'refuses a window over 30 days or not a number, queueing nothing' {
         foreach ($Bad in @(45, 'soon')) {
             $Response = Invoke-ExecBECBulkCheck -Request (New-Request ([pscustomobject]@{ tenantFilter = 'contoso.com'; UserIds = @('u1'); windowDays = $Bad })) -TriggerMetadata $null
-            $Response.StatusCode | Should -Be 500
+            $Response.StatusCode | Should -Be 400
             $Response.Body.Results | Should -Match 'windowDays'
+        }
+        $script:Orchestrations.Count | Should -Be 0
+        Should -Invoke New-CippQueueEntry -Times 0
+    }
+
+    It 'passes an hour preset (a label/value pick from the dialog) to every run' {
+        $Body = @(
+            [pscustomobject]@{ UserIds = 'u1'; tenantFilter = 'contoso.com'; windowHours = [pscustomobject]@{ label = 'Last 4 hours'; value = 4 } }
+            [pscustomobject]@{ UserIds = 'u2'; tenantFilter = 'contoso.com'; windowHours = [pscustomobject]@{ label = 'Last 4 hours'; value = 4 } }
+        )
+        $Response = Invoke-ExecBECBulkCheck -Request (New-Request $Body) -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 200
+        @($script:Orchestrations | ForEach-Object { @($_.Batch)[0].WindowHours }) | Should -Be @(4, 4)
+        $script:Rows[0].Properties.WindowHours | Should -Be 4
+    }
+
+    It 'passes a custom range to every run' {
+        $From = [datetime]::UtcNow.AddDays(-2).ToString('o')
+        $Response = Invoke-ExecBECBulkCheck -Request (New-Request ([pscustomobject]@{ tenantFilter = 'contoso.com'; UserIds = @('u1'); windowStart = $From })) -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 200
+        @($script:Orchestrations[0].Batch)[0].WindowStart | Should -Be $From
+    }
+
+    It 'refuses a mixture of window forms or a bad range, queueing nothing' {
+        $Bodies = @(
+            [pscustomobject]@{ tenantFilter = 'contoso.com'; UserIds = @('u1'); windowDays = 7; windowHours = 4 }
+            [pscustomobject]@{ tenantFilter = 'contoso.com'; UserIds = @('u1'); windowHours = 30 }
+            [pscustomobject]@{ tenantFilter = 'contoso.com'; UserIds = @('u1'); windowStart = 'not a date' }
+        )
+        foreach ($Body in $Bodies) {
+            $Response = Invoke-ExecBECBulkCheck -Request (New-Request $Body) -TriggerMetadata $null
+            $Response.StatusCode | Should -Be 400
         }
         $script:Orchestrations.Count | Should -Be 0
         Should -Invoke New-CippQueueEntry -Times 0

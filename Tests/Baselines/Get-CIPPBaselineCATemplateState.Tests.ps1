@@ -38,6 +38,7 @@ BeforeAll {
             'Groups' { @($script:CachedGroups).Where({ $null -eq $Id -or $_.id -in $Id }) }
             'ConditionalAccessPolicies' { $script:LivePolicy | ConvertTo-Json -Depth 20 | ConvertFrom-Json }
             'NetworkAccessFiltering' { $script:FilteringRows }
+            'AuthenticationStrengths' { if ($script:StrengthJSON) { $script:StrengthJSON | ConvertFrom-Json } }
         }
     }
 
@@ -238,6 +239,27 @@ Describe 'Get-CIPPBaselineCATemplateState' {
 
             @($State.Expected.conditions.users.excludeGroups) | Should -Be @('Exclude A')
             @($State.Current.conditions.users.excludeGroups) | Should -Be @('Exclude A')
+        }
+    }
+
+    Context 'custom authentication strength' {
+        BeforeAll {
+            $script:SavedPolicy = $script:LivePolicy
+            $script:StrengthId = '40000000-0000-0000-0000-000000000004'
+            $script:StrengthJSON = '{{"id":"{0}","createdDateTime":"2026-01-01T08:00:00Z","modifiedDateTime":"2026-01-01T08:00:00Z","displayName":"Auth Strength - Baseline MFA","description":"","policyType":"custom","requirementsSatisfied":"mfa","allowedCombinations":["fido2","password,microsoftAuthenticatorPush"],"combinationConfigurations@odata.context":"https://graph.microsoft.com/beta/$metadata#x","combinationConfigurations":[]}}' -f $script:StrengthId
+            $script:LivePolicy = ('{{"id":"live-id","displayName":"Variable test policy","state":"disabled","conditions":{{"users":{{"includeUsers":["All"]}}}},"grantControls":{{"operator":"OR","builtInControls":[],"customAuthenticationFactors":[],"termsOfUse":[],"authenticationStrength@odata.context":"https://graph.microsoft.com/beta/$metadata#y","authenticationStrength":{0}}}}}' -f $script:StrengthJSON) | ConvertFrom-Json
+        }
+        AfterAll { $script:LivePolicy = $script:SavedPolicy }
+
+        It 'does not drift for a template <Name>' -ForEach @(
+            @{ Name = 'captured from the policy'; Strength = $null }
+            @{ Name = 'that links the strength by id only'; Strength = '{"id":"40000000-0000-0000-0000-000000000004"}' }
+        ) {
+            $script:TemplateJSON = '{{"displayName":"Variable test policy","state":"disabled","conditions":{{"users":{{"includeUsers":["All"]}}}},"grantControls":{{"operator":"OR","builtInControls":[],"customAuthenticationFactors":[],"termsOfUse":[],"authenticationStrength":{0}}}}}' -f ($Strength ?? $script:StrengthJSON)
+            $State = Get-CIPPBaselineCATemplateState -Item @{ Variables = @{ caTemplate = 'tpl-1'; state = 'donotchange' } } -TenantFilter 'customer.example.com'
+
+            $State.Current.grantControls.authenticationStrength.displayName | Should -Be 'Auth Strength - Baseline MFA'
+            @(Compare-CIPPIntuneObject -ReferenceObject $State.Expected -DifferenceObject $State.Current | Where-Object { $_ }) | Should -BeNullOrEmpty
         }
     }
 

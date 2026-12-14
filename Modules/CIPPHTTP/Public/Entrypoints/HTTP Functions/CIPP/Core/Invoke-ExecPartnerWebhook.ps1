@@ -64,6 +64,15 @@ function Invoke-ExecPartnerWebhook {
             }
         }
         'CreateSubscription' {
+            try {
+                Assert-CippTenantAccess -Request $Request -TenantFilter 'AllTenants' -RequiredPermission 'CIPP.AppSettings.ReadWrite'
+            } catch {
+                return [HttpResponseContext]@{
+                    StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+                    Body       = @{ Results = 'Saving Automated Onboarding needs a role that holds CIPP.AppSettings.ReadWrite for all tenants. Ask a CIPP admin to save it.' }
+                }
+            }
+
             if ($Request.Body.EventType.value) {
                 $Request.Body.EventType = $Request.Body.EventType.value
             }
@@ -98,7 +107,14 @@ function Invoke-ExecPartnerWebhook {
             $Results = New-GraphPOSTRequest -uri 'https://api.partnercenter.microsoft.com/webhooks/v1/registration/validationEvents' -tenantid $PartnerTenantId -NoAuthCheck $true -scope 'https://api.partnercenter.microsoft.com/.default'
         }
         'ValidateTest' {
-            $Results = New-GraphGetRequest -uri "https://api.partnercenter.microsoft.com/webhooks/v1/registration/validationEvents/$($Request.Query.CorrelationId)" -tenantid $PartnerTenantId -NoAuthCheck $true -scope 'https://api.partnercenter.microsoft.com/.default'
+            $CorrelationId = $Request.Query.CorrelationId -as [guid]
+            if ($Request.Query.CorrelationId -and $null -eq $CorrelationId) {
+                return [HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::BadRequest
+                    Body       = @{ Results = 'CorrelationId must be the id returned by Send Test.' }
+                }
+            }
+            $Results = New-GraphGetRequest -uri "https://api.partnercenter.microsoft.com/webhooks/v1/registration/validationEvents/$CorrelationId" -tenantid $PartnerTenantId -NoAuthCheck $true -scope 'https://api.partnercenter.microsoft.com/.default'
         }
         default {
             $Results = 'Invalid Action'

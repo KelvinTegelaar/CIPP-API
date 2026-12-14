@@ -1,0 +1,378 @@
+{
+  "Labels": [
+    {
+      "Name": "defa4170-0d19-0005-0000-bc88714345d2",
+      "DisplayName": "Personal",
+      "Guid": "defa4170-0d19-0005-0000-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0000-bc88714345d2",
+      "ParentId": null,
+      "Priority": 0,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0001-bc88714345d2",
+      "DisplayName": "Public",
+      "Guid": "defa4170-0d19-0005-0001-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0001-bc88714345d2",
+      "ParentId": null,
+      "Priority": 1,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Site, UnifiedGroup, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0002-bc88714345d2",
+      "DisplayName": "General",
+      "Guid": "defa4170-0d19-0005-0002-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0002-bc88714345d2",
+      "ParentId": null,
+      "Priority": 2,
+      "Mode": "Enforce",
+      "IsLabelGroup": true,
+      "ContentType": "None",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0003-bc88714345d2",
+      "DisplayName": "Anyone (unrestricted)",
+      "Guid": "defa4170-0d19-0005-0003-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0003-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0002-bc88714345d2",
+      "Priority": 3,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0004-bc88714345d2",
+      "DisplayName": "All Employees (unrestricted)",
+      "Guid": "defa4170-0d19-0005-0004-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0004-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0002-bc88714345d2",
+      "Priority": 4,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0005-bc88714345d2",
+      "DisplayName": "Confidential",
+      "Guid": "defa4170-0d19-0005-0005-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0005-bc88714345d2",
+      "ParentId": null,
+      "Priority": 5,
+      "Mode": "Enforce",
+      "IsLabelGroup": true,
+      "ContentType": "None",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0006-bc88714345d2",
+      "DisplayName": "Anyone (unrestricted)",
+      "Guid": "defa4170-0d19-0005-0006-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0006-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0005-bc88714345d2",
+      "Priority": 6,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0007-bc88714345d2",
+      "DisplayName": "All Employees",
+      "Guid": "defa4170-0d19-0005-0007-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0007-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0005-bc88714345d2",
+      "Priority": 7,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0008-bc88714345d2",
+      "DisplayName": "Trusted People",
+      "Guid": "defa4170-0d19-0005-0008-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0008-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0005-bc88714345d2",
+      "Priority": 8,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-0009-bc88714345d2",
+      "DisplayName": "Highly Confidential",
+      "Guid": "defa4170-0d19-0005-0009-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-0009-bc88714345d2",
+      "ParentId": null,
+      "Priority": 9,
+      "Mode": "Enforce",
+      "IsLabelGroup": true,
+      "ContentType": "None",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-000a-bc88714345d2",
+      "DisplayName": "All Employees",
+      "Guid": "defa4170-0d19-0005-000a-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-000a-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0009-bc88714345d2",
+      "Priority": 10,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "defa4170-0d19-0005-000b-bc88714345d2",
+      "DisplayName": "Specified People",
+      "Guid": "defa4170-0d19-0005-000b-bc88714345d2",
+      "ImmutableId": "defa4170-0d19-0005-000b-bc88714345d2",
+      "ParentId": "defa4170-0d19-0005-0009-bc88714345d2",
+      "Priority": 11,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "Confidential - Finance",
+      "DisplayName": "Confidential - Finance",
+      "Guid": "e6a14a1d-1f80-4e73-ab27-dae0da26bdc7",
+      "ImmutableId": "e6a14a1d-1f80-4e73-ab27-dae0da26bdc7",
+      "ParentId": null,
+      "Priority": 12,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "Project - Falcon",
+      "DisplayName": "Project - Falcon",
+      "Guid": "93ada8ea-8ff4-4c0c-8c77-5bb9cff865e2",
+      "ImmutableId": "93ada8ea-8ff4-4c0c-8c77-5bb9cff865e2",
+      "ParentId": null,
+      "Priority": 13,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email, Teamwork",
+      "Disabled": false
+    },
+    {
+      "Name": "CIPPLp A",
+      "DisplayName": "CIPPLp A",
+      "Guid": "329a8cc6-8806-40dc-a5c6-8b06d32e7fad",
+      "ImmutableId": "329a8cc6-8806-40dc-a5c6-8b06d32e7fad",
+      "ParentId": null,
+      "Priority": 14,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email",
+      "Disabled": false
+    },
+    {
+      "Name": "CIPPLp B",
+      "DisplayName": "CIPPLp B",
+      "Guid": "3e3eea6f-7690-4b23-b010-43545e1b59f8",
+      "ImmutableId": "3e3eea6f-7690-4b23-b010-43545e1b59f8",
+      "ParentId": null,
+      "Priority": 15,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email",
+      "Disabled": false
+    },
+    {
+      "Name": "CIPPLp Email",
+      "DisplayName": "CIPPLp Email",
+      "Guid": "4c3ee734-cdbc-49d8-bc4c-6c86d8f26f6c",
+      "ImmutableId": "4c3ee734-cdbc-49d8-bc4c-6c86d8f26f6c",
+      "ParentId": null,
+      "Priority": 16,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "Email",
+      "Disabled": false
+    },
+    {
+      "Name": "CIPPLp Group",
+      "DisplayName": "CIPPLp Group",
+      "Guid": "b5a1d411-cbcc-4fa1-81aa-7e0fd5a980c7",
+      "ImmutableId": "b5a1d411-cbcc-4fa1-81aa-7e0fd5a980c7",
+      "ParentId": null,
+      "Priority": 18,
+      "Mode": "Enforce",
+      "IsLabelGroup": true,
+      "ContentType": "None",
+      "Disabled": false
+    },
+    {
+      "Name": "CIPPLp Child",
+      "DisplayName": "CIPPLp Child",
+      "Guid": "8160aa45-cbb7-4853-ae60-f1a34ad6db43",
+      "ImmutableId": "8160aa45-cbb7-4853-ae60-f1a34ad6db43",
+      "ParentId": "b5a1d411-cbcc-4fa1-81aa-7e0fd5a980c7",
+      "Priority": 18,
+      "Mode": "Enforce",
+      "IsLabelGroup": false,
+      "ContentType": "File, Email",
+      "Disabled": false
+    }
+  ],
+  "Policies": [
+    {
+      "Name": "Global sensitivity label policy",
+      "Guid": "348c28ba-81d6-4781-b583-b1b6b4f65277",
+      "Comment": "Default sensitivity label policy for all users and groups.",
+      "Priority": 0,
+      "Type": "PublishedSensitivityLabel",
+      "Mode": "Enforce",
+      "Enabled": true,
+      "Labels": [
+        "defa4170-0d19-0005-0001-bc88714345d2",
+        "defa4170-0d19-0005-0004-bc88714345d2",
+        "defa4170-0d19-0005-0003-bc88714345d2",
+        "defa4170-0d19-0005-0007-bc88714345d2",
+        "defa4170-0d19-0005-0005-bc88714345d2",
+        "defa4170-0d19-0005-0000-bc88714345d2",
+        "defa4170-0d19-0005-0009-bc88714345d2",
+        "defa4170-0d19-0005-0006-bc88714345d2",
+        "defa4170-0d19-0005-0008-bc88714345d2",
+        "defa4170-0d19-0005-000b-bc88714345d2",
+        "defa4170-0d19-0005-000a-bc88714345d2",
+        "defa4170-0d19-0005-0002-bc88714345d2"
+      ],
+      "ScopedLabels": [
+        "defa4170-0d19-0005-0000-bc88714345d2",
+        "defa4170-0d19-0005-000a-bc88714345d2",
+        "defa4170-0d19-0005-0004-bc88714345d2",
+        "defa4170-0d19-0005-0002-bc88714345d2",
+        "defa4170-0d19-0005-0001-bc88714345d2",
+        "defa4170-0d19-0005-0009-bc88714345d2",
+        "defa4170-0d19-0005-0003-bc88714345d2",
+        "defa4170-0d19-0005-0007-bc88714345d2",
+        "defa4170-0d19-0005-000b-bc88714345d2",
+        "defa4170-0d19-0005-0005-bc88714345d2",
+        "defa4170-0d19-0005-0008-bc88714345d2",
+        "defa4170-0d19-0005-0006-bc88714345d2"
+      ],
+      "Settings": [
+        "[defaultlabelid, defa4170-0d19-0005-0004-bc88714345d2]",
+        "[teamworkmandatory, false]",
+        "[disablemandatoryinoutlook, true]",
+        "[teamworkdefaultlabelid, defa4170-0d19-0005-0004-bc88714345d2]",
+        "[requiredowngradejustification, true]",
+        "[mandatory, false]",
+        "[powerbimandatory, false]",
+        "[outlookdefaultlabel, defa4170-0d19-0005-0004-bc88714345d2]"
+      ],
+      "ExchangeLocation": [
+        "All"
+      ],
+      "ExchangeLocationException": [],
+      "ModernGroupLocation": [],
+      "DistributionStatus": "Pending",
+      "DistributionSyncStatus": "Success",
+      "DistributionResults": null,
+      "WhenChangedUTC": "2026-11-15T04:41:12Z"
+    },
+    {
+      "Name": "Confidential-Finance Policy",
+      "Guid": "2fc11633-f67b-4bda-b2fc-b21357c54023",
+      "Comment": "",
+      "Priority": 1,
+      "Type": "PublishedSensitivityLabel",
+      "Mode": "Enforce",
+      "Enabled": true,
+      "Labels": [
+        "Confidential - Finance"
+      ],
+      "ScopedLabels": [
+        "e6a14a1d-1f80-4e73-ab27-dae0da26bdc7"
+      ],
+      "Settings": [
+        "[mandatory, false]",
+        "[requiredowngradejustification, true]"
+      ],
+      "ExchangeLocation": [
+        "All"
+      ],
+      "ExchangeLocationException": [],
+      "ModernGroupLocation": [],
+      "DistributionStatus": "Pending",
+      "DistributionSyncStatus": "Success",
+      "DistributionResults": null,
+      "WhenChangedUTC": "2026-11-15T05:24:15Z"
+    },
+    {
+      "Name": "Highly Confidential Policy",
+      "Guid": "85c1209e-fbbd-47d3-b097-302fa623959d",
+      "Comment": "",
+      "Priority": 2,
+      "Type": "PublishedSensitivityLabel",
+      "Mode": "Enforce",
+      "Enabled": true,
+      "Labels": [
+        "Project - Falcon"
+      ],
+      "ScopedLabels": [
+        "93ada8ea-8ff4-4c0c-8c77-5bb9cff865e2"
+      ],
+      "Settings": [
+        "[mandatory, false]",
+        "[requiredowngradejustification, true]"
+      ],
+      "ExchangeLocation": [
+        "All"
+      ],
+      "ExchangeLocationException": [],
+      "ModernGroupLocation": [],
+      "DistributionStatus": "Pending",
+      "DistributionSyncStatus": "Success",
+      "DistributionResults": null,
+      "WhenChangedUTC": "2026-11-15T05:24:39Z"
+    },
+    {
+      "Name": "CIPPLp Probe",
+      "Guid": "5aaf0c33-bbc5-4b2c-9350-40f624e6888c",
+      "Comment": "CIPPLp live test, safe to delete",
+      "Priority": 3,
+      "Type": "PublishedSensitivityLabel",
+      "Mode": "Enforce",
+      "Enabled": true,
+      "Labels": [
+        "CIPPLp Child",
+        "CIPPLp B",
+        "CIPPLp Group"
+      ],
+      "ScopedLabels": [
+        "3e3eea6f-7690-4b23-b010-43545e1b59f8",
+        "8160aa45-cbb7-4853-ae60-f1a34ad6db43",
+        "b5a1d411-cbcc-4fa1-81aa-7e0fd5a980c7"
+      ],
+      "Settings": [
+        "[outlookdefaultlabel, None]",
+        "[defaultlabelid, 3e3eea6f-7690-4b23-b010-43545e1b59f8]"
+      ],
+      "ExchangeLocation": [
+        "Demo User"
+      ],
+      "ExchangeLocationException": [],
+      "ModernGroupLocation": [],
+      "DistributionStatus": "Pending",
+      "DistributionSyncStatus": "Pending",
+      "DistributionResults": null,
+      "WhenChangedUTC": "2026-12-09T04:46:39Z"
+    }
+  ]
+}

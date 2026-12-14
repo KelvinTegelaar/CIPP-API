@@ -12,6 +12,7 @@ BeforeAll {
     function Get-CippException { param($Exception) }
 
     . (Join-Path $RepoRoot 'Modules/CIPPDB/Public/DBCache/Set-CIPPDBCacheSecureScore.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPSecureScore.ps1')
 
     $script:Scores = @(
         [PSCustomObject]@{ createdDateTime = '2026-10-28T00:00:00Z'; currentScore = 60; maxScore = 100; controlScores = @(

@@ -4,12 +4,12 @@
   "cat": "Exchange Standards",
   "tag": [],
   "impact": "Low Impact",
-  "helpText": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat for the tenant. TNEF can cause issues if the recipient is not using a client supporting TNEF.",
+  "helpText": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat on every remote domain in the tenant, not only the default one. TNEF can cause issues if the recipient is not using a client supporting TNEF.",
   "executiveText": "Prevents the creation of winmail.dat attachments that can cause compatibility issues when sending emails to external recipients using non-Outlook email clients. This improves email compatibility and reduces support issues with external partners and customers.",
-  "docsDescription": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat for the tenant. TNEF can cause issues if the recipient is not using a client supporting TNEF. Cannot be overridden by the user. For more information, see [Microsoft's documentation.](https://learn.microsoft.com/en-us/exchange/mail-flow/content-conversion/tnef-conversion?view=exchserver-2019)",
+  "docsDescription": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat on every remote domain in the tenant. TNEF can cause issues if the recipient is not using a client supporting TNEF. A remote domain for a specific domain overrides the default one, so each is checked and set, including domains left on the sender's own Outlook setting. Cannot be overridden by the user. For more information, see [Microsoft's documentation.](https://learn.microsoft.com/en-us/exchange/mail-flow/content-conversion/tnef-conversion?view=exchserver-2019)",
   "impactColour": "info",
   "addedDate": "2024-04-26",
-  "powershellEquivalent": "Set-RemoteDomain -Identity 'Default' -TNEFEnabled $false",
+  "powershellEquivalent": "Get-RemoteDomain | Set-RemoteDomain -TNEFEnabled $false",
   "recommendedBy": [
     "CIPP"
   ],
@@ -26,30 +26,26 @@
   "variables": {
     "tnefEnabled": {
       "type": "switch",
-      "label": "TNEF/winmail.dat enabled for the default remote domain",
+      "label": "TNEF/winmail.dat enabled for all remote domains",
       "default": false,
       "recommended": false
     }
   },
   "expected": {
-    "TNEFEnabled": "%tnefEnabled%"
+    "TNEFEnabled": "%tnefEnabled%",
+    "offenders": []
   },
   "read": {
-    "cacheType": "ExoRemoteDomain",
-    "filter": [
-      {
-        "property": "Identity",
-        "value": "Default"
-      }
-    ]
+    "cacheType": "ExoRemoteDomain"
   },
+  "prepare": "Get-CIPPBaselineDisableTNEFState",
   "remediate": {
-    "executor": "ExoRequest",
-    "cmdlets": [
+    "executor": "ExoBulkSweep",
+    "writes": [
       {
         "cmdlet": "Set-RemoteDomain",
         "params": {
-          "Identity": "Default",
+          "Identity": "%id%",
           "TNEFEnabled": "%tnefEnabled%"
         }
       }

@@ -29,6 +29,7 @@ BeforeAll {
 
     . $Exec
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GitHub/Test-CIPPRepoSource.ps1')
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Get-CippErrorStatusCode.ps1' -File | Select-Object -First 1 -ExpandProperty FullName)
     . $List
 }
@@ -186,5 +187,50 @@ Describe 'Invoke-ExecCommunityRepo ImportTemplate with linked templates' {
         @($script:Imported) | Should -Be @('GSASecurityProfileTemplate/prof-1', 'CATemplate/ca-1')
         $Response.Body.Results.state | Should -Be 'warning'
         $Response.Body.Results.resultText | Should -BeLike '*could not be imported: GSAFilteringPolicyTemplate/Block_risky.json: Not Found'
+    }
+}
+
+Describe 'Invoke-ExecCommunityRepo repository names, ids and paths' {
+    BeforeAll {
+        foreach ($Name in 'Get-GitHubFileContents', 'Get-GitHubFileTree', 'Push-GitHubContent') { . (Join-Path $RepoRoot "Modules/CippExtensions/Public/GitHub/$Name.ps1") }
+        . (Join-Path $RepoRoot 'Modules/CippExtensions/Private/GitHub/ConvertTo-GitHubUriPath.ps1')
+        function Invoke-Action([hashtable]$Body) {
+            Invoke-ExecCommunityRepo -Request ([pscustomobject]@{ Params = @{ CIPPEndpoint = 'ExecCommunityRepo' }; Headers = @{}; Body = [pscustomobject]$Body })
+        }
+    }
+    BeforeEach {
+        Mock Get-CIPPTable { @{ Context = 'ctx' } }
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ RowKey = '42'; FullName = 'Org/repo'; DefaultBranch = 'main'; ScriptName = 'My test'; Version = 1 } }
+        Mock Add-CIPPAzDataTableEntity { }
+        Mock Invoke-GitHubApiRequest { }
+    }
+
+    It 'answers 400 for <Action> with <Case>' -ForEach @(
+        @{ Action = 'Add'; Case = 'a name that is not owner/repo'; Body = @{ FullName = 'x/../../a/b?' } }
+        @{ Action = 'Add'; Case = 'an id that is not a number'; Body = @{ Id = '1/../../a' } }
+        @{ Action = 'ImportTemplate'; Case = 'a name that is not owner/repo'; Body = @{ FullName = 'o/r/contents/a?x='; Path = 'a.json'; Branch = 'main' } }
+        @{ Action = 'ImportTemplate'; Case = 'a path with a .. segment'; Body = @{ FullName = 'Org/repo'; Path = '../readme'; Branch = 'main' } }
+        @{ Action = 'ImportScript'; Case = 'a name that is not owner/repo'; Body = @{ FullName = 'x/../../a/b?'; Path = 'CustomTests/a.json'; Branch = 'main' } }
+    ) {
+        $Response = Invoke-Action (@{ Action = $Action } + $Body)
+        $Response.StatusCode | Should -Be 400
+        $Response.Body.Results.state | Should -Be 'error'
+        Should -Invoke Invoke-GitHubApiRequest -Times 0 -Exactly
+        Should -Invoke Add-CIPPAzDataTableEntity -Times 0 -Exactly
+    }
+
+    It 'refuses <Action> with <Case>' -ForEach @(
+        @{ Action = 'UploadScript'; Case = 'a name that is not owner/repo'; Body = @{ FullName = 'o/r/a/b?x='; GUID = 'g' } }
+        @{ Action = 'Update'; Case = 'an id that is not a number'; Body = @{ Id = '1/../../a' } }
+    ) {
+        { Invoke-Action (@{ Action = $Action } + $Body) } | Should -Throw -ExceptionType ([System.ArgumentException])
+        Should -Invoke Invoke-GitHubApiRequest -Times 0 -Exactly
+    }
+
+    It 'adds a repository by its id' {
+        Mock Invoke-GitHubApiRequest { [pscustomobject]@{ id = 42; name = 'repo'; full_name = 'owner/repo'; owner = @{ login = 'owner' }; default_branch = 'main'; permissions = @{ push = $false } } }
+        $Response = Invoke-Action @{ Action = 'Add'; Id = 42 }
+        $Response.StatusCode | Should -Be 200
+        Should -Invoke Invoke-GitHubApiRequest -Times 1 -Exactly -ParameterFilter { $Path -eq 'repositories/42' }
     }
 }

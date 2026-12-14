@@ -1,4 +1,8 @@
 function Clear-CippDurables {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
     # Collect info

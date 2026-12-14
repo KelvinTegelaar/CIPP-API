@@ -26,7 +26,7 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
     if ($TemplateIds.Count -eq 0) { return @{ Current = $null; ConfigError = $true } }
 
     $CurrentAppNames = @($Apps | ForEach-Object { "$($_.displayName)" })
-    # Uploaded packages are only current when an app with the name carries the template's package marker.
+    # Uploaded packages are only current when an app with the name carries the template's package and settings markers.
     $CurrentPackageNotes = @{}
     foreach ($App in $Apps) { $CurrentPackageNotes["$($App.displayName)"] = "$($CurrentPackageNotes["$($App.displayName)"]) $($App.notes)" }
     $OfficeDeployed = @($Apps.Where({ "$($_.'@odata.type')" -eq '#microsoft.graph.officeSuiteApp' })).Count -gt 0
@@ -34,9 +34,11 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
     $Table = Get-CIPPTable -TableName 'templates'
     $MissingApps = [System.Collections.Generic.List[object]]::new()
     $OutdatedApps = [System.Collections.Generic.List[string]]::new()
+    $ResolvedTemplates = 0
     foreach ($TemplateId in $TemplateIds) {
         $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'AppTemplate' and RowKey eq '$TemplateId'"
         if (-not $Entity) { continue }
+        $ResolvedTemplates++
         $TemplateData = $Entity.JSON | ConvertFrom-Json -Depth 100
         $AppTypes = @($TemplateData.Apps.appType)
         $AppNames = @($TemplateData.Apps.appName)
@@ -54,9 +56,12 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
                 continue
             }
             $IsDeployed = if ($AppType -eq 'officeApp') { $OfficeDeployed } else { $DisplayName -in $CurrentAppNames }
-            if ($IsDeployed -and $AppType -in @('win32PackageApp', 'macOSPackageApp') -and $CurrentPackageNotes[$DisplayName] -notlike "*Package: $($Config.packageId)*") {
-                $OutdatedApps.Add($DisplayName)
-                $IsDeployed = $false
+            if ($IsDeployed -and $AppType -in @('win32PackageApp', 'macOSPackageApp')) {
+                $Notes = "$($CurrentPackageNotes[$DisplayName])"
+                if ($Notes -notlike "*Package: $($Config.packageId)*" -or -not $Notes.Contains("[cfg:$(Get-CIPPAppPackageSettingsHash -Config $Config)]")) {
+                    $OutdatedApps.Add($DisplayName)
+                    $IsDeployed = $false
+                }
             }
             if (-not $IsDeployed) {
                 $MissingApps.Add([PSCustomObject]@{
@@ -69,6 +74,9 @@ function Get-CIPPBaselineIntuneAppTemplateDeployState {
             }
         }
     }
+
+    # A deleted template must not grade Compliant.
+    if ($ResolvedTemplates -eq 0) { return @{ Current = $null; ConfigError = $true } }
 
     $Current = [PSCustomObject]@{
         missingApps  = @($MissingApps | Where-Object { $_.AppName -notin $OutdatedApps } | ForEach-Object { "$($_.AppName)" } | Sort-Object)

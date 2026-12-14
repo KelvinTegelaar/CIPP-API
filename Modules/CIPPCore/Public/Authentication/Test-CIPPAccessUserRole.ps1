@@ -47,7 +47,7 @@ function Test-CIPPAccessUserRole {
         try {
             $swTableLookup = [System.Diagnostics.Stopwatch]::StartNew()
             $Table = Get-CippTable -TableName cacheAccessUserRoles
-            $Filter = "PartitionKey eq 'AccessUser' and RowKey eq '$($User.userDetails)' and Timestamp ge datetime'$((Get-Date).AddMinutes(-$RoleCacheMinutes).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'"
+            $Filter = "PartitionKey eq 'AccessUser' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $User.userDetails)' and Timestamp ge datetime'$((Get-Date).AddMinutes(-$RoleCacheMinutes).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'"
             $UserRole = Get-CIPPAzDataTableEntity @Table -Filter $Filter
             $swTableLookup.Stop()
             $UserRoleTimings['TableLookup'] = $swTableLookup.Elapsed.TotalMilliseconds
@@ -69,7 +69,7 @@ function Test-CIPPAccessUserRole {
         } else {
             try {
                 $swGraphMemberships = [System.Diagnostics.Stopwatch]::StartNew()
-                $uri = "https://graph.microsoft.com/beta/users/$($User.userDetails)/transitiveMemberOf"
+                $uri = "https://graph.microsoft.com/beta/users/$([uri]::EscapeDataString($User.userDetails))/transitiveMemberOf"
                 $Memberships = New-GraphGetRequest -uri $uri -NoAuthCheck $true -AsApp $true | Where-Object { $_.'@odata.type' -eq '#microsoft.graph.group' }
                 $swGraphMemberships.Stop()
                 $UserRoleTimings['GraphMemberships'] = $swGraphMemberships.Elapsed.TotalMilliseconds

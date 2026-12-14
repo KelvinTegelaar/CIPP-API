@@ -23,6 +23,8 @@ BeforeAll {
     function Expand-CIPPTenantGroups { param($TenantFilter) @() }
 
     . $ScopeHelperPath
+    . (Join-Path $AuthDir 'Expand-CippScopeTenantItem.ps1')
+    . (Join-Path $AuthDir '../Get-CIPPTenantLookup.ps1')
     . $FunctionPath
     $PrivateAuthDir = Join-Path $RepoRoot 'Modules/CIPPCore/Private/Authentication'
     . (Join-Path $PrivateAuthDir 'Get-CippRequestIPAddress.ps1')
@@ -110,5 +112,108 @@ Describe 'Test-CIPPAccess tenant-group authorization' {
             [pscustomobject]@{ type = 'Group'; value = ''; label = 'Empty' }
         )
         { Test-CIPPAccess -Request (New-SelectorRequest -Selector $Selectors) } | Should -Throw
+    }
+}
+
+# A role allowed 'all tenants except the partner tenant' may see a group holding a tenant it reaches, but a group is
+# authorized by identity, so it still cannot act on one, and reading through one never reaches the blocked tenant.
+Describe 'Test-CIPPAccess tenant groups for a role allowed all tenants except one' {
+    BeforeAll {
+        $script:CIPPFunctionPermissions['Invoke-AddScriptedAlert'] = @{ Role = 'CIPP.Alert.ReadWrite'; Functionality = 'Entrypoint' }
+        $script:CIPPFunctionPermissions['Invoke-ListUsers'] = @{ Role = 'Identity.User.Read'; Functionality = 'Entrypoint,TenantGroup' }
+        $script:CIPPFunctionPermissions['Invoke-ExecCIPPDBCache'] = @{ Role = 'CIPP.Core.ReadWrite'; Functionality = 'Entrypoint,TenantGroup' }
+        $script:ExceptRole = @{ AllowedTenants = @('AllTenants'); BlockedTenants = @('t-blocked'); BlockTenantGroups = $false }
+
+        function New-ExceptRequest {
+            param([string]$Endpoint = 'AddScriptedAlert', $Query = @{}, $Body = @{})
+            $Request = New-GroupRequest -RequestedGroupId 'unused'
+            $Request.Params = @{ CIPPEndpoint = $Endpoint }
+            $Request.Query = $Query
+            $Request.Body = $Body
+            $Request
+        }
+        function New-Selector($Type, $Value) { [pscustomobject]@{ type = $Type; value = $Value; label = $Value } }
+    }
+
+    BeforeEach {
+        Mock -CommandName Get-CippApiClient -MockWith { [pscustomobject]@{ AppName = 'TestApp'; Role = @('exceptrole'); IPRange = @('Any') } }
+        Mock -CommandName Get-CIPPRolePermissions -MockWith {
+            [pscustomobject]@{
+                Role              = 'exceptrole'
+                Permissions       = @('CIPP.Alert.ReadWrite', 'Identity.User.Read', 'CIPP.Core.ReadWrite')
+                AllowedTenants    = $script:ExceptRole.AllowedTenants
+                BlockedTenants    = $script:ExceptRole.BlockedTenants
+                BlockedEndpoints  = @()
+                BlockTenantGroups = $script:ExceptRole.BlockTenantGroups
+            }
+        }
+        Mock -CommandName Get-CippAccessScopeRule -MockWith {
+            [pscustomobject]@{ Role = 'exceptrole'; Permissions = @('CIPP.Alert.ReadWrite', 'Identity.User.Read'); Unrestricted = $false; AllowAllTenants = $true; AllowedTenants = @(); BlockedTenants = @('t-blocked'); AllowedGroups = @(); BlockedEndpoints = @() }
+        }
+        Mock -CommandName Get-Tenants -MockWith {
+            [pscustomobject]@{ customerId = 't-allowed'; defaultDomainName = 'allowed.example' }
+            [pscustomobject]@{ customerId = 't-blocked'; defaultDomainName = 'partner.example' }
+        }
+        Mock -CommandName Expand-CIPPTenantGroups -MockWith {
+            switch ($TenantFilter[0].value) {
+                'g-mixed' { 't-allowed', 't-blocked' | ForEach-Object { [pscustomobject]@{ addedFields = [pscustomobject]@{ customerId = $_ } } } }
+                'g-allowed' { [pscustomobject]@{ addedFields = [pscustomobject]@{ customerId = 't-allowed' } } }
+                'g-blocked' { [pscustomobject]@{ addedFields = [pscustomobject]@{ customerId = 't-blocked' } } }
+            }
+        }
+        function Get-TenantGroups { param($GroupId) [pscustomobject]@{ Id = $GroupId; Name = $GroupId } }
+    }
+
+    It 'narrows a read through the mixed group to the reachable tenant' {
+        @(Test-CIPPAccess -Request (New-ExceptRequest -Endpoint 'ListUsers' -Query @{ tenantGroup = 'g-mixed' }) -TenantList) | Should -Be @('t-allowed')
+    }
+
+    AfterEach { $script:ExceptRole = @{ AllowedTenants = @('AllTenants'); BlockedTenants = @('t-blocked'); BlockTenantGroups = $false } }
+
+    It 'views through <Case> narrowed to the reachable tenant' -ForEach @(
+        @{ Case = 'the mixed group'; Group = 'g-mixed' }
+        @{ Case = 'a group of reachable tenants only'; Group = 'g-allowed' }
+    ) {
+        $Request = New-ExceptRequest -Endpoint 'ListUsers' -Query @{ tenantGroup = $Group }
+        Test-CIPPAccess -Request $Request | Should -BeTrue
+        @(Test-CIPPAccess -Request $Request -TenantList) | Should -Be @('t-allowed')
+    }
+
+    It 'refuses a view through a group of blocked tenants only' {
+        { Test-CIPPAccess -Request (New-ExceptRequest -Endpoint 'ListUsers' -Query @{ tenantGroup = 'g-blocked' }) } | Should -Throw -ExpectedMessage "Your roles don't include the tenant group*"
+    }
+
+    It 'refuses a change through a group it can view' {
+        { Test-CIPPAccess -Request (New-ExceptRequest -Endpoint 'ExecCIPPDBCache' -Query @{ tenantGroup = 'g-allowed' }) } | Should -Throw -ExpectedMessage "Your roles don't include the tenant group*"
+    }
+
+    It 'refuses a view through a group when the role blocks tenant groups in the selector' {
+        $script:ExceptRole.BlockTenantGroups = $true
+        { Test-CIPPAccess -Request (New-ExceptRequest -Endpoint 'ListUsers' -Query @{ tenantGroup = 'g-allowed' }) } | Should -Throw -ExpectedMessage "Your roles don't allow viewing a tenant group*"
+    }
+
+    It 'leaves a role with explicit tenants as before: <Case>' -ForEach @(
+        @{ Case = 'an ungranted group is refused'; Allowed = @('t-allowed'); Group = 'g-allowed'; Allow = $false }
+        @{ Case = 'a granted group is viewable'; Allowed = @([pscustomobject]@{ type = 'Group'; value = 'g-allowed'; label = 'g-allowed' }); Group = 'g-allowed'; Allow = $true }
+        @{ Case = 'a granted group with a blocked member is refused'; Allowed = @([pscustomobject]@{ type = 'Group'; value = 'g-mixed'; label = 'g-mixed' }); Group = 'g-mixed'; Allow = $false }
+    ) {
+        $script:ExceptRole = @{ AllowedTenants = $Allowed; BlockedTenants = @('t-blocked'); BlockTenantGroups = $false }
+        $Request = New-ExceptRequest -Endpoint 'ListUsers' -Query @{ tenantGroup = $Group }
+        if ($Allow) { Test-CIPPAccess -Request $Request | Should -BeTrue } else { { Test-CIPPAccess -Request $Request } | Should -Throw }
+    }
+
+    It 'refuses an alert targeting <Case>' -ForEach @(
+        @{ Case = 'the mixed group'; Targets = @(, @('Group', 'g-mixed')); Message = "Your roles don't include the tenant group*" }
+        @{ Case = 'a group of reachable tenants it was never granted'; Targets = @(, @('Group', 'g-allowed')); Message = "Your roles don't include the tenant group*" }
+        @{ Case = 'a reachable tenant and the mixed group'; Targets = @(@('Tenant', 'allowed.example'), @('Group', 'g-mixed')); Message = "Your roles don't include the tenant group*" }
+        @{ Case = 'the blocked tenant'; Targets = @(, @('Tenant', 'partner.example')); Message = "Your role 'exceptrole' excludes partner.example." }
+        @{ Case = 'all tenants'; Targets = @(, @('Tenant', 'AllTenants')); Message = "Your roles don't allow this on all tenants at once*" }
+    ) {
+        $Selectors = @(foreach ($Target in $Targets) { New-Selector $Target[0] $Target[1] })
+        { Test-CIPPAccess -Request (New-ExceptRequest -Body @{ tenantFilter = $Selectors }) } | Should -Throw -ExpectedMessage $Message
+    }
+
+    It 'allows an alert targeting a reachable tenant' {
+        Test-CIPPAccess -Request (New-ExceptRequest -Body @{ tenantFilter = @(New-Selector 'Tenant' 'allowed.example') }) | Should -BeTrue
     }
 }

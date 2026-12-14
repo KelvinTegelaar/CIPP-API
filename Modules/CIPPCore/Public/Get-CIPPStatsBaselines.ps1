@@ -2,6 +2,8 @@ function Get-CIPPStatsBaselines {
     <#
     .SYNOPSIS
     Baseline usage counts for the anonymous stats payload
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

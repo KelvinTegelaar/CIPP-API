@@ -38,6 +38,7 @@ function New-GitHubRepo {
     }
 
     if ($Type -eq 'Org') {
+        if ($Org -cnotmatch '^[A-Za-z0-9_-]{1,39}\z') { throw [System.ArgumentException]::new("'$Org' is not a GitHub organization name.") }
         $Path = "orgs/$Org/repos"
         $Owner = $Org
     } else {
@@ -47,7 +48,7 @@ function New-GitHubRepo {
 
     # Check if repo exists
     try {
-        $Existing = Invoke-GitHubApiRequest -Path "repos/$Owner/$Name"
+        $Existing = if (Test-CIPPRepoSource -Source "$Owner/$Name") { Invoke-GitHubApiRequest -Path "repos/$Owner/$Name" }
         if ($Existing.id) {
             return $Existing
         }

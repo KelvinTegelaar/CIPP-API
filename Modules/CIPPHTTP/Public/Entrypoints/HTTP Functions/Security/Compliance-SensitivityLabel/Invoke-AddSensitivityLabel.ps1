@@ -21,12 +21,15 @@ Function Invoke-AddSensitivityLabel {
         $Tenants = $Tenants | Where-Object { $_ -in $AllowedTenantList.defaultDomainName }
     }
 
+    $Failed = 0
     $Result = foreach ($TenantFilter in $Tenants) {
-        Set-CIPPSensitivityLabel -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers
+        $DeployResult = Set-CIPPSensitivityLabel -TenantFilter $TenantFilter -Template $Template -APIName $APIName -Headers $Headers
+        $State = if ("$DeployResult" -match '^Could not deploy') { $Failed++; 'error' } else { 'success' }
+        [pscustomobject]@{ resultText = "$DeployResult"; state = $State }
     }
 
     return ([HttpResponseContext]@{
-            StatusCode = [HttpStatusCode]::OK
+            StatusCode = Get-CippBulkStatusCode -Total @($Result).Count -Failed $Failed
             Body       = @{Results = @($Result) }
         })
 }

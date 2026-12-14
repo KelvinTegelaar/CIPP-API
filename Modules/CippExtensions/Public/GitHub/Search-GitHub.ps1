@@ -53,5 +53,5 @@ function Search-GitHub {
 
     $Query = $QueryParts -join ' '
     Write-Information "Query: $Query"
-    Invoke-GitHubApiRequest -Path "search/$($Type)?q=$($Query)" -Method GET
+    Invoke-GitHubApiRequest -Path "search/$($Type)?q=$([uri]::EscapeDataString($Query))" -FunctionAppPath "search/$($Type)?q=$($Query)" -Method GET
 }

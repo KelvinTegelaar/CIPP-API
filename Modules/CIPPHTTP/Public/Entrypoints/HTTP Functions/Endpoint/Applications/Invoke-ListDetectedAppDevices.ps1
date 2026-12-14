@@ -28,8 +28,7 @@ function Invoke-ListDetectedAppDevices {
             if ($Tenant.Count -eq 0) {
                 return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::NotFound; Body = @{ Results = "Tenant $TenantFilter not found" } })
             }
-            # Add-CIPPDbItem's RowKey sanitising
-            $RowKey = [regex]::Replace([regex]::Replace("DetectedApps-$AppID", '[/\\#?]', '_'), '[\u0000-\u001F\u007F-\u009F]', '')
+            $RowKey = ConvertTo-CIPPTableKey -Value "DetectedApps-$AppID"
             $Table = Get-CIPPTable -TableName 'CippReportingDB'
             $Filter = "PartitionKey eq '{0}' and RowKey eq '{1}'" -f (ConvertTo-CIPPODataFilterValue -Value $Tenant[0].defaultDomainName -Type String), (ConvertTo-CIPPODataFilterValue -Value $RowKey -Type String)
             $Rows = @(Get-CIPPAzDataTableEntity @Table -Filter $Filter)

@@ -79,7 +79,7 @@ function Get-CIPPBecTransportRules {
     $Flagged = try {
         $Rules = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-TransportRule' -cmdParams @{ ResultSize = 'Unlimited' } -Anchor $Anchor | Where-Object { $_ })
         $Rows = foreach ($Rule in $Rules) {
-            $ChangedInWindow = [bool]($Rule.WhenChanged -and ([datetime]$Rule.WhenChanged).ToUniversalTime() -ge $StartDate.ToUniversalTime())
+            $ChangedInWindow = [bool]($Rule.WhenChanged -and ([datetime]$Rule.WhenChanged).ToUniversalTime() -ge $StartDate.ToUniversalTime() -and ([datetime]$Rule.WhenChanged).ToUniversalTime() -le $EndDate.ToUniversalTime())
             $Reasons = [System.Collections.Generic.List[string]]::new()
             foreach ($Property in $Rule.PSObject.Properties) {
                 if ((& $MatchesAny $Property.Name $ChangedInWindow) -and (& $HasValue $Property.Value)) {

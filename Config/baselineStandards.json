@@ -1138,7 +1138,7 @@
       "NIST SP 800-171 (3.5.3)"
     ],
     "helpText": "Manages the enabled state, group targeting and per-method settings of every authentication method the baseline configures. Methods left unconfigured are never touched.",
-    "docsDescription": "Grades each configured method: enabled state, include targeting (a named group or all users), an optional exclude group, and method-specific settings - Microsoft Authenticator feature states, Temporary Access Pass lifetimes, QR code settings and Email OTP external access. The graded value is one list naming every drift. Remediation writes only the drifted methods through the shared authentication policy helper.",
+    "docsDescription": "Grades each configured method: enabled state, include targeting (one or more comma-separated groups, or all users), optional exclude groups (comma-separated), and method-specific settings - Microsoft Authenticator feature states, Temporary Access Pass lifetimes, QR code settings and Email OTP external access. The graded value is one list naming every drift. Remediation writes only the drifted methods through the shared authentication policy helper.",
     "executiveText": "Standardizes which sign-in methods are available and to whom - enabling phishing-resistant methods and retiring weak ones consistently across the fleet.",
     "label": "Configure Authentication Methods",
     "impact": "High Impact",
@@ -1177,7 +1177,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.MicrosoftAuthenticatorGroup",
-        "label": "Microsoft Authenticator: target group (blank = all users)",
+        "label": "Microsoft Authenticator: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1204,7 +1204,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.FIDO2Group",
-        "label": "FIDO2 Security Keys: target group (blank = all users)",
+        "label": "FIDO2 Security Keys: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1231,7 +1231,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.TAPGroup",
-        "label": "Temporary Access Pass: target group (blank = all users)",
+        "label": "Temporary Access Pass: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1258,7 +1258,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.SoftwareOathGroup",
-        "label": "Software OATH Tokens: target group (blank = all users)",
+        "label": "Software OATH Tokens: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1285,7 +1285,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.HardwareOathGroup",
-        "label": "Hardware OATH Tokens: target group (blank = all users)",
+        "label": "Hardware OATH Tokens: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1312,7 +1312,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.SMSGroup",
-        "label": "SMS: target group (blank = all users)",
+        "label": "SMS: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1339,7 +1339,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.VoiceGroup",
-        "label": "Voice Call: target group (blank = all users)",
+        "label": "Voice Call: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1366,7 +1366,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.EmailGroup",
-        "label": "Email OTP: target group (blank = all users)",
+        "label": "Email OTP: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1393,7 +1393,7 @@
       },
       {
         "name": "standards.AuthenticationMethods.x509CertificateGroup",
-        "label": "Certificate-Based Authentication: target group (blank = all users)",
+        "label": "Certificate-Based Authentication: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -1420,67 +1420,67 @@
       },
       {
         "name": "standards.AuthenticationMethods.QRCodePinGroup",
-        "label": "QR Code Pin: target group (blank = all users)",
+        "label": "QR Code Pin: target groups (comma-separated, blank = all users)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.MicrosoftAuthenticatorExcludeGroup",
-        "label": "Microsoft Authenticator: exclude group",
+        "label": "Microsoft Authenticator: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.FIDO2ExcludeGroup",
-        "label": "FIDO2 Security Keys: exclude group",
+        "label": "FIDO2 Security Keys: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.TAPExcludeGroup",
-        "label": "Temporary Access Pass: exclude group",
+        "label": "Temporary Access Pass: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.SoftwareOathExcludeGroup",
-        "label": "Software OATH Tokens: exclude group",
+        "label": "Software OATH Tokens: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.HardwareOathExcludeGroup",
-        "label": "Hardware OATH Tokens: exclude group",
+        "label": "Hardware OATH Tokens: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.SMSExcludeGroup",
-        "label": "SMS: exclude group",
+        "label": "SMS: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.VoiceExcludeGroup",
-        "label": "Voice Call: exclude group",
+        "label": "Voice Call: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.EmailExcludeGroup",
-        "label": "Email OTP: exclude group",
+        "label": "Email OTP: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.x509CertificateExcludeGroup",
-        "label": "Certificate-Based Authentication: exclude group",
+        "label": "Certificate-Based Authentication: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
       {
         "name": "standards.AuthenticationMethods.QRCodePinExcludeGroup",
-        "label": "QR Code Pin: exclude group",
+        "label": "QR Code Pin: exclude groups (comma-separated)",
         "omitWhenBlank": true,
         "type": "textField"
       },
@@ -7368,14 +7368,14 @@
     "name": "standards.DisableTNEF",
     "cat": "Exchange Standards",
     "tag": [],
-    "helpText": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat for the tenant. TNEF can cause issues if the recipient is not using a client supporting TNEF.",
-    "docsDescription": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat for the tenant. TNEF can cause issues if the recipient is not using a client supporting TNEF. Cannot be overridden by the user. For more information, see [Microsoft's documentation.](https://learn.microsoft.com/en-us/exchange/mail-flow/content-conversion/tnef-conversion?view=exchserver-2019)",
+    "helpText": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat on every remote domain in the tenant, not only the default one. TNEF can cause issues if the recipient is not using a client supporting TNEF.",
+    "docsDescription": "Disables Transport Neutral Encapsulation Format (TNEF)/winmail.dat on every remote domain in the tenant. TNEF can cause issues if the recipient is not using a client supporting TNEF. A remote domain for a specific domain overrides the default one, so each is checked and set, including domains left on the sender's own Outlook setting. Cannot be overridden by the user. For more information, see [Microsoft's documentation.](https://learn.microsoft.com/en-us/exchange/mail-flow/content-conversion/tnef-conversion?view=exchserver-2019)",
     "executiveText": "Prevents the creation of winmail.dat attachments that can cause compatibility issues when sending emails to external recipients using non-Outlook email clients. This improves email compatibility and reduces support issues with external partners and customers.",
     "label": "Disable TNEF/winmail.dat",
     "impact": "Low Impact",
     "impactColour": "info",
     "addedDate": "2024-04-26",
-    "powershellEquivalent": "Set-RemoteDomain -Identity 'Default' -TNEFEnabled $false",
+    "powershellEquivalent": "Get-RemoteDomain | Set-RemoteDomain -TNEFEnabled $false",
     "recommendedBy": [
       "CIPP"
     ],
@@ -7389,13 +7389,14 @@
     ],
     "secureScoreImpact": 0,
     "expected": {
-      "TNEFEnabled": "%tnefEnabled%"
+      "TNEFEnabled": "%tnefEnabled%",
+      "offenders": []
     },
     "addedComponent": [
       {
         "name": "standards.DisableTNEF.tnefEnabled",
         "type": "switch",
-        "label": "TNEF/winmail.dat enabled for the default remote domain",
+        "label": "TNEF/winmail.dat enabled for all remote domains",
         "default": false,
         "recommended": false
       }
@@ -8370,14 +8371,14 @@
       "NIST SP 800-171 (3.3.1)",
       "NIST SP 800-171 (3.3.2)"
     ],
-    "helpText": "Enables Mailbox auditing for all mailboxes and on tenant level. Disables audit bypass on all mailboxes. Unified Audit Log needs to be enabled for this standard to function.",
-    "docsDescription": "Enables mailbox auditing on tenant level and for all mailboxes. Disables audit bypass on all mailboxes. By default Microsoft does not enable mailbox auditing for Resource Mailboxes, Public Folder Mailboxes and DiscoverySearch Mailboxes. Unified Audit Log needs to be enabled for this standard to function.",
+    "helpText": "Enables Mailbox auditing on tenant level and on the room, equipment, discovery and Bookings mailboxes the tenant default does not cover. Disables audit bypass on all accounts. Unified Audit Log needs to be enabled for this standard to function.",
+    "docsDescription": "Enables mailbox auditing on tenant level. Microsoft only enables auditing by default for user, shared and group mailboxes, so auditing is also turned on for each room, equipment, discovery and Bookings mailbox. Public folder mailboxes are not covered. Disables audit bypass on all accounts, because actions by an account with bypass enabled are not audited. Unified Audit Log needs to be enabled for this standard to function.",
     "executiveText": "Enables comprehensive logging of all email access and modifications across all employee mailboxes, providing detailed audit trails for security investigations and compliance requirements. This helps detect unauthorized access, data breaches, and supports regulatory compliance efforts.",
     "label": "Enable Mailbox auditing",
     "impact": "Low Impact",
     "impactColour": "info",
     "addedDate": "2024-01-08",
-    "powershellEquivalent": "Set-OrganizationConfig -AuditDisabled $false",
+    "powershellEquivalent": "Set-OrganizationConfig -AuditDisabled $false; Set-Mailbox -AuditEnabled $true; Set-MailboxAuditBypassAssociation -AuditBypassEnabled $false",
     "recommendedBy": [
       "CIS",
       "CIPP"
@@ -8398,7 +8399,9 @@
     ],
     "secureScoreImpact": 3,
     "expected": {
-      "AuditDisabled": "%auditDisabled%"
+      "AuditDisabled": "%auditDisabled%",
+      "MailboxesWithoutAuditing": [],
+      "AccountsWithAuditBypass": []
     },
     "addedComponent": [
       {
@@ -8797,8 +8800,8 @@
     "name": "standards.ExchangeConnectorTemplate",
     "cat": "Templates",
     "tag": [],
-    "helpText": "Deploy Exchange inbound or outbound connectors from CIPP templates. An existing connector with the same name is rewritten from the template on every remediation run.",
-    "docsDescription": "Deploy an Exchange connector from a CIPP template. The template's direction decides the connector type. The standard grades whether the connector exists by name - it does not diff connector settings - and rewrites the full template on each remediation run, matching the classic standard.",
+    "helpText": "Deploy Exchange inbound or outbound connectors from CIPP templates. An existing connector with the same name is compared against the template's settings and rewritten from the template on every remediation run.",
+    "docsDescription": "Deploy an Exchange connector from a CIPP template. The template's direction decides the connector type. The standard finds the connector by name and reports drift when it is missing or when a setting the template carries differs, including Enhanced Filtering (skip listing). Settings the template does not carry are not graded. The full template is rewritten on each remediation run.",
     "executiveText": "Deploys standardized Exchange mail flow connectors that control how email routes between the organization and partners or filtering services. Consistent connectors keep mail routing and security filtering uniform across tenants.",
     "label": "Exchange Connector Template",
     "impact": "Medium Impact",
@@ -10234,11 +10237,175 @@
     ]
   },
   {
+    "name": "standards.IntegratedAppDeploy",
+    "cat": "Global Standards",
+    "tag": [],
+    "helpText": "Deploys a Teams, Outlook and Microsoft 365 app through Integrated apps to all users or the groups you name: an app from the Microsoft 365 app catalog, or a custom app package uploaded on the Integrated App Templates page. Add one instance per app.",
+    "docsDescription": "Deploys one app per instance from the Microsoft 365 admin center's Integrated apps page: a Microsoft 365 app catalog app (a Teams, Outlook or Microsoft 365 app) or a custom app package uploaded on the Integrated App Templates page. The app goes to all users or to the groups you name; groups are matched by their exact display name in each tenant, and a tenant without one of the groups reports an error. The standard grades whether the app is deployed, whether it is assigned to everyone or to specific groups as chosen, and for custom apps whether the deployed version is at least the uploaded package's. Custom apps are updated when a newer package is uploaded. Outlook add-ins uploaded as a manifest file (.xml) are installed through Exchange Online, always on. Exchange cannot target groups, so for groups the add-in goes to the groups' direct members who have their own mailbox (shared mailboxes and members of nested groups are left out, up to 1,000 people), and the standard also checks that exact list of people.",
+    "executiveText": "Makes sure the business apps staff rely on in Teams and Outlook are installed for the right people in every tenant, without anyone deploying them by hand.",
+    "label": "Deploy Integrated App",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-11-27",
+    "powershellEquivalent": "Microsoft 365 admin center > Settings > Integrated apps > Deploy app",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.IntegratedAppDeploy.app",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "required": true,
+        "label": "App to deploy (searches your uploaded custom apps and the app catalog of the tenant selected at the top of CIPP)",
+        "api": {
+          "url": "/api/ListIntegratedApps",
+          "data": {
+            "type": "available",
+            "includeCustom": true
+          },
+          "dataKey": "Results",
+          "labelField": "title",
+          "valueField": "titleId",
+          "queryKey": "IntegratedAppDeploySearch",
+          "manualSearch": true,
+          "searchParam": "query"
+        }
+      },
+      {
+        "name": "standards.IntegratedAppDeploy.AssignTo",
+        "type": "autoComplete",
+        "creatable": false,
+        "multiple": false,
+        "label": "Deploy the app to",
+        "options": [
+          {
+            "value": "allUsers",
+            "label": "All users"
+          },
+          {
+            "value": "customGroup",
+            "label": "Specific group(s)"
+          }
+        ],
+        "default": "allUsers"
+      },
+      {
+        "name": "standards.IntegratedAppDeploy.customGroup",
+        "type": "textField",
+        "label": "Group name(s) to deploy to (exact display names, comma-separated)",
+        "default": "",
+        "condition": {
+          "field": "AssignTo",
+          "compareType": "contains",
+          "compareValue": "customGroup"
+        }
+      }
+    ]
+  },
+  {
+    "name": "standards.IntegratedAppsBlocked",
+    "cat": "Global Standards",
+    "tag": [],
+    "helpText": "Blocks the chosen store apps in Integrated apps so no one in the organization can install or use them in Teams, Outlook or the Microsoft 365 app.",
+    "docsDescription": "Blocks each selected app in the Microsoft 365 admin center's Integrated apps list. A blocked app cannot be installed by anyone and existing deployments of it are turned off. The standard grades whether every selected app is blocked and blocks the ones that are not. Apps are picked from the Microsoft 365 app catalog of the tenant selected at the top of CIPP; type part of an app's name to search.",
+    "executiveText": "Prevents staff from installing third-party apps the business has not approved, keeping company data away from unvetted services in Teams, Outlook and Microsoft 365.",
+    "label": "Block Integrated Apps",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-11-27",
+    "powershellEquivalent": "Microsoft 365 admin center > Settings > Integrated apps > Block app",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.IntegratedAppsBlocked.blockedApps",
+        "type": "autoComplete",
+        "multiple": true,
+        "creatable": false,
+        "required": true,
+        "label": "Apps to block (searches the app catalog of the tenant selected at the top of CIPP)",
+        "api": {
+          "url": "/api/ListIntegratedApps",
+          "data": {
+            "type": "available"
+          },
+          "dataKey": "Results",
+          "labelField": "title",
+          "valueField": "titleId",
+          "queryKey": "IntegratedAppsCatalogSearch",
+          "manualSearch": true,
+          "searchParam": "query"
+        }
+      }
+    ]
+  },
+  {
+    "name": "standards.IntegratedAppsOrgSettings",
+    "cat": "Global Standards",
+    "tag": [],
+    "helpText": "Sets who can install apps by default in Integrated apps: Microsoft apps, third-party apps (optionally only Microsoft certified ones) and custom apps built by your organization.",
+    "docsDescription": "Sets the org-wide defaults in the Microsoft 365 admin center's Integrated apps settings (Customize default settings): let users access Microsoft apps, let users access third-party apps, restrict third-party apps to Microsoft certified apps, and let users install custom apps built by your organization. These defaults apply to new apps and to apps no admin has changed individually. The defaults of this standard match Microsoft's defaults.",
+    "executiveText": "Controls which kinds of apps staff can add to Teams, Outlook and Microsoft 365, so third-party and in-house apps are only available when the business allows them.",
+    "label": "Integrated Apps Org Settings",
+    "impact": "Medium Impact",
+    "impactColour": "warning",
+    "addedDate": "2026-11-27",
+    "powershellEquivalent": "Microsoft 365 admin center > Settings > Integrated apps > Available apps > settings",
+    "recommendedBy": [],
+    "requiredCapabilities": [],
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.IntegratedAppsOrgSettings.allowFirstPartyApps",
+        "type": "switch",
+        "label": "Let users access Microsoft apps",
+        "default": true
+      },
+      {
+        "name": "standards.IntegratedAppsOrgSettings.allowThirdPartyApps",
+        "type": "switch",
+        "label": "Let users access third-party apps",
+        "default": true
+      },
+      {
+        "name": "standards.IntegratedAppsOrgSettings.onlyMicrosoftCertifiedThirdPartyApps",
+        "type": "switch",
+        "label": "Only allow Microsoft certified third-party apps",
+        "default": false
+      },
+      {
+        "name": "standards.IntegratedAppsOrgSettings.allowCustomApps",
+        "type": "switch",
+        "label": "Let users install custom apps built by your organization",
+        "default": true
+      }
+    ]
+  },
+  {
     "name": "standards.IntuneAppTemplateDeploy",
     "cat": "Intune Standards",
     "tag": [],
-    "helpText": "Deploys selected Intune application templates to the tenant. Supports WinGet/Store apps, Office apps, Chocolatey apps, Win32 script apps, MSP apps and uploaded Win32 (.intunewin) and macOS (.pkg, .dmg) packages. A tenant on an older version of an uploaded package is reported as outdated and updated in place or superseded, as the template is set.",
-    "docsDescription": "Resolves each configured App Template to its per-app list and grades empty missing-apps and outdated-apps sets against the IntuneMobileApps cache (an uploaded package is current only when the app carries the template's package marker in its notes); Office is tracked by @odata.type because Graph renames it. Remediation QUEUES each missing app through New-CIPPIntuneAppDeployment - deployment is asynchronous, so the first compare afterwards may briefly still report the apps missing until the uploads land.",
+    "helpText": "Deploys an Intune application template to the tenant. Add the standard once per template - each instance deploys and grades one template, so templates from different baselines that apply to the same tenant are all deployed. Supports WinGet/Store apps, Office apps, Chocolatey apps, Win32 script apps, MSP apps and uploaded Win32 (.intunewin) and macOS (.pkg, .dmg) packages. A tenant on an older version of an uploaded package is reported as outdated and updated in place or superseded, as the template is set.",
+    "docsDescription": "Multi-instance: each instance resolves its App Template to its per-app list and grades empty missing-apps and outdated-apps sets against the IntuneMobileApps cache (an uploaded package is current only when the app carries the template's package marker in its notes); Office is tracked by @odata.type because Graph renames it. Remediation QUEUES each missing app through New-CIPPIntuneAppDeployment - deployment is asynchronous, so the first compare afterwards may briefly still report the apps missing until the uploads land. Configurations saved before this standard became multi-instance (one instance selecting several templates) are split into one instance per template when the baseline is read.",
     "executiveText": "Automatically deploys approved Intune applications across all managed tenants, ensuring consistent software availability.",
     "label": "Deploy Intune Application Template",
     "impact": "Medium Impact",
@@ -10254,6 +10421,7 @@
       "SCCM",
       "MICROSOFTINTUNEPLAN1"
     ],
+    "multiple": true,
     "secureScoreImpact": 0,
     "disabledFeatures": {
       "report": false,
@@ -10264,9 +10432,8 @@
       {
         "name": "standards.IntuneAppTemplateDeploy.templateIds",
         "type": "autoComplete",
-        "multiple": true,
         "creatable": false,
-        "label": "Select Application Templates",
+        "label": "Select Application Template",
         "required": true,
         "api": {
           "url": "/api/ListAppTemplates",
@@ -12229,7 +12396,8 @@
       "NotifyOutboundSpamRecipients": [
         "%OutboundSpamContact%"
       ],
-      "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%"
+      "BccSuspiciousOutboundMail": "%BccSuspiciousOutboundMail%",
+      "BccSuspiciousOutboundAdditionalRecipients": "%BccSuspiciousOutboundContact%"
     },
     "addedComponent": [
       {
@@ -12721,6 +12889,35 @@
     ]
   },
   {
+    "name": "standards.PurviewLabelConsent",
+    "cat": "Global Standards",
+    "tag": [
+      "mip_purviewlabelconsent"
+    ],
+    "helpText": "Turns on **Extend labeling to assets in Microsoft Purview Data Map**, so sensitivity labels can be applied to files and database columns scanned into the Data Map. Microsoft does not allow this setting to be turned off again. Nothing is labeled until a Purview account scans data sources and an auto-labeling policy covers them.",
+    "docsDescription": "Turns on **Extend labeling to assets in Microsoft Purview Data Map** under Information Protection in the Microsoft Purview portal. This is the Secure Score recommendation *Extend M365 sensitivity labeling to assets in Microsoft Purview data map*. Microsoft does not allow the setting to be turned off once it is on. CIPP reads the state from the tenant's Secure Score, which Microsoft updates about once a day, so the standard can keep showing drift for a day or two after it has been remediated.",
+    "executiveText": "Lets the organization's existing sensitivity labels follow data beyond Microsoft 365, into files and databases catalogued in Microsoft Purview. This gives one consistent view of where sensitive data lives, and satisfies the matching Microsoft Secure Score recommendation.",
+    "label": "Extend sensitivity labeling to Microsoft Purview Data Map assets",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-11-28",
+    "powershellEquivalent": "Set-PolicyConfig -PurviewLabelConsent $true",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "MIP_S_CLP1",
+      "MIP_S_CLP2"
+    ],
+    "secureScoreImpact": 1,
+    "expected": {
+      "scoreInPercentage": 100
+    },
+    "addedComponent": [
+      {
+        "name": "standards.PurviewLabelConsent."
+      }
+    ]
+  },
+  {
     "name": "standards.QuarantineRequestAlert",
     "cat": "Defender Standards",
     "tag": [],
@@ -12901,6 +13098,50 @@
         "type": "switch",
         "label": "Send email notifications for new recommendations",
         "default": false
+      }
+    ]
+  },
+  {
+    "name": "standards.RemoteDomainTemplate",
+    "cat": "Templates",
+    "tag": [],
+    "helpText": "Deploy Exchange remote domains from CIPP templates. The remote domain is found by its domain name, so a template for * manages the Default remote domain. Only the settings the template carries are compared and written.",
+    "docsDescription": "Deploy an Exchange remote domain from a CIPP template. The standard finds the remote domain by domain name, creates it when it is missing, and reports drift when a setting the template carries differs. A template for the domain * manages the Default remote domain. The remote domain's name and settings the template does not carry are not graded.",
+    "executiveText": "Applies consistent rules for how email is exchanged with specific external domains, such as whether automatic replies and automatic forwarding are allowed. Uniform remote domain settings reduce the risk of data leaving the organization through forwarded mail.",
+    "label": "Remote Domain Template",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-10",
+    "powershellEquivalent": "New-RemoteDomain or Set-RemoteDomain",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "EXCHANGE_S_STANDARD",
+      "EXCHANGE_S_ENTERPRISE",
+      "EXCHANGE_S_STANDARD_GOV",
+      "EXCHANGE_S_DESKLESS",
+      "EXCHANGE_S_ENTERPRISE_GOV",
+      "EXCHANGE_LITE"
+    ],
+    "multiple": true,
+    "secureScoreImpact": 0,
+    "disabledFeatures": {
+      "report": false,
+      "warn": false,
+      "remediate": false
+    },
+    "addedComponent": [
+      {
+        "name": "standards.RemoteDomainTemplate.remoteDomainTemplate",
+        "type": "autoComplete",
+        "creatable": false,
+        "label": "Select Remote Domain Template",
+        "required": true,
+        "api": {
+          "url": "/api/ListRemoteDomainTemplates",
+          "labelField": "Name",
+          "valueField": "GUID",
+          "queryKey": "ListRemoteDomainTemplates"
+        }
       }
     ]
   },
@@ -13483,6 +13724,48 @@
     ]
   },
   {
+    "name": "standards.SPFileArchive",
+    "cat": "SharePoint Standards",
+    "tag": [],
+    "helpText": "Sets whether users can archive individual files with Microsoft 365 Archive, and whether new sites allow it. Archived files stay listed in their library but cannot be opened until they are reactivated, which can take up to 24 hours. Turning file archiving off only removes the Archive action for users: files that are already archived stay archived and can still be reactivated. Microsoft 365 Archive itself, and its pay-as-you-go billing, are turned on in the Microsoft 365 admin center.",
+    "docsDescription": "Microsoft 365 Archive file-level archiving lets users with edit permissions archive individual files in SharePoint document libraries. This standard sets the tenant-wide switch for manual file archiving and the default applied to newly created sites. Site archiving and admin-defined archive policies are not affected.",
+    "executiveText": "Controls whether staff can move rarely used files into Microsoft 365 Archive, a lower-cost storage tier. This reduces SharePoint storage costs without deleting anything, at the cost of a wait of up to 24 hours when an archived file is needed again.",
+    "label": "Set SharePoint file archiving (Microsoft 365 Archive)",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-11-22",
+    "powershellEquivalent": "Set-SPOTenant -AllowFileArchive $true -AllowFileArchiveOnNewSitesByDefault $true",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "SHAREPOINTWAC",
+      "SHAREPOINTSTANDARD",
+      "SHAREPOINTENTERPRISE",
+      "SHAREPOINTENTERPRISE_EDU",
+      "SHAREPOINTENTERPRISE_GOV",
+      "ONEDRIVE_BASIC",
+      "ONEDRIVE_ENTERPRISE"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "AllowFileArchive": "%state%",
+      "AllowFileArchiveOnNewSitesByDefault": "%newSites%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.SPFileArchive.state",
+        "type": "switch",
+        "label": "Allow users to archive files",
+        "default": true
+      },
+      {
+        "name": "standards.SPFileArchive.newSites",
+        "type": "switch",
+        "label": "Allow file archiving on new sites",
+        "default": true
+      }
+    ]
+  },
+  {
     "name": "standards.SPFileRequests",
     "cat": "SharePoint Standards",
     "tag": [],
@@ -13629,6 +13912,149 @@
         "type": "switch",
         "label": "Apply to all existing sites and libraries",
         "default": false
+      }
+    ]
+  },
+  {
+    "name": "standards.SPSensitivityLabels",
+    "cat": "SharePoint Standards",
+    "tag": [],
+    "helpText": "Requires SharePoint and a plan that includes sensitivity labels (Azure Information Protection or Microsoft Purview Information Protection, for example Business Premium or Microsoft 365 E3/E5). Baseline runs and comparisons skip tenants without those capabilities. Remediate Now and Deploy To All Tenants bypass the licence check. Turns on sensitivity label support for Office files in SharePoint and OneDrive, so users can apply labels in Office for the web and SharePoint can open files encrypted by a label for search, co-authoring, eDiscovery and DLP. The optional settings for PDF files, OneNote, video files and library default labels default to \"Do not change\", which leaves the tenant's current value alone and out of the drift check.",
+    "docsDescription": "Grades EnableAIPIntegration as true, plus EnableSensitivityLabelForPDF, EnableSensitivityLabelForOneNote, EnableSensitivityLabelForVideoFiles and DisableDocumentLibraryDefaultLabeling when the baseline picks a value. The PDF, OneNote and video settings and library default labels only take effect while EnableAIPIntegration is on, so the standard always turns it on. Remediation sends the graded values in one SharePoint tenant update. Default labels on document libraries also need a premium Purview licence; without one, site owners still cannot set a library default label.",
+    "executiveText": "Makes sensitivity labels work on files stored in SharePoint, OneDrive and Teams, so protected documents stay searchable, can be edited together and remain covered by data loss prevention. Without it, files protected by a label cannot be opened in the browser or found by search.",
+    "label": "Enable sensitivity labels for files in SharePoint and OneDrive",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-08",
+    "powershellEquivalent": "Set-SPOTenant -EnableAIPIntegration $true -EnableSensitivityLabelForPDF $true -EnableSensitivityLabelForOneNote $true -EnableSensitivityLabelForVideoFiles $true -DisableDocumentLibraryDefaultLabeling $false",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      [
+        "SHAREPOINTWAC",
+        "SHAREPOINTSTANDARD",
+        "SHAREPOINTDESKLESS",
+        "SHAREPOINTENTERPRISE",
+        "SHAREPOINTENTERPRISE_EDU",
+        "SHAREPOINTENTERPRISE_GOV",
+        "ONEDRIVE_BASIC",
+        "ONEDRIVE_ENTERPRISE"
+      ],
+      [
+        "RMS_S_PREMIUM",
+        "RMS_S_PREMIUM2",
+        "MIP_S_CLP1",
+        "MIP_S_CLP2"
+      ]
+    ],
+    "appliesToTest": [
+      "ZTNA35005",
+      "ZTNA35006",
+      "ZTNA35008"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "EnableAIPIntegration": true,
+      "EnableSensitivityLabelForPDF": "%EnableSensitivityLabelForPDF%",
+      "EnableSensitivityLabelForOneNote": "%EnableSensitivityLabelForOneNote%",
+      "EnableSensitivityLabelForVideoFiles": "%EnableSensitivityLabelForVideoFiles%",
+      "DisableDocumentLibraryDefaultLabeling": "%DisableDocumentLibraryDefaultLabeling%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.SPSensitivityLabels.EnableSensitivityLabelForPDF",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Sensitivity labels for PDF files",
+        "helperText": "Lets users label PDF files in Office for the web, and lets search, eDiscovery, DLP, auto-labelling policies and library default labels read labels on PDF files. Turning it on can increase the number of files existing auto-labelling policies label.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.SPSensitivityLabels.EnableSensitivityLabelForOneNote",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Sensitivity labels for OneNote",
+        "helperText": "Lets users label OneNote sections stored in SharePoint and OneDrive.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.SPSensitivityLabels.EnableSensitivityLabelForVideoFiles",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Sensitivity labels for video files",
+        "helperText": "Lets users label MP4 files and Clipchamp projects. MP4 files with a label that encrypts cannot be downloaded.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "On",
+            "value": true
+          },
+          {
+            "label": "Off",
+            "value": false
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.SPSensitivityLabels.DisableDocumentLibraryDefaultLabeling",
+        "type": "autoComplete",
+        "multiple": false,
+        "creatable": false,
+        "label": "Default sensitivity label on document libraries",
+        "helperText": "Allow lets site owners choose a default label for a document library, which SharePoint applies to new and edited files in it. Needs a premium Purview licence.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Do not change",
+            "value": ""
+          },
+          {
+            "label": "Allow",
+            "value": false
+          },
+          {
+            "label": "Block",
+            "value": true
+          }
+        ],
+        "default": ""
       }
     ]
   },
@@ -14510,7 +14936,8 @@
       "CMMC (IA.L2-3.5.7)",
       "FedRAMP B-D (KSI-IAM-SUS)",
       "NIST SP 800-171 (3.1.8)",
-      "NIST SP 800-171 (3.5.7)"
+      "NIST SP 800-171 (3.5.7)",
+      "aad_password_protection"
     ],
     "helpText": "Sets the smart lockout threshold and duration, optionally on-premises password protection mode, and optionally enforces that the Microsoft global banned password check stays on.",
     "docsDescription": "Grades the four lockout values on the password-rule directory setting and, when 'Enforce the global banned password check' is on, that EnableBannedPasswordCheck is True (EIDSCA PR03). Remediation creates the setting with defaults when absent or patches only the values this standard manages, leaving the custom banned-password list to its own standard.",
@@ -14613,6 +15040,7 @@
       "mdo_bulkspamaction",
       "mdo_phisspamacation",
       "mdo_highconfidencephishaction",
+      "mdo_bulkthreshold",
       "mdo_quarantineretentionperiod",
       "mdo_zapspam",
       "mdo_zapphish",
@@ -16247,6 +16675,86 @@
         "type": "switch",
         "label": "Allow guest users",
         "default": false
+      }
+    ]
+  },
+  {
+    "name": "standards.TeamsMeetingCopilotDefaults",
+    "cat": "Teams Standards",
+    "tag": [],
+    "helpText": "Sets how Microsoft 365 Copilot behaves in Teams meetings and whether organisers are offered automatic recording, on the Global meeting policy. Each setting can be left blank to keep the tenant's current value. Copilot with a saved transcript also needs transcription to be allowed in the meeting policy.",
+    "docsDescription": "Sets the Copilot and automatic recording settings on the Global Teams meeting policy. **Copilot** controls Copilot's default in meeting options: Off, Only during the meeting, or During and after the meeting (which needs a saved transcript), and whether organisers can change it. **Automatic recording** controls whether organisers see the **Record and transcribe automatically** meeting option. Turning it on only offers the option: it stays Off by default for each meeting, except webinars and town halls. Copilot in Teams meetings needs a Microsoft 365 Copilot licence for each user. For more information, see [Microsoft's Copilot documentation](https://learn.microsoft.com/microsoftteams/copilot-teams-transcription) and [automatic recording documentation](https://learn.microsoft.com/microsoftteams/manage-teams-auto-recording).",
+    "executiveText": "Decides the default Copilot experience in Teams meetings for licensed users, including whether a transcript is saved by default so Copilot can be used after the meeting, and whether organisers are offered the option to record meetings automatically. This keeps meeting AI and recording behaviour consistent across the organisation instead of depending on each organiser's choices.",
+    "label": "Set Teams meeting Copilot and recording defaults",
+    "impact": "Low Impact",
+    "impactColour": "info",
+    "addedDate": "2026-12-01",
+    "powershellEquivalent": "Set-CsTeamsMeetingPolicy -Identity Global -Copilot $Copilot -AutoRecording $AutoRecording",
+    "recommendedBy": [],
+    "requiredCapabilities": [
+      "MCOSTANDARD",
+      "MCOEV",
+      "MCOIMP",
+      "TEAMS1",
+      "Teams_Room_Standard"
+    ],
+    "secureScoreImpact": 0,
+    "expected": {
+      "Copilot": "%Copilot%",
+      "AutoRecording": "%AutoRecording%"
+    },
+    "addedComponent": [
+      {
+        "name": "standards.TeamsMeetingCopilotDefaults.Copilot",
+        "type": "autoComplete",
+        "label": "Copilot in meetings and events",
+        "helperText": "Controls Copilot's default in meeting options and whether organisers can change it. Options that save a transcript also need transcription to be allowed in the meeting policy. Leave blank to keep the tenant's current value.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Keep the tenant's current value",
+            "value": ""
+          },
+          {
+            "label": "On: only during the meeting by default",
+            "value": "Enabled"
+          },
+          {
+            "label": "On with saved transcript required: during and after the meeting, organisers cannot change it",
+            "value": "EnabledWithTranscript"
+          },
+          {
+            "label": "On with transcript saved by default: during and after the meeting, organisers can change it",
+            "value": "EnabledWithTranscriptDefaultOn"
+          },
+          {
+            "label": "Off by default",
+            "value": "Disabled"
+          }
+        ],
+        "default": ""
+      },
+      {
+        "name": "standards.TeamsMeetingCopilotDefaults.AutoRecording",
+        "type": "autoComplete",
+        "label": "Automatic recording option",
+        "helperText": "On only shows organisers the 'Record and transcribe automatically' meeting option, which stays Off by default for each meeting (On by default for webinars and town halls). Off hides the option. Leave blank to keep the tenant's current value.",
+        "omitWhenBlank": true,
+        "options": [
+          {
+            "label": "Keep the tenant's current value",
+            "value": ""
+          },
+          {
+            "label": "On: offer the option to organisers",
+            "value": "Enabled"
+          },
+          {
+            "label": "Off: hide the option from organisers",
+            "value": "Disabled"
+          }
+        ],
+        "default": ""
       }
     ]
   },

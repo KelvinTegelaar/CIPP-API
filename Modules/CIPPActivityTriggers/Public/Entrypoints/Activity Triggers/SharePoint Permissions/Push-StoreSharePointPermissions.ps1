@@ -112,7 +112,7 @@ function Push-StoreSharePointPermissions {
                 # stored keys (site ids are otherwise clean ASCII). Every row for a site is keyed
                 # 'SharePointPermissions-<siteId>_...', so that prefix returns exactly this site's Site
                 # and Assignment rows and nothing else.
-                $SafeId = $Key -replace '[/\\#?]', '_'
+                $SafeId = ConvertTo-CIPPTableKey -Value $Key
                 $Prefix = "SharePointPermissions-${SafeId}_"
                 $PrefixEsc = $Prefix -replace "'", "''"
                 $Filter = "PartitionKey eq '$PartEsc' and RowKey ge '$PrefixEsc' and RowKey lt '${PrefixEsc}~'"

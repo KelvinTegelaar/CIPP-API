@@ -26,6 +26,7 @@ BeforeAll {
     function Update-CIPPSAMCertificateEnvCache { param($Name, $PfxBase64) }
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-GraphToken.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-GraphTokenRequest.ps1')
 }
 
 Describe 'Get-GraphToken certificate-exclusive gating' {

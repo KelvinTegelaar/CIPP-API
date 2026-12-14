@@ -38,12 +38,13 @@ function Invoke-ExecShadowAISanction {
 
     try {
         $Table = Get-CIPPTable -TableName 'ShadowAIConfig'
+        $Keys = Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter
         $Results = foreach ($Tool in $Tools) {
             # Table storage forbids /, \, # and ? in row keys
             $RowKey = ($Tool -replace '[\\/#\?]', ' ').Trim()
             if ($Action -eq 'Sanction') {
                 Add-CIPPAzDataTableEntity @Table -Entity @{
-                    PartitionKey = $TenantFilter
+                    PartitionKey = $Keys.Primary
                     RowKey       = $RowKey
                     Tool         = "$Tool"
                     Sanctioned   = $true
@@ -51,11 +52,13 @@ function Invoke-ExecShadowAISanction {
                 Write-LogMessage -headers $Request.Headers -API 'ExecShadowAISanction' -tenant $TenantFilter -message "Marked AI tool '$Tool' as company sanctioned" -Sev 'Info'
                 "Marked '$Tool' as company sanctioned. Its risk level now reports as Informational."
             } else {
-                $EscapedTenant = $TenantFilter -replace "'", "''"
                 $EscapedRowKey = $RowKey -replace "'", "''"
-                $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$EscapedTenant' and RowKey eq '$EscapedRowKey'"
-                if ($Entity) {
-                    Remove-CIPPAzDataTableEntity @Table -Entity $Entity -Force
+                foreach ($Key in $Keys.All) {
+                    $EscapedKey = $Key -replace "'", "''"
+                    $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$EscapedKey' and RowKey eq '$EscapedRowKey'"
+                    if ($Entity) {
+                        Remove-CIPPAzDataTableEntity @Table -Entity $Entity -Force
+                    }
                 }
                 Write-LogMessage -headers $Request.Headers -API 'ExecShadowAISanction' -tenant $TenantFilter -message "Removed company sanctioned status from AI tool '$Tool'" -Sev 'Info'
                 "Removed company sanctioned status from '$Tool'. Its catalog risk level applies again."

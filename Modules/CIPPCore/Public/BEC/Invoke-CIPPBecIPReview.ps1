@@ -42,6 +42,15 @@ function Invoke-CIPPBecIPReview {
         [string]$APIName = 'BECIPReview'
     )
 
+    $RequestedDeploymentId, $DeploymentId = $DeploymentId, ''
+    if ($RequestedDeploymentId) {
+        if (Test-CIPPAsyncDeploymentOwner -JobId $RequestedDeploymentId -Source 'BECIPReview' -TenantFilter $TenantFilter) {
+            $DeploymentId = $RequestedDeploymentId
+        } else {
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Live progress is not shown for the IP review of case $CaseId : job id $RequestedDeploymentId belongs to another tenant or another kind of job, or could not be checked." -Sev 'Warning'
+        }
+    }
+
     $StepTitles = @('Loading the case', 'Correlating the chosen accounts', 'Re-reading mailbox activity', 'Re-judging the IP addresses', 'Re-reading attacker activity and delegated mailboxes', 'Scoring and saving')
     $Name = $CaseId
     $Step = { param($Index, $Status, $Message) if ($DeploymentId) { Set-CIPPAsyncDeploymentStep -JobId $DeploymentId -Name $Name -StepIndex $Index -StepStatus $Status -Message ([string]$Message) } }
@@ -62,9 +71,9 @@ function Invoke-CIPPBecIPReview {
         $Results = $Run.Results
         $UserName = [string]($Run.UserPrincipalName ?? $Results.UserPrincipalName)
         $UserId = [string]$Run.UserId
-        $WindowDays = [int]($Results.AnalysisWindowDays ?? $Heuristics.window.days ?? 7)
-        $EndDate = ([datetime]$Results.ExtractedAt).ToUniversalTime()
-        $StartDate = $EndDate.AddDays(-$WindowDays)
+        $Window = Get-CIPPBecAnalysisWindow -Results $Results -DefaultDays ([int]($Heuristics.window.days ?? 7))
+        $EndDate = $Window.End
+        $StartDate = $Window.Start
         $BaselineStart = $StartDate.AddDays(-[int]($Heuristics.baseline.days ?? 30))
         $UsageLocation = [string]$Results.LocationAnalysis.UsageLocation
         # the technicians who ran or reviewed the case: the reviewer's own address (first x-forwarded-for
@@ -121,7 +130,7 @@ function Invoke-CIPPBecIPReview {
 
         $Current = 3
         & $Step 3 'running' 'In progress'
-        $Analysis = Invoke-CIPPBecIPAnalysis -TenantFilter $TenantFilter -UserId $UserId -UserPrincipalName $UserName -Results $Results -Heuristics $Heuristics -WindowStart $StartDate -UsageLocation $UsageLocation -Anchor $UserName -Baseline $Results.IPBaseline -KnownPeers @($Results.IPPeers) -Overrides $CaseOverrides -ExtraPeers $ExtraPeers -TechnicianIPs $TechnicianIPs -TravelWindows @($Results.TravelWindows | Where-Object { $_ })
+        $Analysis = Invoke-CIPPBecIPAnalysis -TenantFilter $TenantFilter -UserId $UserId -UserPrincipalName $UserName -Results $Results -Heuristics $Heuristics -WindowStart $StartDate -WindowEnd $EndDate -UsageLocation $UsageLocation -Anchor $UserName -Baseline $Results.IPBaseline -KnownPeers @($Results.IPPeers) -Overrides $CaseOverrides -ExtraPeers $ExtraPeers -TechnicianIPs $TechnicianIPs -TravelWindows @($Results.TravelWindows | Where-Object { $_ })
         & $Mark 'SignInBaseline' $Analysis.Baseline
         & $Mark 'IPGuidance' $Analysis.Guidance
         & $Mark 'IPPeers' $Analysis.PeersResult

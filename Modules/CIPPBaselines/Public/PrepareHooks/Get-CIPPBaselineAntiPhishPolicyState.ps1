@@ -31,19 +31,27 @@ function Get-CIPPBaselineAntiPhishPolicyState {
     $MDOLicensed = $Capabilities.ATP_ENTERPRISE -eq $true
 
     $Configured = if ([string]::IsNullOrWhiteSpace("$($Item.Variables.name)")) { 'CIPP Default Anti-Phishing Policy' } else { "$($Item.Variables.name)" }
-    $PolicyCandidates = @($Configured, 'CIPP Default Anti-Phishing Policy', 'Default Anti-Phishing Policy')
+    $UseDefaultName = $Configured -eq 'CIPP Default Anti-Phishing Policy'
+    $PolicyCandidates = if ($UseDefaultName) { @($Configured, 'Default Anti-Phishing Policy') } else { @($Configured) }
     $ExistingPolicy = @(foreach ($Candidate in $PolicyCandidates) { $Policies.Where({ "$($_.Name)" -eq $Candidate }, 'First') })[0]
     $PolicyName = if ($ExistingPolicy.Name) { "$($ExistingPolicy.Name)" } else { $Configured }
 
     $DesiredRuleName = "$PolicyName Rule"
-    $RuleCandidates = @($DesiredRuleName, 'CIPP Default Anti-Phishing Rule', 'CIPP Default Anti-Phishing Policy')
+    $RuleCandidates = if ($UseDefaultName) { @($DesiredRuleName, 'CIPP Default Anti-Phishing Rule', 'CIPP Default Anti-Phishing Policy') } else { @($DesiredRuleName) }
     # A rule made in the Defender portal shares the policy's name, so the link is matched first
     $LinkedRules = $Rules.Where({ "$($_.AntiPhishPolicy)" -eq $PolicyName })
-    $ExistingRule = @($LinkedRules.Where({ $RuleCandidates -contains "$($_.Name)" }); $LinkedRules; $Rules.Where({ $RuleCandidates -contains "$($_.Name)" }))[0]
+    $PolicyNames = $Policies.Name
+    $ExistingRule = @(
+        $LinkedRules.Where({ $RuleCandidates -contains "$($_.Name)" })
+        $LinkedRules
+        if ($UseDefaultName -or $ExistingPolicy.Name) {
+            $Rules.Where({ $RuleCandidates -contains "$($_.Name)" -and ($UseDefaultName -or $PolicyNames -notcontains "$($_.AntiPhishPolicy)") })
+        }
+    )[0]
     $RuleName = if ($ExistingRule.Name) { "$($ExistingRule.Name)" } else { $DesiredRuleName }
 
     $Policy = @($Policies.Where({ "$($_.Name)" -eq $PolicyName })) | Select-Object -First 1
-    $Rule = @($Rules.Where({ "$($_.Name)" -eq $RuleName })) | Select-Object -First 1
+    $Rule = $ExistingRule
     $V = $Item.Variables
 
     # Get-AntiPhishPolicy only populates Enabled for the built-in default policy; on a custom policy
@@ -335,6 +343,7 @@ function Get-CIPPBaselineAntiPhishPolicyState {
     $Current.PSObject.Properties.Remove('policyExists'); $Current.PSObject.Properties.Add([psnoteproperty]::new('policyExists', ([bool]$Policy)))
     $Current.PSObject.Properties.Remove('ruleExists'); $Current.PSObject.Properties.Add([psnoteproperty]::new('ruleExists', ([bool]$Rule)))
     $Current.PSObject.Properties.Remove('ruleLinkedPolicy'); $Current.PSObject.Properties.Add([psnoteproperty]::new('ruleLinkedPolicy', "$($Rule.AntiPhishPolicy)"))
+    $Current.PSObject.Properties.Add([psnoteproperty]::new('enableRule', ("$($Rule.State)" -eq 'Disabled')))
     $Current.PSObject.Properties.Remove('acceptedDomains'); $Current.PSObject.Properties.Add([psnoteproperty]::new('acceptedDomains', @($AcceptedDomains)))
     $Current.PSObject.Properties.Remove('mdoLicensed'); $Current.PSObject.Properties.Add([psnoteproperty]::new('mdoLicensed', $MDOLicensed))
     # DERIVED write params the static remediate spec cannot express. Same derivations as

@@ -42,10 +42,6 @@ function Invoke-CIPPStandardDisableGuests {
     $TestResult = Test-CIPPStandardLicense -StandardName 'DisableGuests' -TenantFilter $Tenant -Preset Entra
 
     if ($TestResult -eq $false) {
-        #writing to each item that the license is not present.
-        foreach ($Template in $settings.TemplateList) {
-            Set-CIPPStandardsCompareField -FieldName 'standards.DisableGuests' -FieldValue 'This tenant does not have the required license for this standard.' -Tenant $Tenant
-        }
         return $true
     } #we're done.
 

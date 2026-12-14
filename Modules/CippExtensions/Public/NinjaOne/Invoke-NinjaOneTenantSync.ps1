@@ -1901,7 +1901,6 @@ function Invoke-NinjaOneTenantSync {
                 $StandardTemplates = Get-CIPPAzDataTableEntity @Templates -Filter "PartitionKey eq 'StandardsTemplateV2'"
 
                 $ParsedStandards = foreach ($Standard in $AppliedStandards) {
-                    Write-Information "Processing Standard: $($Standard | ConvertTo-Json -Depth 10)"
                     if ($Standard.TemplateId.Count -gt 1) {
                         $TemplateListTemplates = foreach ($TemplateId in $Standard.TemplateId) {
                             if ($TemplateId) {

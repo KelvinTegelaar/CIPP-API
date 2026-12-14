@@ -678,4 +678,76 @@ Describe 'Start-CIPPOneDriveCopyToUser' {
             Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.SourceFileCount -eq 0 -and $Entity.SourceBytes -eq 0 }
         }
     }
+
+    Context 'second copy into a new folder' {
+        BeforeEach {
+            Mock New-GraphGetRequest { throw 'itemNotFound: The resource could not be found.' } -ParameterFilter { $uri -like '*/root:/*' }
+            $script:Retry = $script:Params + @{ CopyFolderName = 'jane@contoso.com (second copy)'; NewFolderOnly = $true; RetryShortCopy = $false; RetryOf = '11111111-2222-3333-4444-555555555555' }
+        }
+
+        It 'creates the named folder, copies into it with KeepBoth and records what it retries' {
+            $Result = Start-CIPPOneDriveCopyToUser @script:Retry
+            $Result.FolderName | Should -Be 'jane@contoso.com (second copy)'
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter { ($body | ConvertFrom-Json).name -eq 'jane@contoso.com (second copy)' }
+            Should -Invoke Invoke-CIPPSharePointCreateCopyJobs -Times 1 -Exactly -ParameterFilter {
+                $DestinationUri -eq 'https://contoso-my.sharepoint.com/personal/bob_contoso_com/Documents/jane%40contoso.com%20%28second%20copy%29' -and $NameConflictBehavior -eq 2
+            }
+            Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter {
+                $Entity.RetryOf -eq '11111111-2222-3333-4444-555555555555' -and $Entity.RetryShortCopy -eq $false
+            }
+            Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Info' -and $message -like '*folder jane@contoso.com (second copy)*, second copy of 11111111-2222-3333-4444-555555555555, which came up short)' }
+        }
+
+        It 'refuses, writing nothing, when anything already sits at the new folder''s path (<Case>)' -ForEach @(
+            @{ Case = 'a folder'; Item = [pscustomobject]@{ id = 'x'; name = 'jane@contoso.com (second copy)'; folder = @{ childCount = 3 } } }
+            @{ Case = 'a file'; Item = [pscustomobject]@{ id = 'x'; name = 'jane@contoso.com (second copy)'; file = @{} } }
+        ) {
+            $script:Item = $Item
+            Mock New-GraphGetRequest { $script:Item } -ParameterFilter { $uri -like '*/root:/*' }
+            { Start-CIPPOneDriveCopyToUser @script:Retry } | Should -Throw -ExceptionType ([System.ArgumentException]) -ExpectedMessage '*nothing is copied into an existing folder*'
+            Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
+            Should -Invoke Invoke-CIPPSharePointCreateCopyJobs -Times 0 -Exactly
+            Should -Invoke Add-CIPPAzDataTableEntity -Times 0 -Exactly
+        }
+
+        It 'refuses when the folder appears between the check and its creation, and copies nothing' {
+            Mock New-GraphPOSTRequest { throw 'nameAlreadyExists: Name already exists' }
+            { Start-CIPPOneDriveCopyToUser @script:Retry } | Should -Throw -ExceptionType ([System.ArgumentException]) -ExpectedMessage '*nothing is copied into an existing folder*'
+            Should -Invoke Invoke-CIPPSharePointCreateCopyJobs -Times 0 -Exactly
+            Should -Invoke Add-CIPPAzDataTableEntity -Times 0 -Exactly
+        }
+
+        It 'refuses a folder name SharePoint cannot hold' {
+            $Params = $script:Retry.Clone()
+            $Params.CopyFolderName = 'a/b'
+            { Start-CIPPOneDriveCopyToUser @Params } | Should -Throw -ExceptionType ([System.ArgumentException]) -ExpectedMessage '*not a valid folder name*'
+            Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
+        }
+
+        It 'with a free-space margin, <Case>' -ForEach @(
+            @{ Case = 'refuses when less than 10% would stay free'; Remaining = 2509; Total = 10000; Starts = $false; Message = '*bob@contoso.com would have less than 10% of their OneDrive free after the copy*' }
+            @{ Case = 'refuses when the quota total cannot be read'; Remaining = 9000; Total = $null; Starts = $false; Message = '*could not be read, so it cannot be confirmed that 10% of it stays free*' }
+            @{ Case = 'refuses when free space cannot be read'; Remaining = $null; Total = 10000; Starts = $false; Message = '*could not be read, so it cannot be confirmed that 10% of it stays free*' }
+            @{ Case = 'starts when exactly 10% stays free'; Remaining = 2510; Total = 10000; Starts = $true }
+        ) {
+            $script:Users['bob@contoso.com'].QuotaRemaining = $Remaining
+            $script:Users['bob@contoso.com'] | Add-Member -NotePropertyName QuotaTotal -NotePropertyValue $Total -Force
+            if ($Starts) {
+                (Start-CIPPOneDriveCopyToUser @script:Retry -MinimumFreeFraction 0.1).Recipients[0].State | Should -Be 'Queued'
+            } else {
+                { Start-CIPPOneDriveCopyToUser @script:Retry -MinimumFreeFraction 0.1 } | Should -Throw -ExceptionType ([System.ArgumentException]) -ExpectedMessage $Message
+                Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly
+            }
+        }
+
+        It 'keeps the default: an existing UPN folder is reused, no margin is asked for and nothing is retried' {
+            Mock New-GraphGetRequest { [pscustomobject]@{ id = 'existing'; name = 'jane@contoso.com'; folder = @{ childCount = 1 } } } -ParameterFilter { $uri -like '*/root:/*' }
+            Mock New-GraphPOSTRequest { throw 'nameAlreadyExists: Name already exists' }
+            $script:Users['bob@contoso.com'].QuotaRemaining = 1510
+            $Result = Start-CIPPOneDriveCopyToUser @script:Params
+            $Result.FolderName | Should -Be 'jane@contoso.com'
+            $Result.Recipients[0].FolderCreated | Should -BeFalse
+            Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -Exactly -ParameterFilter { $Entity.RetryShortCopy -eq $false -and $Entity.RetryOf -eq '' }
+        }
+    }
 }

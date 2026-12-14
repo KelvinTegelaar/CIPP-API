@@ -27,6 +27,11 @@ function Invoke-ListExtensionsConfig {
                     }
                 }
             }
+            $SecretFields = @{ PWPush = 'DefaultPassphrase'; Sherweb = 'SubscriptionKey'; Gradient = 'VendorKey' }
+            foreach ($Extension in $SecretFields.Keys) {
+                $Field = $SecretFields[$Extension]
+                if ($Body.$Extension.$Field) { $Body.$Extension.$Field = 'SentToKeyVault' }
+            }
             # Screens read this to decide which CSP provider is active, so a flagged-off External CSP reads as disabled.
             if ($Body.ExternalCSP.Enabled -eq $true -and (Get-CIPPFeatureFlag -Id 'ExternalCSP').Enabled -ne $true) {
                 $Body.ExternalCSP.Enabled = $false

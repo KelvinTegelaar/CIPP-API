@@ -13,7 +13,10 @@ Function Invoke-ListDlpCompliancePolicyTemplates {
     $Filter = "PartitionKey eq 'DlpCompliancePolicyTemplate'"
     $Templates = (Get-CIPPAzDataTableEntity @Table -Filter $Filter) | ForEach-Object {
         $GUID = $_.RowKey
-        $data = $_.JSON | ConvertFrom-Json
+        $data = try { ConvertFrom-CIPPDlpTemplateEntity -Entity $_ -ErrorAction Stop } catch {
+            Write-LogMessage -headers $Request.Headers -API $Request.Params.CIPPEndpoint -message "Skipped DLP template $($GUID): $($_.Exception.Message)" -sev Warning
+        }
+        if ($null -eq $data) { return }
         $data | Add-Member -NotePropertyName 'GUID' -NotePropertyValue $GUID -Force
         $data
     }

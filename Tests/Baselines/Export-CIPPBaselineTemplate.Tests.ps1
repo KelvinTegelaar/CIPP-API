@@ -93,4 +93,22 @@ Describe 'Export-CIPPBaselineTemplate' {
             @((Invoke-Export).Templates | ForEach-Object { "$($_.PartitionKey)/$($_.RowKey)" }) | Should -Be @('CATemplate/ca-1')
         } finally { $script:Rows.CATemplate = $script:SavedCa }
     }
+
+    It 'leaves the completeness mark of a captured DLP template out of the export' {
+        Mock Get-CIPPBaselineDefinition { Get-Content (Join-Path $RepoRoot 'Config/BaselineStandards/Templates/DlpCompliancePolicyTemplate.json') -Raw | ConvertFrom-Json }
+        Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'DlpCompliancePolicyTemplate'; RowKey = 'dlp-1'; CompleteSnapshotHash = 'f00d'; JSON = '{"name":"Finance DLP"}' } }
+        Mock Get-CIPPBaseline {
+            [pscustomobject]@{
+                templateName = 'DLP'; description = ''
+                stages       = @([pscustomobject]@{
+                        name = 'Stage 1'; standardsConfig = @(
+                            [pscustomobject]@{ standard = 'DlpCompliancePolicyTemplate'; instance = 'DlpCompliancePolicyTemplate#dlp00001'; variables = [pscustomobject]@{ dlpCompliancePolicyTemplate = [pscustomobject]@{ label = 'Finance DLP'; value = 'dlp-1' } } }
+                        )
+                    })
+            }
+        }
+        $Export = Invoke-Export
+        @($Export.Templates).RowKey | Should -Be @('dlp-1')
+        @($Export.Templates)[0].PSObject.Properties.Name | Should -Not -Contain 'CompleteSnapshotHash'
+    }
 }

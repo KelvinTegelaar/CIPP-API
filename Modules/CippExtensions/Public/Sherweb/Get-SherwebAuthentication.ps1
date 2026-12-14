@@ -13,7 +13,7 @@ function Get-SherwebAuthentication {
     $Token = (Invoke-RestMethod -Uri 'https://api.sherweb.com/auth/oidc/connect/token' -Method POST -Body $AuthBody).access_token
     $authHeader = @{
         Authorization               = "Bearer $Token"
-        'Ocp-Apim-Subscription-Key' = $Config.SubscriptionKey
+        'Ocp-Apim-Subscription-Key' = if ($Config.SubscriptionKey -eq 'SentToKeyVault') { Get-ExtensionAPIKey -Extension 'SherwebSubscriptionKey' } else { $Config.SubscriptionKey }
     }
 
     return $authHeader

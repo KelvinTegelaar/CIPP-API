@@ -2,6 +2,8 @@ function Get-CIPPSharePointCopyJobQueueLogs {
     <#
     .SYNOPSIS
         Peeks encrypted SharePoint copy job log messages from the job Azure Storage queue.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

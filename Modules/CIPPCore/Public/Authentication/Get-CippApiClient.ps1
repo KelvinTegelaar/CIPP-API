@@ -9,6 +9,8 @@ function Get-CippApiClient {
         The AppId of the API client
     .EXAMPLE
         Get-CippApiClient -AppId 'cipp-api'
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param (
@@ -25,7 +27,7 @@ function Get-CippApiClient {
     }
     $Apps = Get-CIPPAzDataTableEntity @Table | Where-Object { ![string]::IsNullOrEmpty($_.RowKey) }
     $Apps = foreach ($Client in $Apps) {
-        $Client = $Client | Select-Object -Property @{Name = 'ClientId'; Expression = { $_.RowKey } }, AppName, Role, IPRange, @{Name = 'Enabled'; Expression = { "$($_.Enabled)" -eq 'True' } }, @{Name = 'MCPAllowed'; Expression = { [bool]$_.MCPAllowed } }
+        $Client = $Client | Select-Object -Property @{Name = 'ClientId'; Expression = { $_.RowKey } }, AppName, Role, IPRange, @{Name = 'Enabled'; Expression = { "$($_.Enabled)" -eq 'True' } }, @{Name = 'MCPAllowed'; Expression = { "$($_.MCPAllowed)" -eq 'True' } }
 
         if (!$Client.Role) {
             $Client.Role = $null

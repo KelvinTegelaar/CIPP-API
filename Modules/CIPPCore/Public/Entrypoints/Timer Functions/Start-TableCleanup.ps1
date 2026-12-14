@@ -2,6 +2,8 @@ function Start-TableCleanup {
     <#
     .SYNOPSIS
     Start the Table Cleanup Timer
+    .FUNCTIONALITY
+    Internal
     #>
     param()
 
@@ -9,9 +11,9 @@ function Start-TableCleanup {
         'cacheAccessUserRoles', 'CacheAsyncDeployments', 'cacheauditloglookups', 'CacheAzureServiceTags', 'cachebasicauth',
         'CacheCapabilities', 'cacheCAPolicies', 'CacheDefenderTvmExport', 'CacheExtensionSync', 'cachegeoip',
         'cacheGitHubReleaseNotes', 'CacheGroupCreation', 'cachehttppermissions', 'CacheHuduAssets', 'CacheHuduRelations',
-        'CacheJITAdmin', 'cachelicenses', 'CacheM365IPRanges', 'cachemfa', 'CacheMxRecords', 'CacheNinjaOneParsedDevices',
+        'CacheJITAdmin', 'cachelicenses', 'CacheM365IPRanges', 'CacheMxRecords', 'CacheNinjaOneParsedDevices',
         'CacheNinjaOneParsedUsers', 'CacheNinjaOneUsersUpdate', 'cacheQuarantineMessages', 'cachespotenant',
-        'cachetenantskus', 'CacheTransportRules', 'CacheVersions', 'CacheWebhooks'
+        'cachetenantskus', 'CacheVersions', 'CacheWebhooks'
     )
     try {
         $Context = New-AzDataTableContext -ConnectionString $env:AzureWebJobsStorage
@@ -253,7 +255,7 @@ function Start-TableCleanup {
         @{
             FunctionName = 'TableCleanupTask'
             Type         = 'DeleteTable'
-            Tables       = @('knownlocationdb', 'CacheExtensionSync', 'ExtensionSync', 'cachebpav2', 'CacheWebhookStats', 'FailedAuditLogDownloads', 'cachealertsandincidents', 'cachembxrules')
+            Tables       = @('knownlocationdb', 'CacheExtensionSync', 'ExtensionSync', 'cachebpav2', 'CacheWebhookStats', 'FailedAuditLogDownloads', 'cachealertsandincidents', 'cachembxrules', 'CacheTransportRules', 'cachemfa')
         }
     )
 

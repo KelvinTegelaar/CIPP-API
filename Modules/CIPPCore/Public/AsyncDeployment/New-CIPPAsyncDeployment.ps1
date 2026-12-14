@@ -32,6 +32,9 @@ function New-CIPPAsyncDeployment {
     .PARAMETER TaskId
     The ScheduledTasks RowKey behind the row(s), when the work runs as a scheduled task. Stored on
     the row so the UI can offer a re-run through the scheduler.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param(

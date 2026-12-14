@@ -38,7 +38,7 @@ function Invoke-SyncroRequest {
         throw 'Syncro is not configured: the Syncro Subdomain setting is empty.'
     }
 
-    $APIKey = Get-ExtensionAPIKey -Extension 'Syncro'
+    $APIKey = Get-ExtensionAPIKey -Extension 'Syncro' -Address $Configuration.Subdomain
     if ([string]::IsNullOrWhiteSpace($APIKey)) {
         throw 'Syncro is not configured: no API key has been saved for the integration.'
     }

@@ -58,8 +58,7 @@ function Remove-CIPPDbItem {
         }
 
         if ($PSCmdlet.ParameterSetName -eq 'ByItemId') {
-            # Sanitize the ItemId for RowKey (same as in Add-CIPPDbItem)
-            $SanitizedId = $ItemId -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', ''
+            $SanitizedId = ConvertTo-CIPPTableKey -Value $ItemId
             $RowKey = "$Type-$SanitizedId"
         } else {
             $ExpectedPrefix = "$Type-"

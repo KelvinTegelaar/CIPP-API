@@ -16,6 +16,9 @@ function Repair-CIPPTable {
 
     .PARAMETER TableName
     Table to recreate when a context is not already available.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByContext')]
     param(

@@ -8,6 +8,7 @@ function Build-CippStorageReportTree {
     .PARAMETER Data
         TenantName, sites[] (SharePoint usage rows), oneDrive[] (OneDrive usage rows) and scan[]
         (StorageCleanupScan cache rows, rowType Site or Library; empty when no cleanup scan has run).
+        quota (optional) is @{ usedMB; totalMB }: the tenant SharePoint pool, which Teams sites share and OneDrive does not.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][hashtable]$Data)
@@ -28,7 +29,7 @@ function Build-CippStorageReportTree {
     }
     $Total = { param($Rows, $Field) [double](($Rows | Measure-Object -Property $Field -Sum).Sum) }
     $Pct = { param($Part, $Whole) $P = if ($Whole -gt 0) { [math]::Round($Part / $Whole * 100, 1) } else { 0 }; if ($P -eq 0 -and $Part -gt 0) { '< 0.1%' } else { "$P%" } }
-    $Activity = { param($Row) $Date = $Row.lastActivityDate -as [datetime]; if ($Date) { $Date.ToString('yyyy-MM-dd') } else { 'None recorded' } }
+    $Activity = { param($Row) $Date = $Row.lastActivityDate -as [datetime]; if ($Date) { Format-CippReportDate -Date $Date -Style Short -DateFormat ([string]$Data.DateFormat) } else { 'None recorded' } }
     $SiteNames = @{}
     foreach ($S in $Sites) { if ($S.webUrl) { $SiteNames[([string]$S.webUrl).TrimEnd('/')] = $S.displayName } }
     $SiteName = { param($Url) $Key = ([string]$Url).TrimEnd('/'); if ($SiteNames[$Key]) { $SiteNames[$Key] } else { $Key } }
@@ -65,6 +66,26 @@ function Build-CippStorageReportTree {
                 if ($Scanned) { @{ value = (& $Size $VersionBytes); label = 'Version History (est.)' } }
                 if ($ScanSites.Count -gt 0) { @{ value = (& $Size $RecycleBytes); label = 'Recycle Bins' } }
             )))
+    $Blocks.Add((New-CippReportParagraph -Text 'Teams storage is the SharePoint team sites behind Microsoft 365 groups and Teams channels. SharePoint storage is every other site, such as communication sites. Both count against the same tenant SharePoint quota; OneDrive does not.'))
+    $QuotaTotalBytes = [double]($Data.quota.totalMB ?? 0) * 1MB
+    if ($QuotaTotalBytes -gt 0) {
+        $QuotaUsedBytes = [double]($Data.quota.usedMB ?? 0) * 1MB
+        $QuotaPct = & $Pct $QuotaUsedBytes $QuotaTotalBytes
+        if ($QuotaUsedBytes -gt $QuotaTotalBytes) {
+            $AvailableStat = @{ value = (& $Size ($QuotaUsedBytes - $QuotaTotalBytes)); label = 'Over Quota'; colour = '#9b2c2c' }
+        } else {
+            $AvailableStat = @{ value = (& $Size ($QuotaTotalBytes - $QuotaUsedBytes)); label = 'Available Storage' }
+        }
+        $QuotaStats = @(
+            @{ value = (& $Size $QuotaTotalBytes); label = 'SharePoint Quota' }
+            @{ value = (& $Size $QuotaUsedBytes); label = "Used Storage ($QuotaPct)" }
+            $AvailableStat
+        )
+        $Blocks.Add((New-CippReportStatRow -Stats $QuotaStats))
+        if ($QuotaUsedBytes -gt $QuotaTotalBytes) {
+            $Blocks.Add((New-CippReportAlertBox -Title 'The tenant is over its SharePoint storage quota' -Colour '#9b2c2c' -Content 'SharePoint and Teams sites together use more than the tenant quota. Sites can become read-only until storage is freed or more is purchased.'))
+        }
+    }
     if ($Scanned) {
         $Blocks.Add((New-CippReportInfoBox -Title 'Version history' -Content ("Old file versions take up an estimated {0} of the {1} held in the {2} document libraries reviewed ({3}). {4}" -f (& $Size $VersionBytes), (& $Size $LibBytes), $Libraries.Count, $VersionPct, $(if ($Unbounded.Count -eq 1) { '1 of those libraries keeps versions with no time limit.' } elseif ($Unbounded.Count -gt 1) { "$($Unbounded.Count) of those libraries keep versions with no time limit." } else { 'Every library with version history trims it automatically or by age.' }))))
     }
@@ -75,6 +96,8 @@ function Build-CippStorageReportTree {
                 $Sites | Sort-Object { [double]($_.storageUsedInBytes ?? 0) } -Descending | Select-Object -First 15 | ForEach-Object {
                     @{ site = $_.displayName; used = (& $Size $_.storageUsedInBytes); share = (& $Pct ([double]($_.storageUsedInBytes ?? 0)) $AllBytes); activity = (& $Activity $_) }
                 })))
+    # Its own page, so the table never splits across two.
+    $Blocks.Add((New-CippReportPage -Title 'Largest OneDrive Accounts' -Subtitle 'Personal storage, separate from the SharePoint quota'))
     $Blocks.Add((New-CippReportTable -Title 'Largest OneDrive accounts' -Limit 10 -EmptyText 'No OneDrive storage data is available.' -Columns @(@{ header = 'Owner'; key = 'owner'; width = 2.6 }, @{ header = 'Used'; key = 'used'; width = 1 }, @{ header = 'Last activity'; key = 'activity'; width = 1.1 }) -Rows @(
                 $OneDrive | Sort-Object { [double]($_.storageUsedInBytes ?? 0) } -Descending | Select-Object -First 10 | ForEach-Object {
                     @{ owner = $(if ($_.ownerPrincipalName) { $_.ownerPrincipalName } else { $_.displayName }); used = (& $Size $_.storageUsedInBytes); activity = (& $Activity $_) }

@@ -8,7 +8,7 @@ function Invoke-NinjaOneSync {
 
         # Same check as the integration test button, once, before queuing a task per mapped tenant.
         $ExtTable = Get-CIPPTable -TableName Extensionsconfig
-        $NinjaConfig = ((Get-AzDataTableEntity @ExtTable).config | ConvertFrom-Json).NinjaOne
+        $NinjaConfig = ((Get-CIPPAzDataTableEntity @ExtTable).config | ConvertFrom-Json).NinjaOne
         if ($TenantsToProcess -and -not (Get-NinjaOneToken -configuration $NinjaConfig).access_token) {
             throw "NinjaOne API check failed, synchronization not queued for $(($TenantsToProcess | Measure-Object).count) tenants. Test the NinjaOne integration in Extensions."
         }

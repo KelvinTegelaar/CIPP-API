@@ -6,6 +6,7 @@ BeforeAll {
     function Get-CIPPAzDataTableEntity { param($Name, $Filter) }
     function Add-CIPPAzDataTableEntity { param($Name, $Entity, [switch]$Force) }
     function Set-DnsResolver { param($Resolver) }
+    function Register-CIPPMailProviders { param([switch]$Force) }
     function Write-LogMessage { param($API, $tenant, $message, $LogData, $sev) }
     function Get-CippException { param($Exception) }
     function New-ExoRequest { }
@@ -37,6 +38,7 @@ Describe 'Push-DomainAnalyserDomain' {
         }
         Mock Add-CIPPAzDataTableEntity { if ($Name -eq 'Domains') { $script:Saved = $Entity } }
         Mock Set-DnsResolver { }
+        Mock Register-CIPPMailProviders { }
         Mock Write-LogMessage { }
         Mock Get-CippException { }
         Mock Read-NSRecord { [pscustomobject]@{ Records = @('ns1.contoso.com.') } }
@@ -48,6 +50,15 @@ Describe 'Push-DomainAnalyserDomain' {
         Mock Resolve-DnsHttpsQuery { [pscustomobject]@{ Answer = @() } }
         Mock Read-AutoDiscoverRecord { [pscustomobject]@{ ValidationFails = @(); ValidationWarns = @() } }
         Mock Test-MtaSts { New-MtaSts -Record '' -Mode '' -Valid $false }
+    }
+
+    It 'loads custom mail providers before detecting the provider' {
+        $script:Order = [System.Collections.Generic.List[string]]::new()
+        Mock Register-CIPPMailProviders { $script:Order.Add('Register') }
+        Mock Read-MXRecord { $script:Order.Add('MX'); [pscustomobject]@{ Records = @('mx'); MailProvider = [pscustomobject]@{ Name = 'Microsoft 365' }; ValidationPasses = @(); ValidationFails = @() } }
+        Push-DomainAnalyserDomain -Item @{ RowKey = 'contoso.com' } | Out-Null
+        $script:Order[0] | Should -Be 'Register'
+        $script:Order | Should -Contain 'MX'
     }
 
     It 'keeps the previous result when the MX lookup failed' {

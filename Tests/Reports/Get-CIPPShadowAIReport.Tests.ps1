@@ -5,6 +5,8 @@
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPShadowAIReport.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantPartitionKey.ps1')
+    function Get-CIPPTenantLookup { @{} }
     # The real catalog (Config/ShadowAI.json) resolves through CIPPRootPath.
     $env:CIPPRootPath = $RepoRoot
 

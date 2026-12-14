@@ -31,8 +31,8 @@ function Set-CIPPDBCacheExoMailContacts {
     try {
         Write-LogMessage -API 'CIPPDBCache' -tenant $TenantFilter -message 'Caching Mail Contacts' -sev Debug
 
-        $MailContactResults = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-MailContact' -cmdParams @{ ResultSize = 'Unlimited' } -Select 'Identity,Guid,ExternalDirectoryObjectId,DisplayName,ExternalEmailAddress,MailTip,HiddenFromAddressListsEnabled')
-        $ContactResults = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Contact' -cmdParams @{ ResultSize = 'Unlimited' } -Select 'Identity,FirstName,LastName,Company,StateOrProvince,StreetAddress,Phone,WebPage,Title,City,PostalCode,CountryOrRegion,MobilePhone')
+        $MailContactResults = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-MailContact' -cmdParams @{ ResultSize = 'Unlimited' } -Select 'Identity,Guid,ExternalDirectoryObjectId,DisplayName,ExternalEmailAddress,WindowsEmailAddress,IsDirSynced,MailTip,HiddenFromAddressListsEnabled')
+        $ContactResults = @(New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-Contact' -cmdParams @{ ResultSize = 'Unlimited' } -Select 'Identity,FirstName,LastName,Company,Department,StateOrProvince,StreetAddress,Phone,WebPage,Title,City,PostalCode,CountryOrRegion,MobilePhone')
         $ContactByDirectoryId = @{}
         $ContactByIdentity = @{}
         foreach ($Contact in $ContactResults) {
@@ -57,13 +57,17 @@ function Set-CIPPDBCacheExoMailContacts {
                     Identity                      = $MailContact.Identity
                     Guid                          = $MailContact.Guid
                     ExternalDirectoryObjectId     = $MailContact.ExternalDirectoryObjectId
+                    graphId                       = $MailContact.ExternalDirectoryObjectId
                     DisplayName                   = $MailContact.DisplayName
                     ExternalEmailAddress          = ([string]($MailContact.ExternalEmailAddress -replace '^SMTP:', '' -replace '^smtp:', '')).ToLower()
+                    WindowsEmailAddress           = $MailContact.WindowsEmailAddress
+                    IsDirSynced                   = $MailContact.IsDirSynced
                     MailTip                       = $MailContact.MailTip
                     HiddenFromAddressListsEnabled = $MailContact.HiddenFromAddressListsEnabled
                     FirstName                     = $MatchedContact.FirstName
                     LastName                      = $MatchedContact.LastName
                     Company                       = $MatchedContact.Company
+                    Department                    = $MatchedContact.Department
                     StateOrProvince               = $MatchedContact.StateOrProvince
                     StreetAddress                 = $MatchedContact.StreetAddress
                     Phone                         = $MatchedContact.Phone

@@ -1,4 +1,8 @@
 function Invoke-CippGraphWebhookRenewal {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     $RenewalDate = (Get-Date).AddDays(1).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
     $body = @{
         'expirationDateTime' = "$RenewalDate"

@@ -9,6 +9,8 @@ function Get-CIPPAppApprovalPermissions {
         (older or hand-built ones) fall back to the copy stored on the template.
     .PARAMETER TemplateId
         RowKey of the AppApprovalTemplate to resolve.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

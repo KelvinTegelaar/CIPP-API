@@ -26,6 +26,10 @@ BeforeAll {
     function New-CIPPAsyncDeployment { param($JobId, $Names, $StepTitles, $Source, $TaskId, $TenantFilter) }
     function Set-CIPPAsyncDeploymentStep { param($JobId, $Name, $StepIndex, $StepStatus, $Message) }
     function Set-CIPPAsyncDeploymentStatus { param($JobId, $Name, $Status, $Logs) }
+    function Get-CIPPTable { param($TableName) @{ TableName = $TableName } }
+    function Get-CIPPAzDataTableEntity { param($Filter, $Property, $TableName) }
+    function Get-CIPPTenantLookup { @{} }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/AsyncDeployment/Test-CIPPAsyncDeploymentOwner.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecContainmentActions.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Invoke-CIPPBecContainment.ps1')
 
@@ -95,6 +99,24 @@ Describe 'Invoke-CIPPBecContainment' {
             $Before.BlockProtocols.IMAPEnabled -eq $true -and $Before.BlockProtocols.EWSEnabled -eq $false -and $Before.BlockProtocols.Count -eq 2 -and
             (@($Before.BlockMobileDevices.ActiveSyncBlockedDeviceIDs) -join ',') -eq 'dev-old'
         }
+    }
+
+    It 'runs without live progress when <Case>' -ForEach @(
+        @{ Case = 'the job id holds a row of another tenant'; Setup = { Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'victim@contoso.com'; Source = 'BECRemediation'; TenantFilter = 'other.com' } } } }
+        @{ Case = 'the job id holds a row of another kind of job'; Setup = { Mock Get-CIPPAzDataTableEntity { [pscustomobject]@{ PartitionKey = 'job-1'; RowKey = 'victim@contoso.com'; Source = 'Offboarding'; TenantFilter = 'contoso.com' } } } }
+        @{ Case = 'the tenant list cannot be read'; Setup = { Mock Get-CIPPTenantLookup { throw 'Storage 503' } } }
+    ) {
+        Mock New-CIPPAsyncDeployment { $JobId }
+        Mock Set-CIPPAsyncDeploymentStep { }
+        Mock Set-CIPPAsyncDeploymentStatus { }
+        . $Setup
+        $Rows = Invoke-CIPPBecContainment -TenantFilter 'contoso.com' -UserId 'u1' -UserPrincipalName 'victim@contoso.com' -Actions @('RevokeSessions') -DeploymentId 'job-1'
+        @($Rows).Count | Should -Be 1
+        Should -Invoke Revoke-CIPPSessions -Times 1 -Exactly
+        Should -Invoke New-CIPPAsyncDeployment -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStep -Times 0 -Exactly
+        Should -Invoke Set-CIPPAsyncDeploymentStatus -Times 0 -Exactly
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $sev -eq 'Warning' -and $message -like '*Live progress is not shown*' }
     }
 
     It 'touches no progress row without a DeploymentId' {

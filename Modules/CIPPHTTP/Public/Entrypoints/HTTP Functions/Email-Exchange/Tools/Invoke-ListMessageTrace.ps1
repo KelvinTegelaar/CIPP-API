@@ -184,7 +184,6 @@ function Invoke-ListMessageTrace {
         } else {
             $Trace = @(& $RunWithFallback $GraphSearch $V2Search)
         }
-        Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message 'Executed message trace' -Sev 'Info'
 
         $Metadata = @{ Returned = @($Trace).Count; Source = $State.Fallback ? 'Get-MessageTraceV2' : 'Graph' }
         if ($State.Fallback) {

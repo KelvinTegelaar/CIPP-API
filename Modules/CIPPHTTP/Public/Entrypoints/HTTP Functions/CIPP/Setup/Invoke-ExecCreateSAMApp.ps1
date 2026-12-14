@@ -11,6 +11,14 @@ function Invoke-ExecCreateSAMApp {
 
     $APIName = $Request.Params.CIPPEndpoint
     $Headers = $Request.Headers
+
+    if (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = [pscustomobject]@{ 'Results' = 'Creating the CIPP application registration requires access to all tenants.'; severity = 'failed' }
+            })
+    }
+
     $KV = Get-CippKeyVaultName
     $StatusCode = [HttpStatusCode]::OK
 

@@ -8,7 +8,7 @@
 #  - the tenant/group list for a request comes only from roles granting the endpoint, minus blocks
 
 BeforeDiscovery {
-    $Scopes = @('empty', 't1', 't2', 'all', 'allbut2', 'g12', 'g3', 't1g3', 'stale', 't1self', 'g12no2', 'allbutg12')
+    $Scopes = @('empty', 't1', 't2', 'all', 'allbut2', 'g12', 'g3', 't1g3', 'stale', 't1self', 'g12no2', 'allbutg12', 't1dom', 't1obj', 't1objbare', 'allbut2dom', 'allbut2obj', 'allbutjunk')
     $Archetypes = @(foreach ($Perm in @('none', 'read', 'write')) { foreach ($Scope in $Scopes) { foreach ($Block in @('open', 'block')) { "$Perm-$Scope-$Block" } } })
     function Get-Pair($First, $Second) { , @($First, $(if ($Second -eq $First) { "$Second~2" } else { $Second })) }
 
@@ -25,7 +25,7 @@ BeforeDiscovery {
             }
         }
     } else {
-        $Core = @('write-t1-open', 'read-t2-open', 'read-all-open', 'write-all-open', 'write-allbut2-open', 'write-g12-open', 'read-g3-open', 'write-t1-block', 'write-all-block', 'write-g12no2-open', 'write-empty-open', 'none-t1-open')
+        $Core = @('write-t1-open', 'read-t2-open', 'read-all-open', 'write-all-open', 'write-allbut2-open', 'write-g12-open', 'read-g3-open', 'write-t1-block', 'write-all-block', 'write-g12no2-open', 'write-empty-open', 'none-t1-open', 'write-t1obj-open', 'write-allbut2dom-open')
         @{ Name = 'each role alone'; Base = ''; Ops = @('Write', 'Read'); Sets = @(foreach ($Role in $Archetypes) { , @($Role) }) }
         foreach ($Base in @('readonly', 'editor')) {
             @{ Name = "$Base + each role alone"; Base = $Base; Ops = $AllOps; Sets = @(foreach ($Role in $Archetypes) { , @($Role) }) }
@@ -68,6 +68,7 @@ BeforeAll {
     }
 
     . (Join-Path $AuthDir 'Test-CippRoleTenantScope.ps1')
+    . (Join-Path $AuthDir '../Get-CIPPTenantLookup.ps1')
     . (Join-Path $AuthDir 'Test-CIPPAccess.ps1')
     . (Join-Path $AuthDir 'Get-CippAccessScopeRule.ps1')
     . (Join-Path $AuthDir 'Expand-CippScopeTenantItem.ps1')
@@ -110,6 +111,7 @@ BeforeAll {
     )
 
     function New-GroupItem($Id) { [pscustomobject]@{ type = 'Group'; value = $Id; label = $Id } }
+    function New-TenantItem($N) { [pscustomobject]@{ type = 'Tenant'; value = "t$N.example.com"; label = "T$N (t$N.example.com)"; addedFields = [pscustomobject]@{ defaultDomainName = "t$N.example.com"; customerId = "tenant-$N" } } }
     # Scope shape: what is stored on the role, what it reaches (tenants / groups) per the rules.
     $script:ScopeShapes = @{
         empty     = @{ Allowed = @(); Blocked = @(); Reach = @(); Groups = @(); BlockedIds = @() }
@@ -120,9 +122,16 @@ BeforeAll {
         g12       = @{ Allowed = @((New-GroupItem 'g12')); Blocked = @(); Reach = @('tenant-1', 'tenant-2'); Groups = @('g12'); BlockedIds = @() }
         g3        = @{ Allowed = @((New-GroupItem 'g3')); Blocked = @(); Reach = @('tenant-3'); Groups = @('g3'); BlockedIds = @() }
         t1g3      = @{ Allowed = @('tenant-1', (New-GroupItem 'g3')); Blocked = @(); Reach = @('tenant-1', 'tenant-3'); Groups = @('g3'); BlockedIds = @() }
-        stale     = @{ Allowed = @('tenant-gone'); Blocked = @(); Reach = @(); ListReach = @('tenant-gone'); Groups = @(); BlockedIds = @() }
+        stale     = @{ Allowed = @('tenant-gone'); Blocked = @(); Reach = @(); Groups = @(); BlockedIds = @() }
         t1self    = @{ Allowed = @('tenant-1'); Blocked = @('tenant-1'); Reach = @(); Groups = @(); BlockedIds = @('tenant-1') }
         g12no2    = @{ Allowed = @((New-GroupItem 'g12')); Blocked = @('tenant-2'); Reach = @('tenant-1'); Groups = @('g12'); BlockedIds = @('tenant-2') }
+        # Legacy stored shapes: a domain, a tenant selector object, one without addedFields, and an unknown block
+        t1dom      = @{ Allowed = @('t1.example.com'); Blocked = @(); Reach = @('tenant-1'); Groups = @(); BlockedIds = @() }
+        t1obj      = @{ Allowed = @((New-TenantItem 1)); Blocked = @(); Reach = @('tenant-1'); Groups = @(); BlockedIds = @() }
+        t1objbare  = @{ Allowed = @([pscustomobject]@{ type = 'Tenant'; value = 't1.example.com'; label = 't1' }); Blocked = @(); Reach = @('tenant-1'); Groups = @(); BlockedIds = @() }
+        allbut2dom = @{ Allowed = @('AllTenants'); Blocked = @('t2.example.com'); Reach = @('tenant-1', 'tenant-3'); Groups = @(); BlockedIds = @('tenant-2') }
+        allbut2obj = @{ Allowed = @('AllTenants'); Blocked = @((New-TenantItem 2)); Reach = @('tenant-1', 'tenant-3'); Groups = @(); BlockedIds = @('tenant-2') }
+        allbutjunk = @{ Allowed = @('AllTenants'); Blocked = @('junk'); Reach = @('tenant-1', 'tenant-2', 'tenant-3'); Groups = @(); BlockedIds = @() }
         allbutg12 = @{ Allowed = @('AllTenants'); Blocked = @((New-GroupItem 'g12')); Reach = @('tenant-3'); Groups = @(); BlockedIds = @('tenant-1', 'tenant-2') }
     }
     $script:PermSets = @{

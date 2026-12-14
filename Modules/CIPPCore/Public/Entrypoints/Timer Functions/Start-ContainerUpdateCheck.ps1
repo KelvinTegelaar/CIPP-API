@@ -5,6 +5,8 @@ function Start-ContainerUpdateCheck {
     .DESCRIPTION
     Reads update settings from ContainerUpdateSettings table, checks if it's time to run based
     on the configured interval and check time, then runs Invoke-CIPPContainerUpdateCheck.
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

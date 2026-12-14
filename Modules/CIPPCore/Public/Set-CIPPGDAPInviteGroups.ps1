@@ -1,4 +1,8 @@
 function Set-CIPPGDAPInviteGroups {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     Param($Relationship)
     $Table = Get-CIPPTable -TableName 'GDAPInvites'

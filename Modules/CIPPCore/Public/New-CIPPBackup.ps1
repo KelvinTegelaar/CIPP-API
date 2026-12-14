@@ -29,6 +29,7 @@ function New-CIPPBackup {
     $TableName = $null
     $PartitionKey = $null
     $ContainerName = $null
+    $CustomerId = $null
 
     try {
         switch ($backupType) {
@@ -67,6 +68,32 @@ function New-CIPPBackup {
                         'BaselineRollouts'
                         'Baselines'
                         'BaselineRolloutState'
+                        'BecReports'
+                        'BecResults'
+                        'NhiReports'
+                        'NhiResults'
+                        'Settings'
+                        'trustedIps'
+                        'FeatureFlags'
+                        'SAMRoles'
+                        'CustomDataMappings'
+                        'CippMapping'
+                        'Extensionsconfig'
+                        'CveExceptions'
+                        'CyberInsuranceAttestations'
+                        'ShadowAIConfig'
+                        'AuditLogUserExclusions'
+                        'LicensePricing'
+                        'CippReportTemplates'
+                        'DiagnosticsPresets'
+                        'AlertSnooze'
+                        'UserSettings'
+                        'tenantMode'
+                        'IntegratedAppPackages'
+                        'BaselineAlignment'
+                        'tenantDrift'
+                        'GDAPInvites'
+                        'OffboardingSnapshots'
                     )
                     $CSVfile = foreach ($CSVTable in $BackupTables) {
                         $Table = Get-CippTable -tablename $CSVTable
@@ -82,7 +109,12 @@ function New-CIPPBackup {
                             # Rows prefixed with '_' are user sync bookkeeping, rebuilt on the next sync.
                             $Entities = $Entities | Where-Object { -not "$($_.RowKey)".StartsWith('_') }
                         }
-                        $Entities | Select-Object * -ExcludeProperty DomainAnalyser, table, Timestamp, ETag, Results | Select-Object *, @{l = 'table'; e = { $CSVTable } }
+                        $ExcludeProps = if ($CSVTable -in 'BecResults', 'NhiResults') {
+                            @('DomainAnalyser', 'table', 'Timestamp', 'ETag')
+                        } else {
+                            @('DomainAnalyser', 'table', 'Timestamp', 'ETag', 'Results')
+                        }
+                        $Entities | Select-Object * -ExcludeProperty $ExcludeProps | Select-Object *, @{l = 'table'; e = { $CSVTable } }
                     }
                     # GDAP tenants are rebuilt from the partner's relationships; exclusions and direct tenants
                     # exist only in this table, so those rows are the ones kept.
@@ -115,6 +147,8 @@ function New-CIPPBackup {
             'Scheduled' {
                 try {
                     $RowKey = $TenantFilter + '_' + (Get-Date).ToString('yyyy-MM-dd-HHmm')
+                    $BackupTenant = @(Get-Tenants -TenantFilter $TenantFilter)
+                    if ($BackupTenant.Count -eq 1) { $CustomerId = $BackupTenant[0].customerId }
                     $entity = @{
                         PartitionKey = 'ScheduledBackup'
                         RowKey       = $RowKey
@@ -129,6 +163,7 @@ function New-CIPPBackup {
                             Write-Information "Failed to create backup for $ScheduledBackup - $($_.Exception.Message)"
                         }
                     }
+                    if ($CustomerId) { $entity['customerId'] = $CustomerId }
                     $BackupData = $entity | ConvertTo-Json -Compress -Depth 100
                     $TableName = 'ScheduledBackup'
                     $PartitionKey = 'ScheduledBackup'
@@ -202,6 +237,9 @@ function New-CIPPBackup {
 
         if ($TenantFilter) {
             $entity['TenantFilter'] = $TenantFilter
+        }
+        if ($CustomerId) {
+            $entity['customerId'] = $CustomerId
         }
 
         $Table = Get-CippTable -tablename $TableName

@@ -15,6 +15,16 @@ function Invoke-ExecDevicePasscodeAction {
     $DeviceFilter = $Request.Body.GUID
     $TenantFilter = $Request.Body.tenantFilter
 
+    if (-not $TenantFilter) {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'tenantFilter is required' } })
+    }
+    if ("$Action" -cnotmatch '^(resetPasscode|removeDevicePasscode)\z') {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'Action must be resetPasscode or removeDevicePasscode' } })
+    }
+    if (-not $DeviceFilter -or -not (Test-IsGuid -String "$DeviceFilter")) {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'GUID is required and must be a valid device ID' } })
+    }
+
     try {
         $GraphResponse = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/deviceManagement/managedDevices('$DeviceFilter')/$($Action)" -type POST -tenantid $TenantFilter -body '{}'
 
@@ -28,9 +38,6 @@ function Invoke-ExecDevicePasscodeAction {
             }
             'removeDevicePasscode' {
                 "Successfully removed passcode requirement from device $DeviceFilter"
-            }
-            default {
-                "Successfully queued $Action on device $DeviceFilter"
             }
         }
 

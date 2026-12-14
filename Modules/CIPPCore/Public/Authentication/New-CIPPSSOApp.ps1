@@ -9,6 +9,8 @@ function New-CIPPSSOApp {
         creates a new one. Does NOT create a client secret — call Add-CIPPSSOAppSecret
         for that as a separate step so the AppId can be persisted before the (sometimes
         flaky) secret creation runs.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

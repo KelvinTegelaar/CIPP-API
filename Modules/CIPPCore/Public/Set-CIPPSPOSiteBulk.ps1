@@ -7,8 +7,8 @@ function Set-CIPPSPOSiteBulk {
     Batched counterpart to Set-CIPPSPOSite. SharePoint executes each site's Update serially inside a
     single ProcessQuery (and caps a few per request), so batching into one request gives no speedup;
     the win is CONCURRENCY. This builds one per-site ProcessQuery (identical shape to Set-CIPPSPOSite)
-    and hands them all to CIPP.CIPPRestClient.SendConcurrent, which fans them out asynchronously in
-    .NET (bounded by MaxConcurrency and the SPO admin host's connection-pool cap) with Retry-After /
+    and hands them all to CIPP.CIPPRestClient.SendConcurrent, which fans them out asynchronously in .NET
+    (bounded by MaxConcurrency and the SPO admin host's connection-pool cap) with Retry-After /
     backoff on 429. The SPO admin token is acquired once and reused across every request.
 
     Returns one object per site: @{ SiteUrl; Success; Error }. A single site's failure never aborts

@@ -66,6 +66,15 @@ function Invoke-CIPPBecContainment {
         [string]$APIName = 'BECRemediate'
     )
 
+    $RequestedDeploymentId, $DeploymentId = $DeploymentId, ''
+    if ($RequestedDeploymentId) {
+        if (Test-CIPPAsyncDeploymentOwner -JobId $RequestedDeploymentId -Source 'BECRemediation' -TenantFilter $TenantFilter) {
+            $DeploymentId = $RequestedDeploymentId
+        } else {
+            Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Live progress is not shown for the containment of $UserPrincipalName : job id $RequestedDeploymentId belongs to another tenant or another kind of job, or could not be checked." -Sev 'Warning'
+        }
+    }
+
     $Catalog = Get-CIPPBecContainmentActions
     $Selected = if (-not $Actions -or @($Actions | Where-Object { $_ }).Count -eq 0) {
         @($Catalog | Where-Object { $_.DefaultSelected })

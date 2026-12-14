@@ -9,11 +9,11 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
         normalization the deploy path uses, so a policy deployed from the template
         collapses to InSync.
 
-        Missing, Drift and PendingDeletion are non-compliant; only Missing and Drift are
-        remediable - a PendingDeletion policy cannot be modified, so deploying it would
-        just fail and it is surfaced instead, exactly the classic's handling. The graded
-        list carries a compact projection (name, state, differing Scope/Field pairs); the
-        full template is carried separately for the executor.
+        Missing, Drift and PendingDeletion are non-compliant. The comparison determines
+        when deploying the template can fix the drift. The graded list carries the name,
+        state and differing Scope/Field pairs. The executor receives the full template.
+        A template with a Teams or device location returns the service plans Microsoft's
+        licence terms require for it as RequiredCapabilities.
     .FUNCTIONALITY
         Internal
     #>
@@ -30,16 +30,16 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
     $Table = Get-CippTable -tablename 'templates'
     $SafeReference = ConvertTo-CIPPODataFilterValue -Value "$Reference"
     $Entity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'DlpCompliancePolicyTemplate' and RowKey eq '$SafeReference'" | Select-Object -First 1
-    $Template = $(if ($Entity -and -not [string]::IsNullOrWhiteSpace($Entity.JSON)) { try { $Entity.JSON | ConvertFrom-Json -Depth 50 -ErrorAction Stop } catch { $null } })
+    $Template = $(if ($Entity -and -not [string]::IsNullOrWhiteSpace($Entity.JSON)) { try { ConvertFrom-CIPPDlpTemplateEntity -Entity $Entity -ErrorAction Stop } catch { $null } })
     if (-not $Template) { return @{ Current = $null; ConfigError = $true } }
+    $RequiredCapabilities = Get-CIPPDlpTemplateRequirement -Template $Template
 
     $Comparison = try {
         Compare-CIPPDlpCompliancePolicy -TenantFilter $TenantFilter -Template $Template -ErrorAction Stop
     } catch {
-        Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Could not compare DLP policy '$($Template.Name ?? $Template.name)': $($_.Exception.Message)" -Sev 'Error'
-        return @{ Current = $null }
+        return @{ Current = $null; NoDataReason = "Could not compare DLP policy '$($Template.Name ?? $Template.name)': $($_.Exception.Message)"; RequiredCapabilities = $RequiredCapabilities }
     }
-    if (-not $Comparison) { return @{ Current = $null } }
+    if (-not $Comparison) { return @{ Current = $null; RequiredCapabilities = $RequiredCapabilities } }
 
     $NonCompliant = @(if ("$($Comparison.State)" -ne 'InSync') {
             [PSCustomObject]@{
@@ -48,14 +48,15 @@ function Get-CIPPBaselineDlpCompliancePolicyTemplateState {
                 Fields = @($Comparison.Differences | ForEach-Object { "$($_.Scope)/$($_.Field)" })
             }
         })
-    $Remediable = @(if ("$($Comparison.State)" -in @('Missing', 'Drift')) { $Template })
+    $Remediable = @(if ($Comparison.Remediable) { $Template })
 
     $Current = [PSCustomObject]@{ nonCompliantDlpPolicies = @($NonCompliant) }
     # Carried for the executor, not graded.
     $Current | Add-Member -NotePropertyName 'remediableTemplates' -NotePropertyValue @($Remediable)
 
     @{
-        Expected = [PSCustomObject]@{ nonCompliantDlpPolicies = @() }
-        Current  = $Current
+        Expected             = [PSCustomObject]@{ nonCompliantDlpPolicies = @() }
+        Current              = $Current
+        RequiredCapabilities = $RequiredCapabilities
     }
 }

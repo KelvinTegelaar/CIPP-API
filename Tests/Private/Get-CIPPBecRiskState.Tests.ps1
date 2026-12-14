@@ -24,10 +24,10 @@ Describe 'Get-CIPPBecRiskState' {
     }
 
     It 'reports a listed risky user with its detections mapped to the report shape, asking Graph for the whole window' {
-        $Result = Get-CIPPBecRiskState -TenantFilter 'contoso.com' -UserId $script:UserId -StartDate $script:Start
+        $Result = Get-CIPPBecRiskState -TenantFilter 'contoso.com' -UserId $script:UserId -StartDate $script:Start -EndDate ([datetime]'2026-08-20T00:00:00Z')
 
         Should -Invoke New-GraphGetRequest -Times 1 -ParameterFilter { $uri -eq 'https://graph.microsoft.com/v1.0/identityProtection/riskyUsers/3f2504e0-4f89-41d3-9a0c-0305e82c3301' -and $tenantid -eq 'contoso.com' -and $noPagination -eq $true }
-        Should -Invoke New-GraphGetRequest -Times 1 -ParameterFilter { $uri -eq "https://graph.microsoft.com/v1.0/identityProtection/riskDetections?`$filter=userId eq '3f2504e0-4f89-41d3-9a0c-0305e82c3301' and detectedDateTime ge 2026-08-13T00:00:00Z&`$orderby=detectedDateTime desc" -and $tenantid -eq 'contoso.com' -and $noPagination -ne $true }
+        Should -Invoke New-GraphGetRequest -Times 1 -ParameterFilter { $uri -eq "https://graph.microsoft.com/v1.0/identityProtection/riskDetections?`$filter=userId eq '3f2504e0-4f89-41d3-9a0c-0305e82c3301' and detectedDateTime ge 2026-08-13T00:00:00Z and detectedDateTime le 2026-08-20T00:00:00Z&`$orderby=detectedDateTime desc" -and $tenantid -eq 'contoso.com' -and $noPagination -ne $true }
         $Result.Complete | Should -BeTrue
         $Result.Skipped | Should -BeFalse
         $Result.Requirement | Should -BeNullOrEmpty

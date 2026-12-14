@@ -9,8 +9,12 @@ function Get-GitHubBranch {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [string]$FullName
+        [string]$FullName,
+        [string]$Branch
     )
 
-    Invoke-GitHubApiRequest -Path "repos/$FullName/branches" -Method GET
+    if (-not (Test-CIPPRepoSource -Source $FullName)) { throw [System.ArgumentException]::new("'$FullName' is not a GitHub repository (owner/repo).") }
+    $Path = "repos/$FullName/branches"
+    if (-not $Branch) { return Invoke-GitHubApiRequest -Path $Path -Method GET }
+    Invoke-GitHubApiRequest -Path "$Path/$(ConvertTo-GitHubUriPath -Path $Branch)" -FunctionAppPath "$Path/$Branch" -Method GET
 }

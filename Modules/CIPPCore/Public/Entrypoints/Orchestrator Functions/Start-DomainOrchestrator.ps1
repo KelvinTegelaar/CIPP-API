@@ -65,7 +65,16 @@ function Start-DomainOrchestrator {
         }
         if ($PSCmdlet.ShouldProcess('Domain Analyser', 'Starting Orchestrator')) {
             Write-LogMessage -API 'DomainAnalyser' -message 'Starting Domain Analyser' -sev Info
-            return Start-CIPPOrchestrator -InputObject $InputObject
+            $Status = Start-CIPPOrchestrator -InputObject $InputObject
+            if ("$Status" -like '*-NoTasks') { return $false }
+            if ("$Status" -notlike '*-Skipped') {
+                return [pscustomobject]@{ QueueId = $Queue.RowKey; Skipped = $false }
+            }
+            # The run that blocked this one, so the caller can follow it instead
+            $Blocking = foreach ($Run in Get-CIPPQueueData) {
+                if ($Run.RowKey -like 'DomainAnalyser_Tenants-*' -and $Run.Status -in 'Queued', 'Running') { $Run; break }
+            }
+            return [pscustomobject]@{ QueueId = $Blocking.QueueId; Skipped = $true }
         }
     } catch {
         $ErrorMessage = Get-CippException -Exception $_

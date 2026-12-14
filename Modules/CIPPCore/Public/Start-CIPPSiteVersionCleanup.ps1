@@ -61,7 +61,7 @@ function Start-CIPPSiteVersionCleanup {
         [bool]$SyncListPolicy = $false
     )
 
-    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $SiteUrl
     $AdminUrl = $SharePointInfo.AdminUrl
     $EscapedSiteUrl = [System.Security.SecurityElement]::Escape($SiteUrl)
     $SyncListPolicyValue = $SyncListPolicy.ToString().ToLower()

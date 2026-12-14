@@ -13,7 +13,7 @@ function Build-CippCyberInsuranceReportTree {
 
     $TenantName = [string]$Data.TenantName
     $Summary = $Data.summary
-    $DataDate = if ($Summary.lastDataRefresh) { ([datetime]$Summary.lastDataRefresh).ToUniversalTime().ToString('d MMMM yyyy HH:mm') + ' UTC' } else { 'not available' }
+    $DataDate = if ($Summary.lastDataRefresh) { Format-CippReportDate -Date (ConvertTo-CippReportTime -Value $Summary.lastDataRefresh) -Style LongDateTime -DateFormat ([string]$Data.DateFormat) } else { 'not available' }
     $Source = @{ Verified = 'Verified by CIPP'; Partial = 'Verified by CIPP (Microsoft 365 only)'; Attestation = 'Attested by MSP' }
 
     $Blocks = [System.Collections.Generic.List[object]]::new()
@@ -35,7 +35,7 @@ function Build-CippCyberInsuranceReportTree {
         if ($Question.coverage -eq 'Attestation') { continue }
         $Blocks.Add([PSCustomObject]@{ type = 'test'; static = $false; title = "$($Question.number). $($Question.question)"; status = $Question.answer; content = $Question.detail })
         if ($Question.attestation) {
-            $Blocks.Add([PSCustomObject]@{ type = 'blank'; title = 'Customer attestation'; content = $Question.attestation + ('<p><em>Entered by {0} on {1}</em></p>' -f [System.Net.WebUtility]::HtmlEncode($Question.attestedBy), ([datetime]$Question.attestedDate).ToUniversalTime().ToString('d MMMM yyyy')) })
+            $Blocks.Add([PSCustomObject]@{ type = 'blank'; title = 'Customer attestation'; content = $Question.attestation + ('<p><em>Entered by {0} on {1}</em></p>' -f [System.Net.WebUtility]::HtmlEncode($Question.attestedBy), (Format-CippReportDate -Date (ConvertTo-CippReportTime -Value $Question.attestedDate) -DateFormat ([string]$Data.DateFormat))) })
         }
     }
 
@@ -45,7 +45,7 @@ function Build-CippCyberInsuranceReportTree {
         if ($Question.coverage -ne 'Attestation') { continue }
         $Blocks.Add([PSCustomObject]@{ type = 'test'; static = $false; title = "$($Question.number). $($Question.question)"; status = $Question.answer; content = $Question.detail })
         if ($Question.attestation) {
-            $Blocks.Add([PSCustomObject]@{ type = 'blank'; title = 'Customer attestation'; content = $Question.attestation + ('<p><em>Entered by {0} on {1}</em></p>' -f [System.Net.WebUtility]::HtmlEncode($Question.attestedBy), ([datetime]$Question.attestedDate).ToUniversalTime().ToString('d MMMM yyyy')) })
+            $Blocks.Add([PSCustomObject]@{ type = 'blank'; title = 'Customer attestation'; content = $Question.attestation + ('<p><em>Entered by {0} on {1}</em></p>' -f [System.Net.WebUtility]::HtmlEncode($Question.attestedBy), (Format-CippReportDate -Date (ConvertTo-CippReportTime -Value $Question.attestedDate) -DateFormat ([string]$Data.DateFormat))) })
         } else {
             $Blocks.Add((New-CippReportParagraph -Title 'Customer attestation' -Text 'No attestation has been entered for this question.'))
         }

@@ -49,7 +49,7 @@ function Invoke-ListSiteRoleDefinitions {
         $ErrorMessage = Get-CippException -Exception $_
         $Results = "Failed to list permission levels: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -Headers $Request.Headers -API $APIName -tenant $TenantFilter -message $Results -sev Error -LogData $ErrorMessage
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{

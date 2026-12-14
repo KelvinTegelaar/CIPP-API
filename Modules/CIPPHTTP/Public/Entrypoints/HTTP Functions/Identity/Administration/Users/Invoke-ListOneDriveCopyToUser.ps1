@@ -33,6 +33,7 @@ function Invoke-ListOneDriveCopyToUser {
                     $Recipients = @(if ($Row.RecipientSummary) { [CIPP.CippJson]::ConvertFromJson([string]$Row.RecipientSummary, $null) })
                     [PSCustomObject]@{
                         OperationId     = $Row.RowKey
+                        RetryOf         = if ($Row.RetryOf) { [string]$Row.RetryOf } else { $null }
                         Leaver          = $Row.LeaverUPN
                         State           = $Row.State ?? 'Queued'
                         Destinations    = @($Recipients.UserPrincipalName) -join ', '

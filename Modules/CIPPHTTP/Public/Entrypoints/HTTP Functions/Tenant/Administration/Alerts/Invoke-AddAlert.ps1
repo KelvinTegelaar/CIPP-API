@@ -31,6 +31,12 @@ function Invoke-AddAlert {
             }
             # Reject now what the condition builder would refuse when the rule fires
             $HasValue = if ($condition.Input.value -is [array]) { @($condition.Input.value).Count -gt 0 } else { -not [string]::IsNullOrEmpty([string]$condition.Input.value) }
+            if (-not $HasValue -and $condition.Operator.value) {
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::BadRequest
+                        Body       = @{ error = "The condition on $($condition.Property.label) has no value. Pick at least one value or remove the condition." }
+                    })
+            }
             if ($HasValue) {
                 $Sanitized = try { Test-CIPPConditionFilter -Condition $condition -WarningAction SilentlyContinue } catch { $null }
                 if ($null -eq $Sanitized) {
@@ -64,6 +70,12 @@ function Invoke-AddAlert {
             # The audit form posts the raw form values, so an autocomplete selection arrives as a
             # {label, value} object - unwrap it to the bare Halo priority id before storing.
             PsaTicketPriority = [string]($Request.Body.PsaTicketPriority.value ?? $Request.Body.PsaTicketPriority)
+        }
+        $Severity = [string]($Request.Body.Severity.value ?? $Request.Body.Severity)
+        if ($Severity -in 'Informational', 'Low', 'Medium', 'High', 'Critical') {
+            $CompleteObject.Severity = $Severity
+            $Escalation = ConvertTo-CIPPAlertEscalation -Escalation $Request.Body.SeverityEscalation
+            if ($Escalation) { $CompleteObject.SeverityEscalation = $Escalation }
         }
         $WebhookTable = Get-CippTable -TableName 'WebhookRules'
         if ($Request.Body.RowKey) {

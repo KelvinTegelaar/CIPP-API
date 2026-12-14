@@ -58,8 +58,8 @@ Describe 'Get-CIPPBecDirectoryAudits' {
         $script:TargetMissing = $false
     }
 
-    It 'batches one target and one actor query with the escaped user id, window start, page size and eventual consistency' {
-        $null = Get-CIPPBecDirectoryAudits -TenantFilter 'contoso.com' -UserId $script:UserId -StartDate $script:Start -Heuristics $script:Heuristics
+    It 'batches one target and one actor query with the escaped user id, window start and end, page size and eventual consistency' {
+        $null = Get-CIPPBecDirectoryAudits -TenantFilter 'contoso.com' -UserId $script:UserId -StartDate $script:Start -EndDate ([datetime]'2026-08-21T10:00:00Z') -Heuristics $script:Heuristics
         Should -Invoke ConvertTo-CIPPODataFilterValue -Times 1 -ParameterFilter { $Value -eq $script:UserId -and $Type -eq 'Guid' }
         Should -Invoke New-GraphBulkRequest -Times 1 -ParameterFilter {
             $Target = $Requests | Where-Object { $_.id -eq 'Target' }
@@ -67,8 +67,8 @@ Describe 'Get-CIPPBecDirectoryAudits' {
             @($Requests).Count -eq 2 -and
             $tenantid -eq 'contoso.com' -and $asapp -eq $true -and
             $Target.method -eq 'GET' -and $Actor.method -eq 'GET' -and
-            $Target.url -like "auditLogs/directoryAudits?`$filter=activityDateTime ge 2026-08-20T09:30:00Z and targetResources/any(t:t/id eq '$($script:UserId)')&`$top=999&`$select=id,activityDateTime,*" -and
-            $Actor.url -like "auditLogs/directoryAudits?`$filter=activityDateTime ge 2026-08-20T09:30:00Z and initiatedBy/user/id eq '$($script:UserId)'&`$top=999&`$select=id,activityDateTime,*" -and
+            $Target.url -like "auditLogs/directoryAudits?`$filter=activityDateTime ge 2026-08-20T09:30:00Z and activityDateTime le 2026-08-21T10:00:00Z and targetResources/any(t:t/id eq '$($script:UserId)')&`$top=999&`$select=id,activityDateTime,*" -and
+            $Actor.url -like "auditLogs/directoryAudits?`$filter=activityDateTime ge 2026-08-20T09:30:00Z and activityDateTime le 2026-08-21T10:00:00Z and initiatedBy/user/id eq '$($script:UserId)'&`$top=999&`$select=id,activityDateTime,*" -and
             $Target.headers.ConsistencyLevel -eq 'eventual' -and $Actor.headers.ConsistencyLevel -eq 'eventual'
         }
     }

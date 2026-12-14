@@ -23,6 +23,7 @@ function Set-CIPPNotificationConfig {
         if (-not [string]::IsNullOrWhiteSpace($webhook)) { Assert-CIPPWebhookDestination -Uri $webhook }
         $Table = Get-CIPPTable -TableName SchedulerConfig
         $ExistingConfig = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'CippNotifications' and RowKey eq 'CippNotifications'"
+        $WebhookMoved = "$webhook".Trim().TrimEnd('/') -ne "$($ExistingConfig.webhook)".Trim().TrimEnd('/')
 
         $StoreWebhookSecret = {
             param(
@@ -45,13 +46,29 @@ function Set-CIPPNotificationConfig {
         }
 
         $WebhookSecretMap = @(
-            @{ Field = 'webhookAuthToken'; SecretName = 'CIPPNotificationsWebhookAuthToken'; Value = [string]$webhookAuthToken }
-            @{ Field = 'webhookAuthPassword'; SecretName = 'CIPPNotificationsWebhookAuthPassword'; Value = [string]$webhookAuthPassword }
-            @{ Field = 'webhookAuthHeaderValue'; SecretName = 'CIPPNotificationsWebhookAuthHeaderValue'; Value = [string]$webhookAuthHeaderValue }
-            @{ Field = 'webhookAuthHeaders'; SecretName = 'CIPPNotificationsWebhookAuthHeaders'; Value = [string]$webhookAuthHeaders }
+            @{ Field = 'webhookAuthToken'; Type = 'bearer'; Label = 'bearer token'; SecretName = 'CIPPNotificationsWebhookAuthToken'; Value = [string]$webhookAuthToken }
+            @{ Field = 'webhookAuthPassword'; Type = 'basic'; Label = 'basic password'; SecretName = 'CIPPNotificationsWebhookAuthPassword'; Value = [string]$webhookAuthPassword }
+            @{ Field = 'webhookAuthHeaderValue'; Type = 'apikey'; Label = 'API key header value'; SecretName = 'CIPPNotificationsWebhookAuthHeaderValue'; Value = [string]$webhookAuthHeaderValue }
+            @{ Field = 'webhookAuthHeaders'; Type = 'customheaders'; Label = 'custom headers'; SecretName = 'CIPPNotificationsWebhookAuthHeaders'; Value = [string]$webhookAuthHeaders }
         )
 
+        if ($WebhookMoved -and "$webhook".Trim()) {
+            $ExtensionTable = Get-CIPPTable -TableName Extensionsconfig
+            $ExtensionConfig = (Get-CIPPAzDataTableEntity @ExtensionTable).config
+            $Cloudflare = if ($ExtensionConfig) { ($ExtensionConfig | ConvertFrom-Json).CFZTNA }
+            if ($Cloudflare.WebhookEnabled -eq $true -and $Cloudflare.Enabled -eq $true) {
+                throw "The webhook address changed, and the stored Cloudflare client secret is sent with webhooks, so it is not reused. On the Cloudflare integration, turn off 'Use CloudFlare Service Account credentials with webhooks' and save, save the new webhook address, then turn the option on again and enter the Cloudflare client secret."
+            }
+            foreach ($SecretInfo in $WebhookSecretMap) {
+                $Reused = [string]::IsNullOrWhiteSpace($SecretInfo.Value) -or $SecretInfo.Value -eq 'SentToKeyVault'
+                if ($SecretInfo.Type -eq $webhookAuthType -and $Reused -and ($SecretInfo.Value -or $ExistingConfig.($SecretInfo.Field))) {
+                    throw "The webhook address changed, so the stored $($SecretInfo.Label) is not reused. Enter the $($SecretInfo.Label) again, or set Webhook Endpoint Authentication to None, and save."
+                }
+            }
+        }
+
         $WebhookSecretMarkers = @{}
+        $RemovedSecrets = [System.Collections.Generic.List[string]]::new()
         foreach ($SecretInfo in $WebhookSecretMap) {
             $IncomingValue = [string]$SecretInfo.Value
             $ExistingValue = [string]$ExistingConfig.($SecretInfo.Field)
@@ -59,10 +76,14 @@ function Set-CIPPNotificationConfig {
             if (![string]::IsNullOrWhiteSpace($IncomingValue) -and $IncomingValue -ne 'SentToKeyVault') {
                 & $StoreWebhookSecret -SecretName $SecretInfo.SecretName -SecretValue $IncomingValue
                 $WebhookSecretMarkers[$SecretInfo.Field] = 'SentToKeyVault'
-            } elseif ($IncomingValue -eq 'SentToKeyVault' -or $ExistingValue -eq 'SentToKeyVault') {
+            } elseif (-not $WebhookMoved -and ($IncomingValue -eq 'SentToKeyVault' -or $ExistingValue -eq 'SentToKeyVault')) {
                 $WebhookSecretMarkers[$SecretInfo.Field] = 'SentToKeyVault'
             } else {
                 $WebhookSecretMarkers[$SecretInfo.Field] = ''
+                if ($ExistingValue -eq 'SentToKeyVault') {
+                    $null = Remove-ExtensionAPIKey -Extension $SecretInfo.SecretName
+                    $RemovedSecrets.Add($SecretInfo.Label)
+                }
             }
         }
 
@@ -93,6 +114,9 @@ function Set-CIPPNotificationConfig {
         }
 
         Add-CIPPAzDataTableEntity @Table -Entity $SchedulerConfig -Force | Out-Null
+        if ($RemovedSecrets.Count -gt 0) {
+            return "Successfully set the configuration. The webhook address changed, so these stored credentials are no longer used: $($RemovedSecrets -join ', ')."
+        }
         return 'Successfully set the configuration'
     } catch {
         return "Failed to set configuration: $($_.Exception.message)"

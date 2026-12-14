@@ -11,6 +11,7 @@ BeforeAll {
     function ConvertTo-CIPPODataFilterValue { param($Value) "$Value" }
     function Write-LogMessage { param($headers, $API, $message, $Sev) }
     function Invoke-ManagedBaselinesRequest { param($Path, $Method, $Query, $Body) }
+    function Get-CIPPBaselineDefinition { }
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
     . (Join-Path $BackendRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Tenant/Standards/Invoke-ListManagedBaselineGuide.ps1')
 
@@ -41,6 +42,40 @@ Describe 'Invoke-ListManagedBaselineGuide' {
         @($Guide.stages[1].communications).Count | Should -Be 2
         $Guide.stages[1].communications[0].audience | Should -Be 'Client contact'
         Should -Invoke Invoke-ManagedBaselinesRequest -Times 1 -Exactly -ParameterFilter { $Path -eq 'PartnerTemplate' -and $Query.id -eq 'sample-email-protection' }
+    }
+
+    It 'lists the standards of a stage, with the name of the template or manual task behind a standard' {
+        Mock Get-CIPPBaselineDefinition {
+            [pscustomobject]@{ name = 'ConditionalAccessTemplate'; label = 'Conditional Access Template'; cat = 'Templates'; impact = 'High Impact'; impactColour = 'error'; instanceIdentity = 'TemplateList' }
+            [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout'; cat = 'Entra (AAD) Standards'; impact = 'Medium Impact'; impactColour = 'warning' }
+            [pscustomobject]@{ name = 'ManualTask'; label = 'Manual Task'; cat = 'Manual Tasks'; manual = [pscustomobject]@{ taskName = '%taskName%' } }
+        }
+        $script:Package = [pscustomobject]@{
+            id       = 'ca'
+            version  = 1
+            Baseline = [pscustomobject]@{
+                templateName        = 'CA'
+                referencedTemplates = @([pscustomobject]@{ partition = 'CATemplate'; guid = 'guid-1'; displayName = 'Require MFA for admins' })
+                stages              = @([pscustomobject]@{
+                        name      = 'Baseline'
+                        standards = @(
+                            [pscustomobject]@{ standard = 'ConditionalAccessTemplate'; instance = 'ConditionalAccessTemplate#guid-1'; variables = [pscustomobject]@{ TemplateList = 'guid-1' } }
+                            [pscustomobject]@{ standard = 'ConditionalAccessTemplate'; instance = 'ConditionalAccessTemplate#guid-2'; variables = [pscustomobject]@{ TemplateList = [pscustomobject]@{ label = 'Block legacy authentication'; value = 'guid-2' } } }
+                            [pscustomobject]@{ standard = 'SmartLockout'; instance = 'SmartLockout'; variables = [pscustomobject]@{} }
+                            [pscustomobject]@{ standard = 'ManualTask'; instance = 'ManualTask#1'; variables = [pscustomobject]@{ taskName = 'Review the admin accounts' } }
+                        )
+                    })
+            }
+        }
+        Mock Invoke-ManagedBaselinesRequest { $script:Package } -ParameterFilter { $Path -eq 'PartnerTemplate' }
+
+        $Standards = (Invoke-ListManagedBaselineGuide -Request (New-GuideRequest @{ id = 'ca' })).Body.Results.stages[0].standards
+
+        $Standards.title | Should -Be @('Require MFA for admins', 'Block legacy authentication', '', 'Review the admin accounts')
+        $Standards[0].label | Should -Be 'Conditional Access Template'
+        $Standards[0].category | Should -Be 'Templates'
+        $Standards[2].label | Should -Be 'Configure Smart Lockout'
+        $Standards[2].impactColour | Should -Be 'warning'
     }
 
     It 'still lists the stages of a baseline that has no guide' {

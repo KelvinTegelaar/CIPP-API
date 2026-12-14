@@ -249,11 +249,12 @@ function Invoke-ListTests {
         } else {
             $TestResultsData | Add-Member -NotePropertyName 'TestCounts' -NotePropertyValue $TestCounts -Force
 
-            $SecureScoreData = New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'SecureScore'
+            # Only what the dashboard's secure score and MFA cards read; full rows are on ListDBCache and ListMFAUsers
+            $SecureScoreData = New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'SecureScore' -Fields 'createdDateTime', 'currentScore', 'maxScore'
             if ($SecureScoreData) {
                 $TestResultsData | Add-Member -NotePropertyName 'SecureScore' -NotePropertyValue @($SecureScoreData) -Force
             }
-            $MFAStateData = New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'MFAState'
+            $MFAStateData = New-CIPPDbRequest -TenantFilter $TenantFilter -Type 'MFAState' -Fields 'AccountEnabled', 'PerUser', 'MFARegistration', 'MFAMethods', 'CoveredByCA', 'CoveredBySD'
             if ($MFAStateData) {
                 $TestResultsData | Add-Member -NotePropertyName 'MFAState' -NotePropertyValue @($MFAStateData) -Force
             }

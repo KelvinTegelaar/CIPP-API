@@ -24,6 +24,8 @@ function Push-CIPPOffboardingTask {
 
         # Check if cmdlet exists
         if ($ExecutionContext.InvokeCommand.GetCommand($Cmdlet, 'Function').ModuleName -ne 'CIPPCore') {
+            # The offboarding cmdlets log their own failures; this is the one failure nothing else records.
+            Write-LogMessage -headers $Item.Parameters.Headers -API ($Item.Parameters.APIName ?? 'Offboard user') -tenant $Item.Parameters.tenantFilter -message "Offboarding step $Cmdlet does not exist and was not run" -Sev 'Error'
             throw "Cmdlet $Cmdlet does not exist"
         }
 

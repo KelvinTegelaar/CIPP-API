@@ -39,7 +39,7 @@ function Get-CIPPSPOSite {
         [switch]$UseCertificate
     )
 
-    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $SiteUrl
     $AdminUrl = $SharePointInfo.AdminUrl
 
     # Threaded onto every SPO admin call below; empty = unchanged delegated behaviour.

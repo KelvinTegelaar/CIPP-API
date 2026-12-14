@@ -11,6 +11,8 @@ BeforeAll {
     function New-GraphBulkRequest { param($tenantid, $Requests) }
     function Get-TenantGroups { param($GroupId) }
     function Get-Tenants { param([switch]$IncludeErrors) }
+    function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
+    function Get-CippException { param($Exception) @{ NormalizedError = $Exception.Exception.Message } }
     # Real group expansion, its own dependencies are stubbed above.
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Expand-CIPPTenantGroups.ps1' -File | Select-Object -First 1 -ExpandProperty FullName)
 

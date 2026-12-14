@@ -17,6 +17,8 @@ function New-NinjaOneTicket {
         # Per-alert override. Only a NinjaOne priority name (NONE/LOW/MEDIUM/HIGH) is honoured; the
         # alert form stores HaloPSA priority ids in the same field and those are ignored here.
         $TicketPriority,
+        # CIPP alert severity. Sets the ticket's severity and, unless a priority override is given, its priority.
+        [string]$Severity,
         [int]$TicketId,
         [string]$ConsolidationKey,
         # CIPP tenant customerId, used to read the NinjaOne device map written by the tenant sync.
@@ -76,6 +78,14 @@ function New-NinjaOneTicket {
         }
     }
 
+    $SeverityMap = @{ Informational = 'NONE', $null; Low = 'MINOR', 'LOW'; Medium = 'MODERATE', 'MEDIUM'; High = 'MAJOR', 'HIGH'; Critical = 'CRITICAL', 'HIGH' }
+    $NinjaSeverity, $SeverityPriority = $SeverityMap[$Severity]
+    $Priority = $null
+    foreach ($Candidate in @(($TicketPriority.value ?? $TicketPriority), $SeverityPriority, ($Configuration.TicketPriority.value ?? $Configuration.TicketPriority))) {
+        $Name = "$Candidate".Trim().ToUpperInvariant()
+        if ($Name -in @('NONE', 'LOW', 'MEDIUM', 'HIGH')) { $Priority = $Name; break }
+    }
+
     if ($TargetTicketId) {
         $Ticket = try {
             Invoke-RestMethod -Uri "$BaseUri/ticket/$TargetTicketId" -Method GET -Headers $Headers -ContentType 'application/json'
@@ -87,6 +97,38 @@ function New-NinjaOneTicket {
         # carry one of them as parentId.
         $Closed = $Ticket.status.name -in @('RESOLVED', 'CLOSED') -or $Ticket.status.parentId -in @(5000, 6000)
         if ($Ticket.id -and -not $Closed) {
+            # A recurring alert whose severity has risen raises the open ticket too. It never lowers one.
+            $RaiseSeverity = $NinjaSeverity -and [array]::IndexOf(@('NONE', 'MINOR', 'MODERATE', 'MAJOR', 'CRITICAL'), $NinjaSeverity) -gt [array]::IndexOf(@('NONE', 'MINOR', 'MODERATE', 'MAJOR', 'CRITICAL'), "$($Ticket.severity)")
+            $RaisePriority = $SeverityPriority -and [array]::IndexOf(@('NONE', 'LOW', 'MEDIUM', 'HIGH'), $SeverityPriority) -gt [array]::IndexOf(@('NONE', 'LOW', 'MEDIUM', 'HIGH'), "$($Ticket.priority)")
+            if (($RaiseSeverity -or $RaisePriority) -and $PSCmdlet.ShouldProcess("NinjaOne ticket $TargetTicketId", 'Raise severity')) {
+                # The update replaces the whole ticket, so everything the read returned is sent back.
+                $Update = [ordered]@{
+                    version                         = $Ticket.version
+                    clientId                        = $Ticket.clientId
+                    ticketFormId                    = $Ticket.ticketFormId
+                    locationId                      = $Ticket.locationId
+                    nodeId                          = $Ticket.nodeId
+                    subject                         = $Ticket.subject
+                    status                          = "$($Ticket.status.statusId)"
+                    type                            = $Ticket.type
+                    cc                              = $Ticket.ccList
+                    assignedAppUserId               = $Ticket.assignedAppUserId
+                    requesterUid                    = $Ticket.requesterUid
+                    severity                        = if ($RaiseSeverity) { $NinjaSeverity } else { $Ticket.severity }
+                    priority                        = if ($RaisePriority) { $SeverityPriority } else { $Ticket.priority }
+                    tags                            = $Ticket.tags
+                    attributes                      = $Ticket.attributeValues
+                    additionalAssignedTechnicianIds = $Ticket.additionalAssignedTechnicianIds
+                    followupTime                    = $Ticket.followupTime
+                }
+                try {
+                    $null = Invoke-RestMethod -Uri "$BaseUri/ticket/$TargetTicketId" -Method PUT -Headers $Headers -ContentType 'application/json; charset=utf-8' -Body (ConvertTo-Json -Compress -Depth 10 -InputObject $Update)
+                    Write-Information "NinjaOne ticket $TargetTicketId raised to severity $($Update.severity), priority $($Update.priority)"
+                } catch {
+                    $Message = if ($_.ErrorDetails.Message) { Get-NormalizedError -Message $_.ErrorDetails.Message } else { $_.Exception.Message }
+                    Write-LogMessage -message "Failed to raise the severity of NinjaOne ticket $($TargetTicketId): $Message" -API 'NinjaOneTicket' -sev Warning -LogData (Get-CippException -Exception $_)
+                }
+            }
             $Comment = @{ public = $false; htmlBody = "$Description"; body = (ConvertTo-NinjaOnePlainText -Html $Description) }
             try {
                 if ($PSCmdlet.ShouldProcess("NinjaOne ticket $TargetTicketId", 'Add comment')) {
@@ -158,12 +200,8 @@ function New-NinjaOneTicket {
         }
     }
 
-    $Priority = $null
-    foreach ($Candidate in @(($TicketPriority.value ?? $TicketPriority), ($Configuration.TicketPriority.value ?? $Configuration.TicketPriority))) {
-        $Name = "$Candidate".Trim().ToUpperInvariant()
-        if ($Name -in @('NONE', 'LOW', 'MEDIUM', 'HIGH')) { $Priority = $Name; break }
-    }
     if ($Priority) { $Body.priority = $Priority }
+    if ($NinjaSeverity) { $Body.severity = $NinjaSeverity }
 
     $Json = ConvertTo-Json -Compress -Depth 10 -InputObject $Body
     Write-Information "Sending ticket to NinjaOne: $Json"

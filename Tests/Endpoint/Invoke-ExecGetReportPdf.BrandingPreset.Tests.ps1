@@ -14,6 +14,8 @@ BeforeAll {
         $Accelerators::Add('HttpStatusCode', [System.Net.HttpStatusCode])
     }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Tools/Reporting/ConvertTo-CippReportFileName.ps1')
+
     foreach ($File in @(
             'Teams-Sharepoint/Invoke-ExecGetSharingReportPdf.ps1'
             'Teams-Sharepoint/Invoke-ExecGetPermissionsReportPdf.ps1'
@@ -26,6 +28,7 @@ BeforeAll {
     }
 
     function Get-CippReportTenantName { param($TenantFilter, $BrandingPresetId) }
+    function Get-CippReportDateFormat { param($BrandingPresetId, $Branding) 'D MMMM YYYY' }
     function ConvertTo-CippReportPdf { param($Blocks, $Variables, $TenantName, $TenantFilter, $ReportName, $BrandingPresetId) }
     function Get-CIPPSharePointSharingReport { param($TenantFilter) @{} }
     function Get-CIPPSharePointPermissionsReport { param($TenantFilter) @{} }

@@ -52,13 +52,6 @@ function Push-DBCacheSharePointPermissionsBatch {
     $BatchNumber = $Item.BatchNumber
     $SiteSeeds = @($Item.Sites)
 
-    # Returns $true when a SharePoint principal is a guest/external identity.
-    function Test-SPGuestPrincipal {
-        param($Principal)
-        [bool]$Principal.IsShareByEmailGuestUser -or [bool]$Principal.IsEmailAuthenticationGuestUser -or
-            ($Principal.LoginName -match '(?i)#ext#|urn%3aspo%3aguest')
-    }
-
     function Get-SPPrincipalType {
         param($Entity)
         if ($Entity.LoginName -match '(?i)federateddirectoryclaimprovider') { return 'M365 Group' }
@@ -107,7 +100,7 @@ function Push-DBCacheSharePointPermissionsBatch {
                         email             = $Member.Email
                         userPrincipalName = if ($Member.PrincipalType -eq 1 -and $Member.LoginName) { ($Member.LoginName -split '\|')[-1] } else { $null }
                         principalType     = Get-SPPrincipalType -Entity $Member
-                        isGuest           = (Test-SPGuestPrincipal $Member)
+                        isGuest           = (Test-CIPPSharePointGuestUser -User $Member)
                         permissionLevel   = $Binding.Name
                         roleDefinitionId  = [string]$Binding.Id
                         isSystemManaged   = ($Binding.RoleTypeKind -eq 1)

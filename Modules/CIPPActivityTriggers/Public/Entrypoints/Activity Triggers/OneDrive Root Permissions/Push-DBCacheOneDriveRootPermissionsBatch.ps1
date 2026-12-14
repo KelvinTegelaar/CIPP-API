@@ -59,13 +59,6 @@ function Push-DBCacheOneDriveRootPermissionsBatch {
     $BatchNumber = $Item.BatchNumber
     $SiteSeeds = @($Item.Sites)
 
-    # Returns $true when a SharePoint user entity is a guest/external identity.
-    function Test-SPGuestUser {
-        param($User)
-        [bool]$User.IsShareByEmailGuestUser -or [bool]$User.IsEmailAuthenticationGuestUser -or
-            ($User.LoginName -match '(?i)#ext#|urn%3aspo%3aguest')
-    }
-
     # Compares a grant principal to the provisioned OneDrive owner (drive.owner).
     function Test-IsOwnerPrincipal {
         param($Grant, $OwnerObjectId, $OwnerPrincipalName)
@@ -120,7 +113,7 @@ function Push-DBCacheOneDriveRootPermissionsBatch {
             roleDefinitionId     = if ($RoleBinding) { $RoleBinding.Id } else { $null }
             roles                = @()
             isSiteAdmin          = $IsSiteAdmin
-            isGuest              = (Test-SPGuestUser -User $User)
+            isGuest              = (Test-CIPPSharePointGuestUser -User $User)
             permissionId         = $null
             linkScope            = $null
             linkType             = $null
@@ -151,7 +144,7 @@ function Push-DBCacheOneDriveRootPermissionsBatch {
             roleDefinitionId     = $RoleBinding.Id
             roles                = @()
             isSiteAdmin          = $false
-            isGuest              = (Test-SPGuestUser -User $Member)
+            isGuest              = (Test-CIPPSharePointGuestUser -User $Member)
             permissionId         = $null
             linkScope            = $null
             linkType             = $null
@@ -175,7 +168,7 @@ function Push-DBCacheOneDriveRootPermissionsBatch {
     function Test-CIPPGraphGuestIdentity {
         param($Identity)
         $LoginName = [string]($Identity.siteUser.loginName ?? $Identity.user.loginName ?? '')
-        if ($LoginName -match '(?i)#ext#|urn%3aspo%3aguest|urn:spo:guest') { return $true }
+        if (Test-CIPPSharePointGuestUser -LoginName $LoginName) { return $true }
         $Email = [string]($Identity.user.email ?? $Identity.user.userPrincipalName ?? $Identity.siteUser.email ?? '')
         $Email -match '(?i)#EXT#'
     }

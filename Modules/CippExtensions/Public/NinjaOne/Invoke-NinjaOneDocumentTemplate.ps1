@@ -9,7 +9,7 @@ function Invoke-NinjaOneDocumentTemplate {
 
     if (!$Token) {
         $Table = Get-CIPPTable -TableName Extensionsconfig
-        $Configuration = ((Get-AzDataTableEntity @Table).config | ConvertFrom-Json).NinjaOne
+        $Configuration = ((Get-CIPPAzDataTableEntity @Table).config | ConvertFrom-Json).NinjaOne
         $Token = Get-NinjaOneToken -configuration $Configuration
     }
 

@@ -44,6 +44,7 @@ function Invoke-ListSiteRecycleBin {
         $Body = @($Items | ForEach-Object {
                 [PSCustomObject]@{
                     Id            = $_.Id
+                    Tenant        = $TenantFilter
                     Title         = $_.Title
                     LeafName      = $_.LeafName
                     DirName       = $_.DirName
@@ -58,7 +59,7 @@ function Invoke-ListSiteRecycleBin {
     } catch {
         $ErrorMessage = Get-CippException -Exception $_
         $Body = "Failed to list the recycle bin for $($SiteUrl): $($ErrorMessage.NormalizedError)"
-        $StatusCode = [HttpStatusCode]::InternalServerError
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
     return ([HttpResponseContext]@{

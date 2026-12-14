@@ -7,6 +7,9 @@ function Get-CIPPStatsAutopilotModels {
     Reads the AutopilotDeviceModels table written by Set-CIPPDBCacheAutopilotDeviceModels. The table is
     already deduped and holds no tenant or device data; only the exact manufacturer and model strings
     are returned.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

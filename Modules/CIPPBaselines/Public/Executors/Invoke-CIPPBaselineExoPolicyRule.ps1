@@ -13,6 +13,7 @@ function Invoke-CIPPBaselineExoPolicyRule {
         to. Those arrive on -Current so the write targets exactly what the compare graded:
           policyName / ruleName - the resolved names
           policyExists / ruleExists - which verb to use
+          enableRule - the existing rule is disabled and the standard grades it enabled
         Nothing here re-derives them, because a second resolution could disagree with the
         graded one and write to a different object than the row reports.
 
@@ -76,6 +77,9 @@ function Invoke-CIPPBaselineExoPolicyRule {
     if ($Current.ruleExists -eq $true) {
         $RuleParams['Identity'] = $RuleName
         $null = New-ExoRequest -tenantid $TenantFilter -cmdlet "Set-$($Remediate.ruleCmdlet)" -cmdParams $RuleParams -UseSystemMailbox $true
+        if ($Current.enableRule -eq $true) {
+            $null = New-ExoRequest -tenantid $TenantFilter -cmdlet "Enable-$($Remediate.ruleCmdlet)" -cmdParams @{ Identity = $RuleName } -UseSystemMailbox $true
+        }
     } else {
         $RuleParams['Name'] = $RuleName
         $null = New-ExoRequest -tenantid $TenantFilter -cmdlet "New-$($Remediate.ruleCmdlet)" -cmdParams $RuleParams -UseSystemMailbox $true

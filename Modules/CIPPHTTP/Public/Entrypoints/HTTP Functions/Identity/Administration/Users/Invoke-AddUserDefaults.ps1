@@ -112,6 +112,21 @@ function Invoke-AddUserDefaults {
             $Request.Body.sharePointSiteRole.value
         }
 
+        # Mailbox and OneDrive setup defaults for the onboarding wizard
+        $MailboxLocale = if ($Request.Body.mailboxLocale -is [string]) {
+            $Request.Body.mailboxLocale
+        } else {
+            $Request.Body.mailboxLocale.value
+        }
+        $MailboxTimeZone = if ($Request.Body.mailboxTimeZone -is [string]) {
+            $Request.Body.mailboxTimeZone
+        } else {
+            $Request.Body.mailboxTimeZone.value
+        }
+        $WorkDays = @($Request.Body.workDays | Where-Object { $_ } | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.value } })
+        $WorkHoursStart = if ($Request.Body.workHoursStart -is [string]) { $Request.Body.workHoursStart } else { $Request.Body.workHoursStart.value }
+        $WorkHoursEnd = if ($Request.Body.workHoursEnd -is [string]) { $Request.Body.workHoursEnd } else { $Request.Body.workHoursEnd.value }
+
         # Create template object with all fields from CippAddEditUser
         $TemplateObject = @{
             tenantFilter             = $TenantFilter
@@ -154,6 +169,13 @@ function Invoke-AddUserDefaults {
             sharePointSites          = $SharePointSites
             sharePointSiteRole       = $SharePointSiteRole
             defaultAttributes        = $Request.Body.defaultAttributes
+            provisionOneDrive        = [System.Convert]::ToBoolean($Request.Body.provisionOneDrive)
+            enableArchive            = [System.Convert]::ToBoolean($Request.Body.enableArchive)
+            mailboxLocale            = $MailboxLocale
+            mailboxTimeZone          = $MailboxTimeZone
+            workDays                 = $WorkDays
+            workHoursStart           = $WorkHoursStart
+            workHoursEnd             = $WorkHoursEnd
         }
 
         # Use existing GUID if editing, otherwise generate new one

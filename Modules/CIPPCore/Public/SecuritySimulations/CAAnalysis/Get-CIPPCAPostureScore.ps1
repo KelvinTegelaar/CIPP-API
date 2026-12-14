@@ -4,7 +4,7 @@ function Get-CIPPCAPostureScore {
         Computes the Conditional Access score on a 1-10 scale.
     .DESCRIPTION
         The score is the share of applicable persona-matrix controls that an enforced policy covers
-        (report-only counting half), on a 10-point scale, nudged down by the serious policy findings: half a
+        (report-only and partly covered counting half), on a 10-point scale, nudged down by the serious policy findings: half a
         point per Critical and a quarter per High, capped at two points in total.
     .FUNCTIONALITY
         Internal
@@ -24,7 +24,7 @@ function Get-CIPPCAPostureScore {
     $Covered = 0.0
     foreach ($Cell in $Applicable) {
         if ($Cell.state -eq 'Enforced') { $Covered += 1 }
-        elseif ($Cell.state -eq 'ReportOnly') { $Covered += 0.5 }
+        elseif ($Cell.state -in @('ReportOnly', 'Partial')) { $Covered += 0.5 }
     }
     $Coverage = if ($Applicable.Count -gt 0) { ($Covered / $Applicable.Count) * 10 } else { 10 }
 

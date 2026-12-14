@@ -16,6 +16,9 @@ function Sync-CippContainerUpdateState {
     "update available" with the old running version — until the next check. This compares the
     stored result against the running APP_VERSION/IMAGE_TAG and clears or recomputes the flag
     locally, without a registry call.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

@@ -19,6 +19,9 @@ function Update-CIPPSSOPreconsent {
 
     Only covers the home tenant. A multi-tenant SSO app still prompts users from other
     tenants, because the grant can only be written where CIPP holds credentials.
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

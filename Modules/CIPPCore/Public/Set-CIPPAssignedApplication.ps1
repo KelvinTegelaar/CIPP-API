@@ -15,7 +15,8 @@ function Set-CIPPAssignedApplication {
         $APIName = 'Assign Application',
         $Headers,
         $AssignmentFilterName,
-        $AssignmentFilterType = 'include'
+        $AssignmentFilterType = 'include',
+        [switch]$AlsoAvailable
     )
     Write-Information "GroupName: $GroupName Intent: $Intent AppType: $AppType ApplicationId: $ApplicationId TenantFilter: $TenantFilter APIName: $APIName"
     try {
@@ -159,7 +160,20 @@ function Set-CIPPAssignedApplication {
         # Normalize to an array so appending exclusions appends an element rather than
         # merging hashtable keys (a single include group makes the switch return a scalar).
         # Filter nulls so an exclude-only assignment doesn't carry an empty placeholder.
-        $MobileAppAssignment = @($MobileAppAssignment | Where-Object { $_ })
+        $MobileAppAssignment = [System.Collections.Generic.List[object]]@($MobileAppAssignment | Where-Object { $_ })
+
+        # Intune rejects two intents on one target, so Available (All Users) only joins a required assignment that leaves All Users free.
+        $AddAvailable = $AlsoAvailable -and $Intent -eq 'Required' -and $MobileAppAssignment.Count -gt 0 -and '#microsoft.graph.allLicensedUsersAssignmentTarget' -notin $MobileAppAssignment.target.'@odata.type'
+        if ($AddAvailable) {
+            $MobileAppAssignment.Add(@{
+                    '@odata.type' = '#microsoft.graph.mobileAppAssignment'
+                    target        = @{
+                        '@odata.type' = '#microsoft.graph.allLicensedUsersAssignmentTarget'
+                    }
+                    intent        = 'available'
+                    settings      = $assignmentSettings
+                })
+        }
 
         # Add exclusion group assignments
         if ($ExcludeGroup -or ($ExcludeGroupIds -and @($ExcludeGroupIds).Count -gt 0)) {
@@ -192,16 +206,19 @@ function Set-CIPPAssignedApplication {
                 }
             }
 
+            $ExclusionIntents = @($Intent; if ($AddAvailable) { 'available' })
             foreach ($egid in $ResolvedExcludeIds) {
-                # Graph rejects 'settings' on exclusion targets:
-                # "Exclusion assignment does not support MobileAppAssignment Settings."
-                $MobileAppAssignment += @{
-                    '@odata.type' = '#microsoft.graph.mobileAppAssignment'
-                    target        = @{
-                        '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'
-                        groupId       = $egid
-                    }
-                    intent        = $Intent
+                foreach ($ExclusionIntent in $ExclusionIntents) {
+                    # Graph rejects 'settings' on exclusion targets:
+                    # "Exclusion assignment does not support MobileAppAssignment Settings."
+                    $MobileAppAssignment.Add(@{
+                            '@odata.type' = '#microsoft.graph.mobileAppAssignment'
+                            target        = @{
+                                '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'
+                                groupId       = $egid
+                            }
+                            intent        = $ExclusionIntent
+                        })
                 }
             }
         }
@@ -321,6 +338,7 @@ function Set-CIPPAssignedApplication {
         } else {
             "Assigned Application $ApplicationId to $AssignedGroupsDisplay"
         }
+        if ($AddAvailable) { $ResultMessage = "$ResultMessage, and made it available to all users in Company Portal" }
 
         if ($ShouldProcess) {
             Write-LogMessage -headers $Headers -API $APIName -message $ResultMessage -Sev 'Info' -tenant $TenantFilter

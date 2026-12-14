@@ -33,6 +33,7 @@ BeforeAll {
     . (Join-Path $PrivateRoot 'Get-CIPPPartnerRefreshToken.ps1')
     . (Join-Path $PrivateRoot 'Resolve-CIPPOwningPartner.ps1')
     . $FunctionPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/GraphHelper/Get-GraphTokenRequest.ps1')
 
     $script:PrimaryPartner = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
     $script:PartnerB = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'

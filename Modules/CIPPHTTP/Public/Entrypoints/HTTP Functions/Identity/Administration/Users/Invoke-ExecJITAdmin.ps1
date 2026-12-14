@@ -299,6 +299,8 @@ function Invoke-ExecJITAdmin {
                 $Retries++
             } while ( $null -eq $TapRequest.temporaryAccessPass -and $Retries -le $MAX_TAP_RETRIES )
 
+            if (-not $TapRequest.temporaryAccessPass) { throw "Graph did not return a Temporary Access Pass for $Username" }
+
             $TempPass = $TapRequest.temporaryAccessPass
             $PasswordExpiration = $TapRequest.LifetimeInMinutes
 

@@ -69,6 +69,7 @@ function Invoke-ExecSAMAppPermissions {
                 }
                 Write-LogMessage -headers $Request.Headers -API 'ExecSAMAppPermissions' -message 'CIPP-SAM permissions updated' -Sev 'Info' -LogData $Applied
             } catch {
+                Write-LogMessage -headers $Request.Headers -API 'ExecSAMAppPermissions' -tenant 'Global' -message "Failed to update CIPP-SAM permissions: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 $StatusCode = [HttpStatusCode]::InternalServerError
                 $Body = @{
                     'Results' = $_.Exception.Message
@@ -87,6 +88,7 @@ function Invoke-ExecSAMAppPermissions {
                 }
                 Write-LogMessage -headers $Request.Headers -API 'ExecSAMAppPermissions' -message 'CIPP-SAM permissions reset to CIPP defaults' -Sev 'Info'
             } catch {
+                Write-LogMessage -headers $Request.Headers -API 'ExecSAMAppPermissions' -tenant 'Global' -message "Failed to reset CIPP-SAM permissions: $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
                 $StatusCode = [HttpStatusCode]::InternalServerError
                 $Body = @{
                     'Results' = $_.Exception.Message

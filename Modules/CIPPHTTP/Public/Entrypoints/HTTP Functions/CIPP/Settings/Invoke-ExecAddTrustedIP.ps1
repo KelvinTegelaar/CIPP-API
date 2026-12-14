@@ -24,13 +24,20 @@ function Invoke-ExecAddTrustedIP {
         })
     }
 
-    $tenantDomain = if ($tenantfilter -eq 'AllTenants') { 'AllTenants' }
-    else { (Get-Tenants -TenantFilter $tenantfilter).defaultDomainName }
+    $Tenant = if ($tenantfilter -ne 'AllTenants') { @(Get-Tenants -TenantFilter $tenantfilter)[0] }
+    $tenantDomain = if ($tenantfilter -eq 'AllTenants') { 'AllTenants' } else { [string]$Tenant.defaultDomainName }
     if (-not $tenantDomain) {
         return ([HttpResponseContext]@{
             StatusCode = [HttpStatusCode]::BadRequest
             Body       = @{ results = "Invalid tenantfilter '$tenantfilter'" }
         })
+    }
+    $PartitionKey = 'AllTenants'
+    $LegacyKeys = @()
+    if ($tenantfilter -ne 'AllTenants') {
+        $Keys = Get-CIPPTenantPartitionKey -TenantFilter $tenantfilter -Lookup (Get-CIPPTenantLookup -Tenants @($Tenant))
+        $PartitionKey = $Keys.Primary
+        $LegacyKeys = @($Keys.All | Select-Object -Skip 1)
     }
 
     # Trusted, Blocked, or NotTrusted to make the entry neutral again
@@ -63,18 +70,29 @@ function Invoke-ExecAddTrustedIP {
     try {
         $Table = Get-CippTable -tablename 'trustedIps'
         foreach ($Range in $Ranges) {
+            $RowKey = $Range -replace '/', '_'
+            $SafeRowKey = $RowKey -replace "'", "''"
+            $LegacyRows = @(foreach ($LegacyKey in $LegacyKeys) {
+                    foreach ($Row in @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($LegacyKey -replace "'", "''")' and RowKey eq '$SafeRowKey'")) {
+                        if ($Row) { $Row }
+                    }
+                })
             # '/' is not allowed in a table key: the key carries '_' and the range itself is stored alongside
             if ($State -eq 'NotTrusted') {
-                Remove-AzDataTableEntity @Table -Entity @{ PartitionKey = $tenantDomain; RowKey = $Range -replace '/', '_' } -Force
+                $CurrentRows = @(foreach ($Row in @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($PartitionKey -replace "'", "''")' and RowKey eq '$SafeRowKey'")) {
+                        if ($Row) { $Row }
+                    })
+                foreach ($Row in @($CurrentRows + $LegacyRows)) { Remove-AzDataTableEntity @Table -Entity $Row -Force }
                 continue
             }
             Add-CIPPAzDataTableEntity @Table -Entity @{
-                PartitionKey = $tenantDomain
-                RowKey       = $Range -replace '/', '_'
+                PartitionKey = $PartitionKey
+                RowKey       = $RowKey
                 Range        = $Range
                 state        = $State
                 Note         = $Note
             } -Force
+            foreach ($Row in $LegacyRows) { Remove-AzDataTableEntity @Table -Entity $Row -Force }
         }
         $Result = if ($State -eq 'NotTrusted') { "Removed $($Ranges -join ', ') from the list for $($tenantDomain)" }
         else { "Marked $($Ranges -join ', ') as $(@{ Trusted = 'Safe'; Blocked = 'Compromised' }[$State]) for $($tenantDomain)" }

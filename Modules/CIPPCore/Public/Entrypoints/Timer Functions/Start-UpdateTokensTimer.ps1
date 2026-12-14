@@ -2,6 +2,8 @@ function Start-UpdateTokensTimer {
     <#
     .SYNOPSIS
     Start the Update Tokens Timer
+    .FUNCTIONALITY
+    Internal
     #>
     [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '')]
     [CmdletBinding(SupportsShouldProcess = $true)]

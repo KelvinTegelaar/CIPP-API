@@ -50,7 +50,7 @@ function Push-CIPPTemplateToRepo {
         $Basename = $EntityName -replace '\s', '_' -replace '[^\w\d_]', ''
         $Path = '{0}/{1}.json' -f $Entity.PartitionKey, $Basename
         # ManualImport is local state and stays out of the repo file
-        $File = if ($LinkedTemplates) { $Entity | Select-Object *, @{ n = 'LinkedTemplates'; e = { ConvertTo-Json -Compress -Depth 5 -InputObject @($LinkedTemplates) } } -ExcludeProperty ManualImport } else { $Entity | Select-Object * -ExcludeProperty ManualImport }
+        $File = if ($LinkedTemplates) { $Entity | Select-Object *, @{ n = 'LinkedTemplates'; e = { ConvertTo-Json -Compress -Depth 5 -InputObject @($LinkedTemplates) } } -ExcludeProperty ManualImport, CompleteSnapshotHash } else { $Entity | Select-Object * -ExcludeProperty ManualImport, CompleteSnapshotHash }
         # Pretty-printed, not compressed: repo files are hand-edited on GitHub.
         $PushResult = Push-GitHubContent -FullName $FullName -Path $Path -Content ($File | ConvertTo-Json -Depth 100) -Message $Message -Branch $Branch
         # A push that returns no blob sha did not land (integration disabled, or no write access).

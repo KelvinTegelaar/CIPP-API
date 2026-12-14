@@ -20,6 +20,7 @@ function Invoke-CIPPStandardSmartLockout {
             "EIDSCAPR01"
             "EIDSCAPR02"
             "CIS_5_2_3_3"
+            "aad_password_protection"
         ADDEDCOMPONENT
             {"type":"number","name":"standards.SmartLockout.LockoutDurationInSeconds","label":"Lockout Duration (seconds)","default":60,"required":true}
             {"type":"number","name":"standards.SmartLockout.LockoutThreshold","label":"Lockout Threshold (failed attempts)","default":10,"required":true}

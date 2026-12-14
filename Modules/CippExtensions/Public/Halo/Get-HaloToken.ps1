@@ -4,7 +4,7 @@ function Get-HaloToken {
         $Configuration
     )
     if (![string]::IsNullOrEmpty($Configuration.ClientID)) {
-        $Secret = Get-ExtensionAPIKey -Extension 'HaloPSA'
+        $Secret = Get-ExtensionAPIKey -Extension 'HaloPSA' -Address $Configuration.AuthURL
 
         $body = @{
             grant_type    = 'client_credentials'

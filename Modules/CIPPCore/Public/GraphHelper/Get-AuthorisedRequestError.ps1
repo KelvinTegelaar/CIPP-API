@@ -37,6 +37,9 @@ function Get-AuthorisedRequestError {
 
     # -IncludeAll: the default lookup leaves excluded tenants out, which hid the excluded case below.
     $Tenant = Get-Tenants -IncludeAll -TenantFilter $TenantID | Select-Object -First 1
+    if ($script:CippScheduledTaskTenantStorage -and $script:CippScheduledTaskTenantStorage.Value -and $Tenant.customerId -ne $script:CippScheduledTaskTenantStorage.Value) {
+        return [System.UnauthorizedAccessException]::new("$Context denied: this task runs for one tenant, and the request was for another tenant or for no tenant.")
+    }
     # A tenant-restricted caller only sees their own tenants, so anything outside them means "outside your access"
     # whether or not CIPP manages it - and saying which would reveal what tenants exist.
     if ($script:CippAllowedTenantsStorage -and $null -ne $script:CippAllowedTenantsStorage.Value -and

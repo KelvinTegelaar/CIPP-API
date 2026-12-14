@@ -14,5 +14,6 @@ function Get-GitHubFileTree {
         [string]$Branch
     )
 
-    Invoke-GitHubApiRequest -Path "repos/$FullName/git/trees/$($Branch)?recursive=1" -Method GET
+    if (-not (Test-CIPPRepoSource -Source $FullName)) { throw [System.ArgumentException]::new("'$FullName' is not a GitHub repository (owner/repo).") }
+    Invoke-GitHubApiRequest -Path "repos/$FullName/git/trees/$(ConvertTo-GitHubUriPath -Path $Branch)?recursive=1" -FunctionAppPath "repos/$FullName/git/trees/$($Branch)?recursive=1" -Method GET
 }

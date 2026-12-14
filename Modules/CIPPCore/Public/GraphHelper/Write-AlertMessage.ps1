@@ -3,6 +3,7 @@ function Write-AlertMessage($message, $tenant = 'None', $tenantId = $null, $LogD
     .FUNCTIONALITY
     Internal
     #>
+
     #Do duplicate detection, if no duplicate, write.
     $Table = Get-CIPPTable -tablename CippLogs
     $PartitionKey = Get-Date -UFormat '%Y%m%d'

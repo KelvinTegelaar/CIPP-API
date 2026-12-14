@@ -18,7 +18,7 @@ function ConvertTo-SPOAdminListInt64 {
         $Raw
     )
 
-    if ($null -eq $Raw -or $Raw -eq '') { return $null }
+    if ($null -eq $Raw) { return $null }
     if ($Raw -is [int64]) { return $Raw }
     if ($Raw -is [int] -or $Raw -is [long]) { return [int64]$Raw }
 

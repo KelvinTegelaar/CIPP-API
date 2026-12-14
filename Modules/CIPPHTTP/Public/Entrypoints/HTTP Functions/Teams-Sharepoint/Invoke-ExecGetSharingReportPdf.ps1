@@ -27,6 +27,7 @@ function Invoke-ExecGetSharingReportPdf {
         $Raw = Get-CIPPSharePointSharingReport -TenantFilter $TenantFilter
         $Report = Build-CippSharingReportTree -Data @{
             TenantName    = $TenantName
+            DateFormat    = Get-CippReportDateFormat -BrandingPresetId $BrandingPresetId
             summary       = $Raw.summary
             links         = $Raw.links
             topRecipients = $Raw.topRecipients
@@ -34,7 +35,7 @@ function Invoke-ExecGetSharingReportPdf {
         }
 
         $Bytes = ConvertTo-CippReportPdf -Blocks $Report.Blocks -Variables $Report.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'Sharing Report' -BrandingPresetId $BrandingPresetId
-        $FileName = ("Sharing_Report_$TenantFilter" -replace '[^a-zA-Z0-9_\-]', '_') + '.pdf'
+        $FileName = ConvertTo-CippReportFileName -Name "Sharing_Report_$TenantFilter" -Extension 'pdf'
         return ([HttpResponseContext]@{
                 StatusCode  = [HttpStatusCode]::OK
                 ContentType = 'application/pdf'

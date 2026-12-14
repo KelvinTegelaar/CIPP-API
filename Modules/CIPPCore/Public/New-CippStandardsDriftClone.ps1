@@ -1,4 +1,8 @@
 function New-CippStandardsDriftClone {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param (
         [Parameter(Mandatory)][string]$TemplateId,

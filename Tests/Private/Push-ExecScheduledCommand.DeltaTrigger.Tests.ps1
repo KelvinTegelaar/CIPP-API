@@ -35,7 +35,7 @@ BeforeAll {
     function Get-UnixNow { [int64](([datetime]::UtcNow) - (Get-Date '1/1/1970')).TotalSeconds }
 
     function New-DeltaTask {
-        param([string]$Recurrence = '15m', [string]$ExecutionMode = 'once', [int64]$ScheduledTime = (Get-UnixNow))
+        param([string]$Recurrence = '15m', [string]$ExecutionMode = 'once', [int64]$ScheduledTime = (Get-UnixNow), [string]$ExecutePerResource = 'true')
         [pscustomobject]@{
             PartitionKey  = 'ScheduledTask'
             RowKey        = 'task-1'
@@ -46,18 +46,18 @@ BeforeAll {
             ScheduledTime = "$ScheduledTime"
             Command       = 'Clear-CIPPImmutableID'
             Parameters    = '{}'
-            Trigger       = "{`"Type`":`"DeltaQuery`",`"DeltaResource`":`"users`",`"ResourceFilter`":[`"user-1`"],`"EventType`":`"deleted`",`"ExecutePerResource`":true,`"ExecutionMode`":`"$ExecutionMode`"}"
+            Trigger       = "{`"Type`":`"DeltaQuery`",`"DeltaResource`":`"users`",`"ResourceFilter`":[`"user-1`"],`"EventType`":`"deleted`",`"ExecutePerResource`":$ExecutePerResource,`"ExecutionMode`":`"$ExecutionMode`"}"
         }
     }
 
     function Invoke-Task {
-        param($Task)
+        param($Task, $Parameters = [pscustomobject]@{ TenantFilter = 'contoso.com'; UserID = 'user-1' })
         $script:Writes = [System.Collections.Generic.List[object]]::new()
         $script:Escaped = $null
         try {
             $null = Push-ExecScheduledCommand -Item ([pscustomobject]@{
                     Command      = $Task.Command
-                    Parameters   = [pscustomobject]@{ TenantFilter = 'contoso.com'; UserID = 'user-1' }
+                    Parameters   = $Parameters
                     TaskInfo     = $Task
                     FunctionName = 'ExecScheduledCommand'
                 })
@@ -200,6 +200,17 @@ Describe 'Push-ExecScheduledCommand delta trigger' {
             $Final = Invoke-Task -Task (New-DeltaTask -ExecutionMode 'always')
 
             $Final.TaskState | Should -Be 'Planned'
+        }
+
+        It 'replaces every %variable% parameter when the command runs <Mode>' -ForEach @(
+            @{ Mode = 'once per matched resource'; ExecutePerResource = 'true' }
+            @{ Mode = 'once for the batch'; ExecutePerResource = 'false' }
+        ) {
+            Mock -CommandName Test-DeltaQueryConditions -MockWith { @{ ConditionsMet = $true; MatchedData = @([pscustomobject]@{ id = 'user-1'; displayName = 'Bob' }) } }
+
+            $null = Invoke-Task -Task (New-DeltaTask -ExecutePerResource $ExecutePerResource) -Parameters ([pscustomobject]@{ TenantFilter = 'contoso.com'; UserID = '%id%'; APIName = '%displayName%' })
+
+            Should -Invoke Clear-CIPPImmutableID -Times 1 -Exactly -ParameterFilter { $UserID -eq 'user-1' -and $APIName -eq 'Bob' }
         }
     }
 }

@@ -175,11 +175,22 @@ function Invoke-CIPPBaselineStandard {
                 } elseif ($HasToken) {
                     $VariableProperty.Value = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text $VariableProperty.Value
                 }
-                # A switch bound to a custom variable resolves to text; compare and writes are type-strict, so make it a bool.
-                if ($VariableProperty.Value -is [string] -and "$(($Definition.variables ?? [PSCustomObject]@{}).($VariableProperty.Name).type)" -eq 'switch') {
+                # A switch or number bound to a custom variable resolves to text; compare and writes are type-strict, so convert it.
+                if ($VariableProperty.Value -is [string]) {
                     $Text = $VariableProperty.Value.Trim()
-                    if ($Text -in @('true', '1', 'yes')) { $VariableProperty.Value = $true }
-                    elseif ($Text -in @('false', '0', 'no')) { $VariableProperty.Value = $false }
+                    switch ("$(($Definition.variables ?? [PSCustomObject]@{}).($VariableProperty.Name).type)") {
+                        'switch' {
+                            if ($Text -in @('true', '1', 'yes')) { $VariableProperty.Value = $true }
+                            elseif ($Text -in @('false', '0', 'no')) { $VariableProperty.Value = $false }
+                        }
+                        'number' {
+                            $Number = [decimal]0
+                            if ([decimal]::TryParse($Text, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$Number)) {
+                                # The same types ConvertFrom-Json gives a typed-in value, so compare treats both alike.
+                                $VariableProperty.Value = if ($Number % 1 -eq 0 -and [Math]::Abs($Number) -le [long]::MaxValue) { [long]$Number } else { [double]$Number }
+                            }
+                        }
+                    }
                 }
             }
             $Normalized
@@ -369,6 +380,11 @@ function Invoke-CIPPBaselineStandard {
                 } elseif ($_.Value.type -eq 'switch' -and $Configured -is [string] -and $Configured -ne '') {
                     # Normalize turned every true/false into a bool, so a string here is a custom variable this tenant has no true/false value for.
                     "$($_.Name) ('$Configured' is not true or false for this tenant)"
+                } elseif ($_.Value.type -eq 'number' -and $Configured -is [string] -and $Configured -ne '') {
+                    "$($_.Name) ('$Configured' is not a number for this tenant)"
+                } elseif ($_.Value.type -eq 'number' -and ($Configured -is [long] -or $Configured -is [double]) -and (($null -ne $_.Value.validators.min.value -and $Configured -lt $_.Value.validators.min.value) -or ($null -ne $_.Value.validators.max.value -and $Configured -gt $_.Value.validators.max.value))) {
+                    # A tenant's variable never passes the editor's min/max checks.
+                    "$($_.Name) ($Configured is outside $($_.Value.validators.min.value ?? 'any')-$($_.Value.validators.max.value ?? 'any') for this tenant)"
                 }
             })
         if ($Unresolved.Count -gt 0) {
@@ -602,7 +618,7 @@ function Invoke-CIPPBaselineStandard {
         # A prepare hook that names why it cannot grade leaves nothing to compare or act on. The tenant is
         # licensed by now, so that is an error, and the executor must not run against no data.
         if ($null -eq $Current -and $PrepareNoDataReason) {
-            Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "$($Item.Standard): $PrepareNoDataReason - Run $RunId" -Sev 'Error'
+            if (-not $GradeOnly -or -not $Prepared.ConfigError) { Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "$($Item.Standard): $PrepareNoDataReason - Run $RunId" -Sev 'Error' }
             $Result.Outcome = 'Error'
             $Result.Status = if ("$PriorStatus".StartsWith('Denied')) { $PriorStatus } else { 'Error' }
             if (-not $GradeOnly) { Set-CIPPBaselineResult -Result $Result -Prior $Prior -RunId $RunId -Detail "Error: $PrepareNoDataReason" }
@@ -853,7 +869,8 @@ function Invoke-CIPPBaselineStandard {
                 $Result.Outcome = 'Compliant'
                 $Result.Status = 'Compliant'
             } else {
-                Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Successfully changed `"$Label`" to $ExpectedJson - Run $RunId" -Sev 'Info'
+                $ChangedFrom = if (-not $Compliant -and $null -ne $Result.CurrentValue) { " from $(ConvertTo-Json -Compress -Depth 100 -InputObject $Result.CurrentValue)" }
+                Write-LogMessage -API 'Baselines' -tenant $TenantFilter -message "Successfully changed `"$Label`"$ChangedFrom to $ExpectedJson - Run $RunId" -Sev 'Info'
                 # Optimistic post-write: the next run's cache read verifies it.
                 $Result.CurrentValue = $Expected
                 $Result.Compliant = $true

@@ -9,7 +9,7 @@ function Get-CIPPBaseline {
         rows carry every standard's configuration, scope, stage membership, and action posture.
         Assignment derives from the delta scopes. Per-stage occupancy and per-tenant stage
         progress come from BaselineRolloutState; an assigned tenant without a state row sits
-        in stage 1 since the baseline was assigned.
+        in stage 1 with no entry time until the graduation pass stores one.
     .FUNCTIONALITY
         Internal
     #>
@@ -341,10 +341,10 @@ function Get-CIPPBaseline {
                 $TenantStates.Add((& $NewState $Domain ([int]($State.currentStage ?? 1)) $State.enteredStageAt))
             }
 
-            # Every assigned tenant without a state row defaults to stage 1 since assignment.
+            # An assigned tenant without a state row is in stage 1; the graduation pass stores its entry time.
             foreach ($Domain in $AssignedDomains) {
                 if ($TenantStates.tenantFilter -notcontains $Domain) {
-                    $TenantStates.Add((& $NewState $Domain 1 $RolloutRow.updatedAt))
+                    $TenantStates.Add((& $NewState $Domain 1 $null))
                 }
             }
 

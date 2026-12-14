@@ -226,11 +226,11 @@ namespace CIPP
     // 3. Tune connection pool parameters independently per destination so
     //    high-volume endpoints (Graph) don't starve low-volume ones (Login).
     //
-    // PORT BUDGET (125 total, targeting ~75 allocated, ~50 buffer)
+    // PORT BUDGET (125 total per Function App instance)
     // -------------------------------------------------------------
     //   Graph          30   microsoft.com graph endpoints
     //   EXO            20   Exchange Online / Outlook endpoints
-    //   Login           5   login.microsoftonline.com (token acquisition)
+    //   Login          20   login.microsoftonline.com (token acquisition; cold multi-tenant fan-out)
     //   AdminPlane      5   admin.microsoft.com, reports, Defender, etc.
     //   Compliance      5   compliance redirect discovery (no-redirect)
     //   PartnerCenter   5   api.partnercenter.microsoft.com
@@ -240,7 +240,7 @@ namespace CIPP
     //   Syncro          5   *.syncromsp.com (PSA tickets, customer mapping)
     //   Default         5   catch-all + absorbs legacy Invoke-RestMethod calls
     //   ─────────────
-    //   Total         101   leaves a 24-port buffer for the Functions host,
+    //   Total         116   leaves a 9-port buffer for the Functions host,
     //                       Durable extension, AppInsights, Azure SDK clients,
     //                       and any stragglers that bypass the pool.
     //
@@ -389,10 +389,9 @@ namespace CIPP
 
         /// <summary>
         /// Login client — token acquisition against login.microsoftonline.com.
-        /// Cap: 5 connections. HTTP/2 disabled — login.microsoftonline.com
-        /// does not benefit from H2 multiplexing for short-lived token
-        /// requests, and tokens are cached aggressively so the steady-state
-        /// rate of requests is low.
+        /// Cap: 20 connections, so a multi-tenant call can fetch its cold tokens
+        /// at once. HTTP/2 disabled — login.microsoftonline.com only speaks
+        /// HTTP/1.1, so each connection carries one token request at a time.
         /// </summary>
         private static HttpClient BuildLoginClient() => new HttpClient(new SocketsHttpHandler
         {
@@ -402,7 +401,7 @@ namespace CIPP
             EnableMultipleHttp2Connections = false,
             AllowAutoRedirect              = true,
             MaxAutomaticRedirections       = 5,
-            MaxConnectionsPerServer        = MaxConn("LoginMaxConnectionsPerServer", 5),
+            MaxConnectionsPerServer        = MaxConn("LoginMaxConnectionsPerServer", 20),
         }) { Timeout = Timeout.InfiniteTimeSpan };
 
         /// <summary>

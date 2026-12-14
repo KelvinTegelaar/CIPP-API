@@ -46,9 +46,12 @@ function Get-CIPPEnrollmentTimeDeviceMembershipTarget {
 
     try {
         $Table = Get-CIPPTable -TableName 'EnrollmentTimeMembershipTargets'
-        $Marker = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$TenantFilter' and RowKey eq '$PolicyId'" | Select-Object -First 1
-        if ($Marker) {
-            return [PSCustomObject]@{ GroupId = [string]$Marker.GroupId; Source = 'Marker' }
+        $SafePolicyId = $PolicyId -replace "'", "''"
+        foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter).All) {
+            $Marker = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($Key -replace "'", "''")' and RowKey eq '$SafePolicyId'" | Select-Object -First 1
+            if ($Marker) {
+                return [PSCustomObject]@{ GroupId = [string]$Marker.GroupId; Source = 'Marker' }
+            }
         }
     } catch {
         Write-Information "Could not read the enrollment time device membership marker for policy $PolicyId : $($_.Exception.Message)"

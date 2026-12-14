@@ -96,33 +96,9 @@ function Test-CippRoleTenantScope {
         return $true
     }
 
-    $ExpandedAllowedTenants = foreach ($AllowedItem in $Role.AllowedTenants) {
-        if ($AllowedItem -is [PSCustomObject] -and $AllowedItem.type -eq 'Group') {
-            try {
-                $GroupMembers = Expand-CIPPTenantGroups -TenantFilter @($AllowedItem)
-                $GroupMembers | ForEach-Object { $_.addedFields.customerId }
-            } catch {
-                Write-Warning "Failed to expand allowed tenant group '$($AllowedItem.label)': $($_.Exception.Message)"
-                @()
-            }
-        } else {
-            $AllowedItem
-        }
-    }
-
-    $ExpandedBlockedTenants = foreach ($BlockedItem in $Role.BlockedTenants) {
-        if ($BlockedItem -is [PSCustomObject] -and $BlockedItem.type -eq 'Group') {
-            try {
-                $GroupMembers = Expand-CIPPTenantGroups -TenantFilter @($BlockedItem)
-                $GroupMembers | ForEach-Object { $_.addedFields.customerId }
-            } catch {
-                Write-Warning "Failed to expand blocked tenant group '$($BlockedItem.label)': $($_.Exception.Message)"
-                @()
-            }
-        } else {
-            $BlockedItem
-        }
-    }
+    # Every stored entry shape (customerId, domain, tenant object, group) resolves to tenant ids here.
+    $ExpandedAllowedTenants = @(Expand-CippScopeTenantItem -Items $Role.AllowedTenants -Kind 'allowed' -Tenants $Tenants)
+    $ExpandedBlockedTenants = @(Expand-CippScopeTenantItem -Items $Role.BlockedTenants -Kind 'blocked' -Tenants $Tenants)
 
     if ($ExpandedAllowedTenants -contains 'AllTenants') {
         $AllowedTenants = $Tenants.customerId
@@ -145,12 +121,17 @@ function Test-CippRoleTenantScope {
         if ($TreatUnresolvedAsInScope) {
             return ($AllowedGroupIds -contains $TenantFilter -or $Members.Where({ $AllowedTenants -contains $_ -and $ExpandedBlockedTenants -notcontains $_ }, 'First').Count -gt 0)
         }
+        # 'All tenants except' may view through a group holding a tenant it reaches; the request is narrowed to those tenants
+        if ($TenantSelector -and $ApiRole -match '\.Read$' -and $ExpandedAllowedTenants -contains 'AllTenants' -and $Members.Where({ $AllowedTenants -contains $_ -and $ExpandedBlockedTenants -notcontains $_ }, 'First').Count -gt 0) {
+            return $true
+        }
         return ($AllowedGroupIds -contains $TenantFilter -and $Members.Where({ $ExpandedBlockedTenants -contains $_ }, 'First').Count -eq 0)
     }
 
-    $Tenant = ($Tenants | Where-Object { $TenantFilter -eq $_.customerId -or $TenantFilter -eq $_.defaultDomainName }).customerId
-    if ($Tenant) {
-        return ($AllowedTenants -contains $Tenant -and $ExpandedBlockedTenants -notcontains $Tenant)
+    $TargetTenant = $Tenants.Where({ $TenantFilter -eq $_.customerId -or $TenantFilter -eq $_.defaultDomainName }, 'First')[0]
+    if ($TargetTenant) {
+        # An unresolved blocked entry is kept raw, so a block matches the tenant's id or domain.
+        return ($AllowedTenants -contains $TargetTenant.customerId -and $ExpandedBlockedTenants -notcontains $TargetTenant.customerId -and $ExpandedBlockedTenants -notcontains $TargetTenant.defaultDomainName)
     }
 
     # No filter (or an AllTenants request the ApiRole branches above did not handle):

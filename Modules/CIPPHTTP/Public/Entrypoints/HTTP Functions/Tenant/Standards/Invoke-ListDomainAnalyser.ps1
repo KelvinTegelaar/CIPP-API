@@ -13,7 +13,10 @@ Function Invoke-ListDomainAnalyser {
     # Interact with query parameters or the body of the request.
     $TenantFilter = $Request.Query.tenantFilter
 
-    $Results = Get-CIPPDomainAnalyser -TenantFilter $TenantFilter
+    # Set to true to read the latest analysis results instead of a recently cached copy
+    $SkipCache = $Request.Query.InvalidateCIPPCache -eq $true
+
+    $Results = Get-CIPPDomainAnalyser -TenantFilter $TenantFilter -SkipCache:$SkipCache
 
     return ([HttpResponseContext]@{
             StatusCode = [HttpStatusCode]::OK

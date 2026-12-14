@@ -5,7 +5,7 @@ function Invoke-ListManagedBaselineGuide {
     .ROLE
         Tenant.Baselines.Read
     .DESCRIPTION
-        Returns the implementation guide CyberDrain ships with a managed baseline: an overview, and per stage the guidance and the communication examples. Ask with id (a published baseline), requestId (a custom baseline request) or GUID (a managed baseline already added to this instance).
+        Returns the implementation guide CyberDrain ships with a managed baseline: an overview, and per stage the guidance, the communication examples and the standards in it, with the name of the template a standard deploys or of the manual task it is. Ask with id (a published baseline), requestId (a custom baseline request) or GUID (a managed baseline already added to this instance).
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
@@ -41,10 +41,38 @@ function Invoke-ListManagedBaselineGuide {
         foreach ($StageGuide in @($Package.Guide.stages)) {
             if ($StageGuide.name) { $StageGuides["$($StageGuide.name)"] = $StageGuide }
         }
+        # A standard that carries a template or a manual task is listed by that template's or task's name.
+        $Definitions = @{}
+        foreach ($Definition in @(Get-CIPPBaselineDefinition)) {
+            if ($Definition.name) { $Definitions["$($Definition.name)"] = $Definition }
+        }
+        $TemplateNames = @{}
+        foreach ($Reference in @($Package.Baseline.referencedTemplates)) {
+            if ($Reference.guid -and $Reference.displayName) { $TemplateNames["$($Reference.guid)"] = "$($Reference.displayName)" }
+        }
         $Stages = foreach ($Stage in @($Package.Baseline.stages)) {
             $StageGuide = $StageGuides["$($Stage.name)"]
             [PSCustomObject]@{
                 name           = "$($Stage.name)"
+                standards      = @(foreach ($Config in @($Stage.standards)) {
+                        if (-not $Config.standard) { continue }
+                        $Definition = $Definitions["$($Config.standard)"]
+                        $Title = ''
+                        if ($Definition.instanceIdentity) {
+                            $Identity = $Config.variables.$($Definition.instanceIdentity)
+                            $Title = "$($Identity.label ?? $TemplateNames["$($Identity.value ?? $Identity)"])"
+                        } elseif ($Definition.manual.taskName) {
+                            $Title = "$($Config.variables.$("$($Definition.manual.taskName)".Trim('%')))"
+                        }
+                        [PSCustomObject]@{
+                            name         = "$($Config.standard)"
+                            label        = "$($Definition.label ?? $Config.standard)"
+                            title        = $Title
+                            category     = "$($Definition.cat)"
+                            impact       = "$($Definition.impact)"
+                            impactColour = "$($Definition.impactColour)"
+                        }
+                    })
                 guide          = "$($StageGuide.guide)"
                 communications = @(foreach ($Example in @($StageGuide.communications)) {
                         if (-not $Example.body) { continue }

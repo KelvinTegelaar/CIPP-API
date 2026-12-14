@@ -10,6 +10,9 @@ function Get-CIPPAsyncDeployment {
 
     .PARAMETER JobId
     The deployment job id
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param(

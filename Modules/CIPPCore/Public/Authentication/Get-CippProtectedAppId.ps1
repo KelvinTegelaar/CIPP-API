@@ -2,6 +2,8 @@ function Get-CippProtectedAppId {
     <#
     .SYNOPSIS
     App IDs CIPP itself signs in with (SAM, CIPP-SSO / EasyAuth) that must never be managed as API clients.
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param()

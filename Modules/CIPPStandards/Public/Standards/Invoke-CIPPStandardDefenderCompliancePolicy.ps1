@@ -43,6 +43,12 @@ function Invoke-CIPPStandardDefenderCompliancePolicy {
         POWERSHELLEQUIVALENT
             Graph API - deviceManagement/mobileThreatDefenseConnectors
         RECOMMENDEDBY
+        REQUIREDCAPABILITIES
+            "INTUNE_A"
+            "MDM_Services"
+            "EMS"
+            "SCCM"
+            "MICROSOFTINTUNEPLAN1"
         UPDATECOMMENTBLOCK
             Run the Tools\Update-StandardsComments.ps1 script to update this comment block
     .LINK
@@ -50,6 +56,11 @@ function Invoke-CIPPStandardDefenderCompliancePolicy {
     #>
 
     param($Tenant, $Settings)
+
+    $TestResult = Test-CIPPStandardLicense -StandardName 'DefenderCompliancePolicy' -TenantFilter $Tenant -Preset Intune
+    if ($TestResult -eq $false) {
+        return $true
+    }
 
     $ConnectorUri = 'https://graph.microsoft.com/beta/deviceManagement/mobileThreatDefenseConnectors/fc780465-2017-40d4-a0c5-307022471b92'
 

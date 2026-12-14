@@ -116,7 +116,17 @@ if ($Coverage) {
     $config.CodeCoverage.OutputPath = Join-Path $TestsRoot 'coverage.xml'
 }
 
-$result = Invoke-Pester -Configuration $config
+# Keep date and number assertions consistent across developer machines.
+$CallerCulture = [cultureinfo]::CurrentCulture
+$CallerDefaultCulture = [cultureinfo]::DefaultThreadCurrentCulture
+try {
+    [cultureinfo]::CurrentCulture = [cultureinfo]::InvariantCulture
+    [cultureinfo]::DefaultThreadCurrentCulture = [cultureinfo]::InvariantCulture
+    $result = Invoke-Pester -Configuration $config
+} finally {
+    [cultureinfo]::CurrentCulture = $CallerCulture
+    [cultureinfo]::DefaultThreadCurrentCulture = $CallerDefaultCulture
+}
 
 # Surface a real exit code by default so agents / pipelines that key off process status
 # see a red suite as red. -NoExitCode opts out for interactive shells.

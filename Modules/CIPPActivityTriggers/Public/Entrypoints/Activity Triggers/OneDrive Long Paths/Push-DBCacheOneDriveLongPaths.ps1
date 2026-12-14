@@ -36,7 +36,7 @@ function Push-DBCacheOneDriveLongPaths {
         return @()
     }
 
-    $SiteKeySegment = ($SiteId -replace '[/\\#?]', '_') -replace '[\u0000-\u001F\u007F-\u009F]', ''
+    $SiteKeySegment = ConvertTo-CIPPTableKey -Value $SiteId
     $CheckpointRowKey = "chk-$SiteKeySegment"
 
     $TimeboxSeconds = 540

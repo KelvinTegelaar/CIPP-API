@@ -21,6 +21,7 @@ BeforeAll {
     foreach ($Name in 'ConvertTo-CippReportPdf.ps1', 'Invoke-ExecPreviewBrandingReportPdf.ps1') {
         . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter $Name | Select-Object -First 1 -ExpandProperty FullName)
     }
+    . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Get-CIPPBecAnalysisWindow.ps1' | Select-Object -First 1 -ExpandProperty FullName)
     function Get-CIPPBrandingSettings { @{ colour = '#F77F00' } }
     function Get-CIPPBrandingPreset { param($Id, [switch]$SkipImageData) @() }
     function Write-LogMessage { param([Parameter(ValueFromRemainingArguments = $true)]$Rest) }
@@ -37,14 +38,14 @@ Describe 'Invoke-ExecPreviewBrandingReportPdf' {
         @{ type = 'sharing' }, @{ type = 'permissions' }, @{ type = 'mailFlow' }, @{ type = 'storage' }, @{ type = 'licensing' }, @{ type = 'baseline' }, @{ type = 'domain' }
     ) {
         $Response = Invoke-Preview @{ reportType = $type; branding = @{ colour = '#0E4C92'; coverStock = 'none'; footerText = '%tenantname% preview' } }
-        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK) -Because $Response.Body
         $Response.ContentType | Should -Be 'application/pdf'
         [System.Text.Encoding]::ASCII.GetString($Response.Body[0..4]) | Should -Be '%PDF-'
     }
 
     It 'falls back to the executive sample and the saved branding when the body is empty' {
         $Response = Invoke-Preview @{}
-        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK) -Because $Response.Body
         [System.Text.Encoding]::ASCII.GetString($Response.Body[0..4]) | Should -Be '%PDF-'
     }
 

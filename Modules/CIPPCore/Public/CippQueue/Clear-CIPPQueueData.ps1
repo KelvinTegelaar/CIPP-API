@@ -1,4 +1,8 @@
 function Clear-CIPPQueueData {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     param($Request = $null, $TriggerMetadata = $null)
     $CippQueue = Get-CippTable -TableName 'CippQueue'
     Clear-AzDataTable @CippQueue

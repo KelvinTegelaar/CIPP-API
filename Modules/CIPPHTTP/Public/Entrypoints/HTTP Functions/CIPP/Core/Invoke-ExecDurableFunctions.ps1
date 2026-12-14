@@ -7,6 +7,8 @@ function Invoke-ExecDurableFunctions {
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param($Request, $TriggerMetadata)
+    $Headers = $Request.Headers
+    $APIName = $Request.Params.CIPPEndpoint ?? 'ExecDurableFunctions'
     # Collect info
     $StorageContext = New-AzStorageContext -ConnectionString $env:AzureWebJobsStorage
     $FunctionName = $env:WEBSITE_SITE_NAME
@@ -123,50 +125,66 @@ function Invoke-ExecDurableFunctions {
                     }
                 }
 
+                Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message 'Durable Queues reset successfully' -Sev 'Info'
                 $Body = [PSCustomObject]@{
                     Message = 'Durable Queues reset successfully'
                 }
 
             } catch {
+                $Exception = Get-CippException -Exception $_
+                Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message "Error resetting durables: $($_.Exception.Message)" -Sev 'Error' -LogData $Exception
                 $StatusCode = [HttpStatusCode]::InternalServerError
                 $Body = [PSCustomObject]@{
                     Message   = "Error resetting durables: $($_.Exception.Message)"
-                    Exception = Get-CippException -Exception $_
+                    Exception = $Exception
                 }
             }
         }
         'PurgeOrchestrators' {
-            $HistoryTable = Get-CippTable -TableName ('{0}History' -f $FunctionName)
-            if ($Request.Query.PartitionKey) {
-                $HistoryEntities = Get-CIPPAzDataTableEntity @HistoryTable -Filter "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Request.Query.PartitionKey)'" -Property RowKey, PartitionKey
-                if ($HistoryEntities) {
-                    Remove-CIPPAzDataTableEntity -Force @HistoryTable -Entity $HistoryEntities
-                }
-                $Instance = Get-CIPPAzDataTableEntity @InstancesTable -Filter "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Request.Query.PartitionKey)'" -Property RowKey, PartitionKey
-                if ($Instance) {
-                    Remove-CIPPAzDataTableEntity -Force @InstancesTable -Entity $Instance
-                }
-                $Body = [PSCustomObject]@{
-                    Results = 'Orchestrator {0} purged successfully' -f $Request.Query.PartitionKey
-                }
-            } else {
-                Remove-AzDataTable @InstancesTable
-                Remove-AzDataTable @HistoryTable
-                # Drop these from the Get-CIPPTable cache so they get recreated on next use.
-                Unregister-CIPPTable -TableName @(
-                    ('{0}Instances' -f $FunctionName)
-                    ('{0}History' -f $FunctionName)
-                )
-                $BlobContainer = '{0}-largemessages' -f $Function.Name
-                if (Get-AzStorageContainer -Name $BlobContainer -Context $StorageContext -ErrorAction SilentlyContinue) {
-                    Write-Information "- Removing blob container: $BlobContainer"
-                    if ($PSCmdlet.ShouldProcess($BlobContainer, 'Remove Blob Container')) {
-                        Remove-AzStorageContainer -Name $BlobContainer -Context $StorageContext -Confirm:$false -Force
+            try {
+                $HistoryTable = Get-CippTable -TableName ('{0}History' -f $FunctionName)
+                if ($Request.Query.PartitionKey) {
+                    $HistoryEntities = Get-CIPPAzDataTableEntity @HistoryTable -Filter "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Request.Query.PartitionKey)'" -Property RowKey, PartitionKey
+                    if ($HistoryEntities) {
+                        Remove-CIPPAzDataTableEntity -Force @HistoryTable -Entity $HistoryEntities
+                    }
+                    $Instance = Get-CIPPAzDataTableEntity @InstancesTable -Filter "PartitionKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Request.Query.PartitionKey)'" -Property RowKey, PartitionKey
+                    if ($Instance) {
+                        Remove-CIPPAzDataTableEntity -Force @InstancesTable -Entity $Instance
+                    }
+                    $Message = 'Orchestrator {0} purged successfully' -f $Request.Query.PartitionKey
+                    Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message $Message -Sev 'Info'
+                    $Body = [PSCustomObject]@{
+                        Results = $Message
+                    }
+                } else {
+                    Remove-AzDataTable @InstancesTable
+                    Remove-AzDataTable @HistoryTable
+                    # Drop these from the Get-CIPPTable cache so they get recreated on next use.
+                    Unregister-CIPPTable -TableName @(
+                        ('{0}Instances' -f $FunctionName)
+                        ('{0}History' -f $FunctionName)
+                    )
+                    $BlobContainer = '{0}-largemessages' -f $Function.Name
+                    if (Get-AzStorageContainer -Name $BlobContainer -Context $StorageContext -ErrorAction SilentlyContinue) {
+                        Write-Information "- Removing blob container: $BlobContainer"
+                        if ($PSCmdlet.ShouldProcess($BlobContainer, 'Remove Blob Container')) {
+                            Remove-AzStorageContainer -Name $BlobContainer -Context $StorageContext -Confirm:$false -Force
+                        }
+                    }
+                    $null = Get-CippTable -TableName ('{0}History' -f $FunctionName)
+                    Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message 'Orchestrators purged successfully' -Sev 'Info'
+                    $Body = [PSCustomObject]@{
+                        Message = 'Orchestrators purged successfully'
                     }
                 }
-                $null = Get-CippTable -TableName ('{0}History' -f $FunctionName)
+            } catch {
+                $Exception = Get-CippException -Exception $_
+                Write-LogMessage -headers $Headers -API $APIName -tenant 'Global' -message "Error purging orchestrators: $($_.Exception.Message)" -Sev 'Error' -LogData $Exception
+                $StatusCode = [HttpStatusCode]::InternalServerError
                 $Body = [PSCustomObject]@{
-                    Message = 'Orchestrators purged successfully'
+                    Message   = "Error purging orchestrators: $($_.Exception.Message)"
+                    Exception = $Exception
                 }
             }
         }

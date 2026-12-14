@@ -42,6 +42,13 @@ function Invoke-EditTenantOffboardingDefaults {
     $PropertiesTable = Get-CippTable -TableName 'TenantProperties'
 
     try {
+        # Keep only the licence id and name; the picker also sends the licence's assigned users.
+        if ($offboardingDefaults.AddLicenses) {
+            $offboardingDefaults.AddLicenses = @(foreach ($License in $offboardingDefaults.AddLicenses) {
+                    [pscustomobject]@{ label = $License.label; value = $License.value }
+                })
+        }
+
         # Convert the offboarding defaults to JSON string and ensure it's treated as a string
         $jsonValue = [string]([CIPP.CippJson]::ToJson($offboardingDefaults, 10) ?? (ConvertTo-Json -InputObject $offboardingDefaults -Compress -Depth 10))
 

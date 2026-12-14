@@ -1,6 +1,6 @@
 # Pester tests for Get-CIPPAlertHuntressRogueApps
-# Covers the feed guard (no lifecycle call when the feed is unavailable), the single empty call
-# when nothing matches, and describing matches from either rogue app list.
+# Covers matching against the CIPP rogue app list, the single empty call when nothing matches,
+# the Ignore Disabled Apps option, and that a failed lookup never reports "clear".
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -14,105 +14,100 @@ BeforeAll {
     function Invoke-RestMethod { param($Uri, $ErrorAction) }
     function New-GraphBulkRequest { param($Requests, $tenantid) }
     function Write-AlertTrace { param($cmdletName, $tenantFilter, $data) }
-    function Write-AlertMessage { param($tenant, $message) }
+    function Write-LogMessage { param($API, $tenant, $message, $sev, $LogData) }
     function Get-CippException { param($Exception) @{ NormalizedError = $Exception } }
 
     . $AlertPath
 
-    # An appId that is in Config/MaliciousApps.json but deliberately not in the mocked feed.
-    $script:CippApps = (Get-Content -Raw (Join-Path $RepoRoot 'Config/MaliciousApps.json') | ConvertFrom-Json).applications
-    $script:CippOnly = $script:CippApps | Where-Object { $_.appId -eq '77468577-4f6e-40e7-b745-11d3d0c28095' } | Select-Object -First 1
-    $script:Feed = @([pscustomobject]@{
-            appId = 'feed-app-0001'; appDisplayName = 'Feed App'; description = 'From the feed'
-            tags  = @('BEC'); references = @('https://example.test'); dateAdded = '2026-01-01'
-        })
+    $script:CippApps = @((Get-Content -Raw (Join-Path $RepoRoot 'Config/MaliciousApps.json') | ConvertFrom-Json).applications)
+    $script:CippApp = $script:CippApps | Where-Object { $_.appId -eq '77468577-4f6e-40e7-b745-11d3d0c28095' } | Select-Object -First 1
 
     function script:New-Principals {
-        param([string[]]$AppIds)
+        param([string[]]$AppIds, [bool]$Enabled = $true)
         $Values = foreach ($Id in $AppIds) {
-            [pscustomobject]@{ appId = $Id; appDisplayName = "SP $Id"; accountEnabled = $true; createdDateTime = '2026-01-01T00:00:00Z' }
+            [pscustomobject]@{ id = "sp-$Id"; appId = $Id; appDisplayName = "SP $Id"; accountEnabled = $Enabled; createdDateTime = '2026-01-01T00:00:00Z' }
         }
-        @([pscustomobject]@{ body = [pscustomobject]@{ value = @($Values) } })
+        @([pscustomobject]@{ id = '0'; status = 200; body = [pscustomobject]@{ value = @($Values) } })
     }
 }
 
 Describe 'Get-CIPPAlertHuntressRogueApps' {
     BeforeEach {
         $script:Alerted = $null
+        $script:Sent = $null
         Mock -CommandName Write-AlertTrace -MockWith { param($cmdletName, $tenantFilter, $data) $script:Alerted = $data }
-        Mock -CommandName Invoke-RestMethod -MockWith { $script:Feed }
-        Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @('feed-app-0001') }
+        Mock -CommandName Write-LogMessage -MockWith { }
+        Mock -CommandName Invoke-RestMethod -MockWith { }
+        Mock -CommandName New-GraphBulkRequest -MockWith { param($Requests, $tenantid) $script:Sent = $Requests; script:New-Principals -AppIds @($script:CippApp.appId) }
     }
 
-    Context 'feed availability' {
-        It 'skips without alerting when the feed throws' {
-            Mock -CommandName Invoke-RestMethod -MockWith { throw 'GitHub Pages is down' }
+    It 'looks up every app on the CIPP list without calling an external feed' {
+        Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
 
-            { Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com' } | Should -Not -Throw
-            Should -Invoke -CommandName Write-AlertTrace -Times 0
-        }
-
-        It 'skips when the feed returns an error page rather than JSON' {
-            # An HTML error page parses without throwing, so the shape has to be checked.
-            Mock -CommandName Invoke-RestMethod -MockWith { '<!DOCTYPE html><html>404</html>' }
-
-            Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
-            Should -Invoke -CommandName Write-AlertTrace -Times 0
-            Should -Invoke -CommandName New-GraphBulkRequest -Times 0
-        }
-
-        It 'skips when the feed is an empty array' {
-            Mock -CommandName Invoke-RestMethod -MockWith { @() }
-
-            Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
-            Should -Invoke -CommandName Write-AlertTrace -Times 0
-        }
+        Should -Invoke -CommandName Invoke-RestMethod -Times 0
+        $Queried = foreach ($Request in $script:Sent) { [regex]::Matches($Request.url, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value } }
+        $Expected = @($script:CippApps.appId | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)
+        @($Queried | Sort-Object -Unique) | Should -Be $Expected
     }
 
-    Context 'no match' {
-        It 'reconciles once with empty data when no rogue app is present' {
-            Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @() }
+    It 'reconciles once with empty data when no rogue app is present' {
+        Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @() }
 
-            Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
+        Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
 
-            Should -Invoke -CommandName Write-AlertTrace -Times 1 -Exactly
-            @($script:Alerted) | Should -BeNullOrEmpty
-        }
+        Should -Invoke -CommandName Write-AlertTrace -Times 1 -Exactly
+        @($script:Alerted) | Should -BeNullOrEmpty
     }
 
-    Context 'describing a match' {
-        It 'fills in an app that is only on the CIPP list' {
-            Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @($script:CippOnly.appId) }
+    It 'describes a match from the CIPP list' {
+        Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
 
-            Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
+        $Row = @($script:Alerted)[0]
+        $Row.'Id' | Should -BeExactly "sp-$($script:CippApp.appId)"
+        $Row.'App Name' | Should -BeExactly $script:CippApp.name
+        $Row.'App Id' | Should -BeExactly $script:CippApp.appId
+        $Row.'Description' | Should -Not -BeNullOrEmpty
+    }
 
-            $Row = @($script:Alerted)[0]
-            $Row.'App Name' | Should -BeExactly $script:CippOnly.name
-            $Row.'App Id' | Should -BeExactly $script:CippOnly.appId
-            $Row.'Description' | Should -Not -BeNullOrEmpty
-            $Row.'Source' | Should -BeExactly 'CIPP'
+    It 'matches an app id regardless of case' {
+        Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @($script:CippApp.appId.ToUpperInvariant()) }
+
+        Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
+
+        @($script:Alerted)[0].'App Name' | Should -BeExactly $script:CippApp.name
+    }
+
+    It 'skips disabled apps when Ignore Disabled Apps is set' {
+        Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @($script:CippApp.appId) -Enabled $false }
+
+        Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com' -InputValue $true
+
+        Should -Invoke -CommandName Write-AlertTrace -Times 1 -Exactly
+        @($script:Alerted) | Should -BeNullOrEmpty
+    }
+
+    It 'reports disabled apps when Ignore Disabled Apps is not set' {
+        Mock -CommandName New-GraphBulkRequest -MockWith { script:New-Principals -AppIds @($script:CippApp.appId) -Enabled $false }
+
+        Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
+
+        @($script:Alerted).Count | Should -Be 1
+    }
+
+    It 'does not report clear when a lookup fails' {
+        Mock -CommandName New-GraphBulkRequest -MockWith {
+            @([pscustomobject]@{ id = '0'; status = 403; body = [pscustomobject]@{ error = [pscustomobject]@{ message = 'Forbidden' } } })
         }
 
-        It 'still fills in an app from the feed' {
-            Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
+        { Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com' } | Should -Not -Throw
+        Should -Invoke -CommandName Write-AlertTrace -Times 0
+        Should -Invoke -CommandName Write-LogMessage -Times 1 -Exactly
+    }
 
-            $Row = @($script:Alerted)[0]
-            $Row.'App Name' | Should -BeExactly 'Feed App'
-            $Row.'Source' | Should -BeExactly 'Huntress'
-            $Row.'Listed On' | Should -BeExactly '2026-01-01'
-        }
+    It 'does not report clear when the bulk request throws' {
+        Mock -CommandName New-GraphBulkRequest -MockWith { throw 'Graph is down' }
 
-        It 'never emits a row without an app id' {
-            Mock -CommandName New-GraphBulkRequest -MockWith {
-                script:New-Principals -AppIds @($script:CippOnly.appId, 'feed-app-0001')
-            }
-
-            Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com'
-
-            foreach ($Row in @($script:Alerted)) {
-                $Row.'App Id' | Should -Not -BeNullOrEmpty
-                $Row.'App Name' | Should -Not -BeNullOrEmpty
-            }
-        }
+        { Get-CIPPAlertHuntressRogueApps -TenantFilter 'contoso.onmicrosoft.com' } | Should -Not -Throw
+        Should -Invoke -CommandName Write-AlertTrace -Times 0
     }
 }

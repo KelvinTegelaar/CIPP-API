@@ -92,4 +92,28 @@ Describe 'Invoke-ListDirectoryObjects' {
             $tenantid -eq 'partner-tenant-guid'
         }
     }
+
+    It 'sends a partner lookup with its own field list and delegated access' {
+        $Request = New-DirectoryObjectsRequest -PartnerLookup $true
+        $Request.Body | Add-Member -NotePropertyMembers @{ asApp = $true; '$select' = 'id&$expand=memberOf' }
+
+        $Response = Invoke-ListDirectoryObjects -Request $Request -TriggerMetadata $null
+
+        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $uri -eq 'https://graph.microsoft.com/beta/directoryObjects/getByIds?$select=id,displayName,userPrincipalName,mail' -and $AsApp -eq $false
+        }
+    }
+
+    It 'keeps the field list and access a tenant lookup asks for' {
+        $Request = New-DirectoryObjectsRequest
+        $Request.Body | Add-Member -NotePropertyMembers @{ asApp = $true; '$select' = 'id,appId' }
+
+        $Response = Invoke-ListDirectoryObjects -Request $Request -TriggerMetadata $null
+
+        $Response.StatusCode | Should -Be ([System.Net.HttpStatusCode]::OK)
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+            $uri -eq 'https://graph.microsoft.com/beta/directoryObjects/getByIds?$select=id,appId' -and $AsApp -eq $true -and $tenantid -eq 'contoso.onmicrosoft.com'
+        }
+    }
 }

@@ -36,7 +36,7 @@ Function Invoke-ListUsers {
             'id', 'accountEnabled', 'ageGroup', 'assignedLicenses', 'businessPhones', 'city', 'companyName',
             'consentProvidedForMinor', 'country', 'createdDateTime', 'department', 'displayName',
             'employeeHireDate', 'employeeId', 'employeeLeaveDateTime', 'employeeType', 'faxNumber',
-            'givenName', 'jobTitle', 'lastPasswordChangeDateTime', 'legalAgeGroupClassification', 'mail',
+            'givenName', 'isHardDeleteProtectionEnabled', 'jobTitle', 'lastPasswordChangeDateTime', 'legalAgeGroupClassification', 'mail',
             'mailNickname', 'mobilePhone', 'officeLocation', 'onPremisesDistinguishedName', 'onPremisesDomainName',
             'onPremisesImmutableId', 'onPremisesLastSyncDateTime', 'onPremisesSamAccountName', 'onPremisesSecurityIdentifier',
             'onPremisesSyncEnabled', 'onPremisesUserPrincipalName', 'otherMails', 'postalCode',
@@ -47,13 +47,8 @@ Function Invoke-ListUsers {
         try {
             # Attributes added via Preferences > 'Added Attributes when creating a new user'
             $Username = ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Request.Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails
-            $EscapedUsername = $Username -replace "'", "''"
-            $UserSettingsTable = Get-CippTable -tablename 'UserSettings'
-            $UserSettingsEntities = Get-CIPPAzDataTableEntity @UserSettingsTable -Filter "PartitionKey eq 'UserSettings' and (RowKey eq 'allUsers' or RowKey eq '$EscapedUsername')"
-            foreach ($Entity in $UserSettingsEntities) {
-                foreach ($Label in (($Entity.JSON | ConvertFrom-Json -Depth 10 -ErrorAction SilentlyContinue).userAttributes.label)) {
-                    if ($Label) { $CustomAttributes.Add($Label) }
-                }
+            foreach ($Label in (Get-CIPPUserSettings -Username $Username).Settings.userAttributes.label) {
+                if ($Label) { $CustomAttributes.Add($Label) }
             }
             # Custom data attributes mapped for manual entry on users for this tenant
             $MappingsTable = Get-CippTable -tablename 'CustomDataMappings'
@@ -135,6 +130,11 @@ Function Invoke-ListUsers {
         foreach ($Name in $Added.Keys) {
             $Properties.Remove($Name)
             $Properties.Add([psnoteproperty]::new($Name, $Added[$Name]))
+        }
+        # Graph ignores the $select inside $expand=manager(...) and returns the whole manager; keep what was asked for
+        if ($null -ne $User.manager) {
+            $Manager = $User.manager
+            $User.manager = [ordered]@{ id = $Manager.id; userPrincipalName = $Manager.userPrincipalName; displayName = $Manager.displayName }
         }
         $User
     }

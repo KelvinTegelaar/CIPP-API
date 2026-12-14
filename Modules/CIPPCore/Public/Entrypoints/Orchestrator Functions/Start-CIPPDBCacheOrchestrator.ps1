@@ -50,8 +50,12 @@ function Start-CIPPDBCacheOrchestrator {
             }
         }
 
-        Start-CIPPOrchestrator -InputObject $InputObject
+        $InstanceId = Start-CIPPOrchestrator -InputObject $InputObject
+        if ("$InstanceId" -like '*-Skipped') {
+            return [PSCustomObject]@{ InstanceId = $InstanceId; QueueId = $null; Skipped = $true; TenantCount = $TenantList.Count }
+        }
         Write-LogMessage -API 'CIPPDBCache' -message "Queued database cache collection for $($TenantList.Count) tenants" -sev Info
+        [PSCustomObject]@{ InstanceId = $InstanceId; QueueId = $Queue.RowKey; Skipped = $false; TenantCount = $TenantList.Count }
 
     } catch {
         Write-LogMessage -API 'CIPPDBCache' -message "Failed to start orchestration: $($_.Exception.Message)" -sev Error

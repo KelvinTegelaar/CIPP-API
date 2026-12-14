@@ -32,6 +32,7 @@ BeforeAll {
         param($Uri, $Method, $Body, $ContentType, [switch]$SkipHttpErrorCheck)
     }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Functions/Get-CIPPHostname.ps1')
     . $FunctionPath
 
     function New-TokenExchangeRequest {
@@ -40,8 +41,9 @@ BeforeAll {
             [string]$AppId = 'sam-app-id'
         )
         [pscustomobject]@{
-            Params = @{ CIPPEndpoint = 'ExecTokenExchange' }
-            Body   = [pscustomobject]@{
+            Params  = @{ CIPPEndpoint = 'ExecTokenExchange' }
+            Headers = @{ 'x-ms-original-url' = 'https://cipp.example.com/api/ExecTokenExchange' }
+            Body    = [pscustomobject]@{
                 tokenUrl     = $TokenUrl
                 tenantId     = $AppId
                 tokenRequest = [pscustomobject]@{

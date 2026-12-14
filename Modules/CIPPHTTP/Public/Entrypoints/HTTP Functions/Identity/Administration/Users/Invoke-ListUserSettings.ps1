@@ -14,47 +14,10 @@ function Invoke-ListUserSettings {
     $Username = ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Headers.'x-ms-client-principal')) | ConvertFrom-Json).userDetails
 
     try {
-        $Table = Get-CippTable -tablename 'UserSettings'
-        $ConvertUserSettings = {
-            param($Entity)
-            if (!$Entity -or !$Entity.JSON) { return $null }
-            try {
-                return $Entity.JSON | ConvertFrom-Json -Depth 10 -ErrorAction Stop
-            } catch {
-                Write-Warning "UserSettings JSON for '$($Entity.RowKey)' had a key case collision, self-healing: $($_.Exception.Message)"
-                try {
-                    $Hash = $Entity.JSON | ConvertFrom-Json -Depth 10 -AsHashtable
-                    if ($Hash.offboardingDefaults -is [System.Collections.IDictionary]) {
-                        $Offboarding = $Hash.offboardingDefaults
-                        $Variants = @($Offboarding.Keys | Where-Object { $_ -ieq 'keepCopy' })
-                        if ($Variants.Count -gt 0) {
-                            $CanonicalValue = if ($Offboarding.Contains('KeepCopy')) { $Offboarding['KeepCopy'] } else { $Offboarding[$Variants[0]] }
-                            foreach ($Variant in $Variants) { $null = $Offboarding.Remove($Variant) }
-                            $Offboarding['KeepCopy'] = $CanonicalValue
-                        }
-                    }
-                    $HealedJson = $Hash | ConvertTo-Json -Depth 10 -Compress
-                    $Healed = $HealedJson | ConvertFrom-Json -Depth 10 -ErrorAction Stop
-                    $HealTable = Get-CippTable -tablename 'UserSettings'
-                    $HealTable.Force = $true
-                    Add-CIPPAzDataTableEntity @HealTable -Entity @{
-                        JSON         = "$HealedJson"
-                        RowKey       = "$($Entity.RowKey)"
-                        PartitionKey = "$($Entity.PartitionKey)"
-                    }
-                    return $Healed
-                } catch {
-                    Write-Warning "Failed to self-heal UserSettings JSON for '$($Entity.RowKey)': $($_.Exception.Message)"
-                    return $null
-                }
-            }
-        }
+        $Resolved = Get-CIPPUserSettings -Username $Username
+        $UserSettings = $Resolved.Settings
 
-        $UserSettingsEntity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'UserSettings' and RowKey eq 'allUsers'"
-        if (!$UserSettingsEntity) { $UserSettingsEntity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'UserSettings' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Username)'" }
-        $UserSettings = & $ConvertUserSettings $UserSettingsEntity
-
-        if (!$UserSettings) {
+        if (@($UserSettings.PSObject.Properties).Count -eq 0) {
             $UserSettings = [pscustomobject]@{
                 direction    = 'ltr'
                 paletteMode  = 'light'
@@ -64,32 +27,14 @@ function Invoke-ListUserSettings {
             }
         }
 
-        $UserSpecificEntity = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'UserSettings' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Username)'"
-        $UserSpecificSettings = & $ConvertUserSettings $UserSpecificEntity
-
-        $TestOffboardingConfigured = {
-            param($Offboarding)
-            if (-not $Offboarding) { return $false }
-            foreach ($Property in $Offboarding.PSObject.Properties) {
-                if ($Property.Value -eq $true) { return $true }
-                if ($Property.Name -eq 'OOO' -and -not (Test-CIPPHtmlIsEmpty -Html ([string]$Property.Value))) {
-                    return $true
-                }
-            }
-            return $false
-        }
-
-        $AllUsersOffboardingConfigured = & $TestOffboardingConfigured $UserSettings.offboardingDefaults
-        $UserOffboardingConfigured = & $TestOffboardingConfigured $UserSpecificSettings.offboardingDefaults
-
-        $OffboardingDefaultsSource = 'allUsers'
-        if (-not $AllUsersOffboardingConfigured -and $UserOffboardingConfigured) {
-            $UserSettings | Add-Member -MemberType NoteProperty -Name 'offboardingDefaults' -Value $UserSpecificSettings.offboardingDefaults -Force | Out-Null
-            $OffboardingDefaultsSource = 'user'
-        }
-        $UserSettings | Add-Member -MemberType NoteProperty -Name 'offboardingDefaultsSource' -Value $OffboardingDefaultsSource -Force | Out-Null
+        $UserSettings | Add-Member -NotePropertyMembers @{
+            offboardingDefaultsSource = $Resolved.OffboardingDefaultsSource
+            orgDefaults               = $Resolved.OrgDefaults
+            enforcedSettings          = @($Resolved.Enforced)
+        } -Force
 
         # Get user bookmarks
+        $Table = Get-CippTable -tablename 'UserSettings'
         try {
             $UserBookmarks = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'UserBookmarks' and RowKey eq '$(ConvertTo-CIPPODataFilterValue -Value $Username)'"
             $UserBookmarks = $UserBookmarks.JSON | ConvertFrom-Json -Depth 10 -ErrorAction SilentlyContinue
@@ -103,13 +48,27 @@ function Invoke-ListUserSettings {
         # Branding is served by Invoke-ListBrandingSettings, not from here: it carries inline
         # images and its migration writes, neither of which belong on every page load.
 
-        if ($UserSpecificSettings) {
-            $UserSettings | Add-Member -MemberType NoteProperty -Name 'UserSpecificSettings' -Value $UserSpecificSettings -Force | Out-Null
-        }
-
         if ($UserBookmarks) {
             $UserSettings | Add-Member -MemberType NoteProperty -Name 'UserBookmarks' -Value $UserBookmarks -Force | Out-Null
         }
+
+        # Organisation bookmark groups assigned to everyone or to one of the caller's roles
+        $OrgBookmarks = [System.Collections.Generic.List[object]]::new()
+        try {
+            $OrgRow = Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq 'OrgBookmarks' and RowKey eq 'groups'"
+            if ($OrgRow.JSON) {
+                $CallerRoles = @(Get-CIPPAccessRole -Request $Request)
+                foreach ($Group in @($OrgRow.JSON | ConvertFrom-Json -Depth 10)) {
+                    $GroupRoles = @($Group.roles)
+                    if ($GroupRoles.Count -eq 0 -or $GroupRoles.Where({ $_ -in $CallerRoles }).Count -gt 0) {
+                        $OrgBookmarks.Add([pscustomobject]@{ name = $Group.name; bookmarks = @($Group.bookmarks) })
+                    }
+                }
+            }
+        } catch {
+            Write-Warning "Failed to read organisation bookmarks: $($_.Exception.Message)"
+        }
+        $UserSettings | Add-Member -MemberType NoteProperty -Name 'OrgBookmarks' -Value $OrgBookmarks.ToArray() -Force
 
         $StatusCode = [HttpStatusCode]::OK
         $Results = $UserSettings

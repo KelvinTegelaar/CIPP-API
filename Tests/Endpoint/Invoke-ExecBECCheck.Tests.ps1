@@ -18,6 +18,8 @@ BeforeAll {
     function Get-CippException { param($Exception) [pscustomobject]@{ NormalizedError = $Exception.Exception.Message } }
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecRunSteps.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/New-CIPPBecRunRequest.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Resolve-CIPPBecWindowRequest.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/ConvertTo-CIPPBecHostAddress.ps1')
     $FunctionPath = Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'Invoke-ExecBECCheck.ps1' | Select-Object -First 1
     . $FunctionPath.FullName
@@ -113,9 +115,75 @@ Describe 'Invoke-ExecBECCheck' {
             Mock Get-CIPPBecReport { @($script:Completed) }
             foreach ($Bad in @(31, 0, 'soon')) {
                 $Response = Invoke-ExecBECCheck -Request (New-Request -Body ([pscustomobject]@{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com'; windowDays = $Bad })) -TriggerMetadata $null
-                $Response.StatusCode | Should -Be 500
+                $Response.StatusCode | Should -Be 400
                 $Response.Body.Error | Should -Match 'windowDays'
             }
+            Should -Invoke Start-CIPPOrchestrator -Times 0
+        }
+
+        It 'passes an hour preset (1-23 hours) to the run and records it on the case' {
+            Mock Get-CIPPBecReport { @($script:Completed) }
+            $Response = Invoke-ExecBECCheck -Request (New-Request -Body ([pscustomobject]@{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com'; windowHours = 4 })) -TriggerMetadata $null
+            $Response.StatusCode | Should -Be 200
+            Should -Invoke Start-CIPPOrchestrator -Times 1 -ParameterFilter { $InputObject.Batch[0].WindowHours -eq 4 -and -not $InputObject.Batch[0].ContainsKey('WindowDays') }
+            Should -Invoke Set-CIPPBecReport -Times 1 -ParameterFilter { $Properties.WindowHours -eq 4 }
+        }
+
+        It 'refuses an hour preset outside 1-23' {
+            Mock Get-CIPPBecReport { @($script:Completed) }
+            foreach ($Bad in @(0, 24, 'soon')) {
+                $Response = Invoke-ExecBECCheck -Request (New-Request -Body ([pscustomobject]@{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com'; windowHours = $Bad })) -TriggerMetadata $null
+                $Response.StatusCode | Should -Be 400
+                $Response.Body.Error | Should -Match 'windowHours'
+            }
+            Should -Invoke Start-CIPPOrchestrator -Times 0
+        }
+
+        It 'passes a custom range as UTC, with and without an end' {
+            Mock Get-CIPPBecReport { @($script:Completed) }
+            $From = [datetime]::UtcNow.AddDays(-2)
+            $To = [datetime]::UtcNow.AddDays(-1)
+            # an offset is converted to UTC
+            $FromText = [DateTimeOffset]::new($From).ToOffset([timespan]::FromHours(2)).ToString('yyyy-MM-ddTHH:mm:sszzz')
+            $Response = Invoke-ExecBECCheck -Request (New-Request -Body ([pscustomobject]@{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com'; windowStart = $FromText; windowEnd = $To.ToString('o') })) -TriggerMetadata $null
+            $Response.StatusCode | Should -Be 200
+            Should -Invoke Start-CIPPOrchestrator -Times 1 -ParameterFilter { $InputObject.Batch[0].WindowStart -eq $From.ToString('yyyy-MM-ddTHH:mm:ss.0000000Z') -and $InputObject.Batch[0].WindowEnd -eq $To.ToString('o') }
+            Should -Invoke Set-CIPPBecReport -Times 1 -ParameterFilter { $Properties.WindowStart -and $Properties.WindowEnd }
+
+            $Response = Invoke-ExecBECCheck -Request (New-Request -Body ([pscustomobject]@{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com'; windowStart = $From.ToString('o') })) -TriggerMetadata $null
+            $Response.StatusCode | Should -Be 200
+            Should -Invoke Start-CIPPOrchestrator -Times 1 -ParameterFilter { $InputObject.Batch[0].WindowStart -eq $From.ToString('o') -and -not $InputObject.Batch[0].ContainsKey('WindowEnd') }
+        }
+
+        It 'refuses a bad custom range: <Case>' -ForEach @(
+            @{ Case = 'unparseable start'; Start = 'yesterday-ish'; End = $null; Match = 'windowStart must be an ISO 8601' }
+            @{ Case = 'unparseable end'; Start = 'past:2'; End = 'soonish'; Match = 'windowEnd must be an ISO 8601' }
+            @{ Case = 'end before start'; Start = 'past:1'; End = 'past:2'; Match = 'before windowEnd' }
+            @{ Case = 'end in the future'; Start = 'past:1'; End = 'future'; Match = 'future' }
+            @{ Case = 'start over 30 days ago'; Start = 'past:31'; End = $null; Match = '30 days' }
+            @{ Case = 'shorter than 15 minutes'; Start = 'minutes:10'; End = $null; Match = '15 minutes' }
+            @{ Case = 'end without a start'; Start = $null; End = 'past:1'; Match = 'needs a windowStart' }
+        ) {
+            Mock Get-CIPPBecReport { @($script:Completed) }
+            $Resolve = { param($Spec) switch -Regex ($Spec) { '^past:(\d+)$' { [datetime]::UtcNow.AddDays(-[int]$Matches[1]).ToString('o') } '^minutes:(\d+)$' { [datetime]::UtcNow.AddMinutes(-[int]$Matches[1]).ToString('o') } '^future$' { [datetime]::UtcNow.AddHours(2).ToString('o') } default { $Spec } } }
+            $Body = [pscustomobject]@{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com'; windowStart = (& $Resolve $Start); windowEnd = (& $Resolve $End) }
+            $Response = Invoke-ExecBECCheck -Request (New-Request -Body $Body) -TriggerMetadata $null
+            $Response.StatusCode | Should -Be 400
+            $Response.Body.Error | Should -Match $Match
+            Should -Invoke Start-CIPPOrchestrator -Times 0
+        }
+
+        It 'refuses a mixture of window forms: <Case>' -ForEach @(
+            @{ Case = 'days and hours'; Extra = @{ windowDays = 7; windowHours = 4 } }
+            @{ Case = 'days and a range'; Extra = @{ windowDays = 7; windowStart = 'past' } }
+            @{ Case = 'hours and a range end'; Extra = @{ windowHours = 4; windowEnd = 'past' } }
+        ) {
+            Mock Get-CIPPBecReport { @($script:Completed) }
+            $Body = @{ tenantFilter = 'contoso.com'; userid = 'u1'; userName = 'user@contoso.com' }
+            foreach ($Key in $Extra.Keys) { $Body[$Key] = if ($Extra[$Key] -eq 'past') { [datetime]::UtcNow.AddDays(-1).ToString('o') } else { $Extra[$Key] } }
+            $Response = Invoke-ExecBECCheck -Request (New-Request -Body ([pscustomobject]$Body)) -TriggerMetadata $null
+            $Response.StatusCode | Should -Be 400
+            $Response.Body.Error | Should -Match 'only one of'
             Should -Invoke Start-CIPPOrchestrator -Times 0
         }
 

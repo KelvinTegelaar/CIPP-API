@@ -17,16 +17,20 @@
         Return every uploaded logo and cover, not just the selected ones. Only the branding
         settings page needs them, and inline base64 makes it the difference between a response of
         a few hundred KB and several MB. A report uses `logo` and `coverImage`, returned either way.
+    .PARAMETER reportDefaultsOnly
+        Return only `reportDefaults`, which preset each report type defaults to. The report buttons
+        need nothing else, since the PDF is branded on the server.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
 
     $APIName = $Request.Params.CIPPEndpoint
     $IncludeGallery = [bool]::TryParse("$($Request.Query.includeGallery)", [ref]$null) -and [bool]::Parse("$($Request.Query.includeGallery)")
+    $ReportDefaultsOnly = [bool]::TryParse("$($Request.Query.reportDefaultsOnly)", [ref]$null) -and [bool]::Parse("$($Request.Query.reportDefaultsOnly)")
 
     try {
-        $Branding = Get-CIPPBrandingSettings
-        if ($Branding -and -not $IncludeGallery) {
+        $Branding = Get-CIPPBrandingSettings -ReportDefaultsOnly:$ReportDefaultsOnly
+        if ($Branding -and -not $IncludeGallery -and -not $ReportDefaultsOnly) {
             # The ids stay: they are what tells the caller a gallery exists and what is selected in
             # it. Only the payloads are dropped.
             $Branding | Add-Member -MemberType NoteProperty -Name 'logoUploads' -Value ([string[]]@()) -Force

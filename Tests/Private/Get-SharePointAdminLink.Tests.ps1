@@ -214,3 +214,36 @@ Describe 'Get-SharePointAdminLink failed root site lookup' {
         (Get-SharePointAdminLink -Public $false -TenantFilter 'other.onmicrosoft.com').TenantName | Should -Be 'other'
     }
 }
+
+Describe 'Get-SharePointAdminLink -SiteUrl (Multi-Geo)' {
+    BeforeEach {
+        $script:CIPPSharePointAdminLinks = @{}
+        $script:CIPPSharePointRootSiteFailures = @{}
+        $script:CIPPSharePointAdminLinkSweep = $null
+        Mock -CommandName New-GraphGetRequest -MockWith {
+            [PSCustomObject]@{ siteCollection = [PSCustomObject]@{ hostname = 'contoso.sharepoint.com' } }
+        }
+    }
+
+    It 'routes <SiteUrl> to <AdminUrl>' -TestCases @(
+        @{ SiteUrl = 'https://contosoeur.sharepoint.com/sites/HR'; AdminUrl = 'https://contosoeur-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://ContosoEUR-my.sharepoint.com/personal/a_contoso_com'; AdminUrl = 'https://ContosoEUR-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contoso.sharepoint.com/sites/HR'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://CONTOSO-my.sharepoint.com/personal/a_contoso_com'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contoso-admin.sharepoint.com'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://evil.example.com/sites/HR'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contosoeur.sharepoint.com.evil.example.com/'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'https://contosoeur.sharepoint.com@evil.example.com/'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = 'not a url'; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+        @{ SiteUrl = ''; AdminUrl = 'https://contoso-admin.sharepoint.com' }
+    ) {
+        param($SiteUrl, $AdminUrl)
+        (Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl $SiteUrl).AdminUrl | Should -Be $AdminUrl
+    }
+
+    It 'returns the geo host as the token scope host' {
+        $Link = Get-SharePointAdminLink -Public $false -TenantFilter 'contoso.onmicrosoft.com' -SiteUrl 'https://contosoeur.sharepoint.com/sites/HR'
+        $Link.SharePointUrl | Should -Be 'https://contosoeur.sharepoint.com'
+        $Link.TenantName | Should -Be 'contosoeur'
+    }
+}

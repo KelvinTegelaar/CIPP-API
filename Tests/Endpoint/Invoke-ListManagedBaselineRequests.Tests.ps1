@@ -16,6 +16,7 @@ BeforeAll {
     function Get-Tenants { param($TenantFilter) }
     function Get-CIPPBaselineDefinition { param($Name) }
     function Get-CIPPManagedBaselineRequestBody { param($Row) }
+    . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Baselines/Get-CIPPBaselineSettingVariable.ps1')
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
     . (Join-Path $BackendRoot 'Modules/CIPPCore/Public/Baselines/Merge-CIPPManagedBaseline.ps1')
     . (Join-Path $BackendRoot 'Modules/CIPPHTTP/Public/Entrypoints/HTTP Functions/Tenant/Standards/Invoke-ListManagedBaselineRequests.ps1')
@@ -58,7 +59,7 @@ Describe 'Invoke-ListManagedBaselineRequests' {
         Mock Write-LogMessage {}
         Mock Get-Tenants { [pscustomobject]@{ defaultDomainName = 'contoso.com'; displayName = 'Contoso Ltd' } }
         Mock Get-CIPPBaselineDefinition {
-            [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout' }
+            [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout'; variables = [pscustomobject]@{ LockoutThreshold = [pscustomobject]@{ label = 'Lockout Threshold (failed attempts)' }; banned = [pscustomobject]@{ label = 'Banned passwords' } } }
             [pscustomobject]@{ name = 'ConditionalAccessTemplate'; instanceIdentity = 'caTemplate'; variables = [pscustomobject]@{ caTemplate = [pscustomobject]@{ type = 'autoComplete' } } }
         }
         Mock Get-CIPPAzDataTableEntity {
@@ -123,11 +124,19 @@ Describe 'Invoke-ListManagedBaselineRequests' {
         }
 
         It 'returns exactly what was sent' {
-            Mock Get-CIPPManagedBaselineRequestBody { [ordered]@{ requestId = 'request-9'; standards = @() } }
+            Mock Get-CIPPManagedBaselineRequestBody { [ordered]@{ requestId = 'request-9'; standards = @(@{ standard = 'SmartLockout'; status = 'Drift'; differsOn = @('lockoutThreshold', 'banned.0', 'banned.1', 'other') }, @{ standard = 'NotKnownHere'; status = 'No Data' }) } }
 
             $Response = Invoke-ListManagedBaselineRequests -Request (& $script:NewRequest @{ requestId = 'request-9' })
 
             $Response.Body.Results.requestId | Should -Be 'request-9'
+            @($Response.Body.Results.Keys) | Should -Be @('requestId', 'standards')
+            # The names to show it with travel beside what was sent, never inside it.
+            $Response.Body.Metadata.standardLabels['SmartLockout'] | Should -Be 'Configure Smart Lockout'
+            $Response.Body.Metadata.standardLabels.Contains('NotKnownHere') | Should -BeFalse
+            $Settings = $Response.Body.Metadata.settingLabels['SmartLockout']
+            $Settings['lockoutThreshold'] | Should -Be 'Lockout Threshold (failed attempts)'
+            $Settings['banned.1'] | Should -Be 'Banned passwords'
+            $Settings.Contains('other') | Should -BeFalse
             Should -Invoke Get-CIPPManagedBaselineRequestBody -Times 1 -Exactly -ParameterFilter { $Row.RowKey -eq 'request-9' }
             Should -Invoke Invoke-ManagedBaselinesRequest -Times 0 -Exactly
         }

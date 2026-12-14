@@ -17,6 +17,7 @@ function Invoke-ListGeneratedReports {
         $ReportGUID = $Request.Query.ReportGUID
 
         $Table = Get-CippTable -tablename 'ReportBuilderReports'
+        $Lookup = Get-CIPPTenantLookup
         # The list never needs a report's content, and Blocks is what makes these rows large
         $ListProperties = @('PartitionKey', 'RowKey', 'TemplateName', 'TenantFilter', 'GeneratedAt', 'Status')
 
@@ -26,14 +27,19 @@ function Invoke-ListGeneratedReports {
             $Filter = "RowKey eq '$ReportGUID'"
             $Entities = @(Get-CIPPAzDataTableEntity @Table -Filter $Filter)
         } elseif ($TenantFilter) {
-            # Fetch all reports for tenant
-            $TenantFilter = ConvertTo-CIPPODataFilterValue -Value $TenantFilter -Type 'String'
+            # Fetch all reports for tenant (customerId and legacy domain partitions)
             if ($TenantFilter -ne 'AllTenants') {
-                $Filter = "PartitionKey eq '$TenantFilter'"
-                $Entities = @(Get-CIPPAzDataTableEntity @Table -Filter $Filter -Property $ListProperties)
+                $SeenRows = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+                $Found = [System.Collections.Generic.List[object]]::new()
+                foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter -Lookup $Lookup).All) {
+                    $SafeKey = ConvertTo-CIPPODataFilterValue -Value $Key -Type 'String'
+                    foreach ($Item in @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeKey'" -Property $ListProperties)) {
+                        if ($Item -and $SeenRows.Add([string]$Item.RowKey)) { $Found.Add($Item) }
+                    }
+                }
+                $Entities = @($Found)
             } else {
-                $TenantDomains = [System.Collections.Generic.HashSet[string]]::new([string[]]@((Get-Tenants -IncludeErrors).defaultDomainName), [System.StringComparer]::OrdinalIgnoreCase)
-                $Entities = @(Get-CIPPAzDataTableEntity @Table -Property $ListProperties).Where({ $TenantDomains.Contains([string]$_.PartitionKey) })
+                $Entities = @(Get-CIPPAzDataTableEntity @Table -Property $ListProperties).Where({ $Lookup.ContainsKey([string]$_.PartitionKey) })
             }
         } else {
             # Fetch all reports
@@ -46,10 +52,11 @@ function Invoke-ListGeneratedReports {
             # Without the split markers in the projection, split rows come back raw, so skip the part rows
             $Reports = @(foreach ($Entity in $Entities) {
                     if ($Entity.RowKey -match '-part\d+$') { continue }
+                    $RowTenant = $Lookup["$($Entity.PartitionKey)"]
                     [PSCustomObject]@{
                         RowKey       = $Entity.RowKey
                         TemplateName = $Entity.TemplateName
-                        TenantFilter = $Entity.TenantFilter
+                        TenantFilter = $RowTenant.defaultDomainName ?? $Entity.TenantFilter
                         GeneratedAt  = $Entity.GeneratedAt
                         Status       = $Entity.Status
                         ReportURL    = "/tools/report-builder?reportId=$($Entity.RowKey)"
@@ -78,10 +85,11 @@ function Invoke-ListGeneratedReports {
                     $SectionCount = $Blocks.Count
                     $TestCount = @($Blocks | Where-Object { $_.type -eq 'test' }).Count
                     $CustomCount = @($Blocks | Where-Object { $_.type -eq 'blank' }).Count
+                    $RowTenant = $Lookup["$($_.PartitionKey)"]
                     [PSCustomObject]@{
                         RowKey       = $_.RowKey
                         TemplateName = $_.TemplateName
-                        TenantFilter = $_.TenantFilter
+                        TenantFilter = $RowTenant.defaultDomainName ?? $_.TenantFilter
                         Blocks       = $Blocks
                         Settings     = $ReportSettings
                         Sections     = $SectionCount

@@ -28,6 +28,50 @@ function Invoke-ExecAssignPolicy {
     $AssignmentFilterName = $Request.Body.AssignmentFilterName
     $AssignmentFilterType = $Request.Body.AssignmentFilterType
 
+    if (-not $TenantFilter) {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'tenantFilter is required' } })
+    }
+    if ("$ID" -cnotmatch '^[A-Za-z0-9_-]+\z') {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'ID is required and can only contain letters, numbers, hyphens and underscores' } })
+    }
+    $PolicyTypes = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
+            'deviceConfigurations'
+            'windowsDriverUpdateProfiles'
+            'windowsFeatureUpdateProfiles'
+            'windowsQualityUpdatePolicies'
+            'windowsQualityUpdateProfiles'
+            'hardwareConfigurations'
+            'groupPolicyConfigurations'
+            'configurationPolicies'
+            'deviceCompliancePolicies'
+            'intents'
+            'deviceEnrollmentConfigurations'
+            'deviceManagementScripts'
+            'deviceShellScripts'
+            'deviceHealthScripts'
+            'mobileAppConfigurations'
+            'managedAppPolicies'
+            'androidManagedAppProtection'
+            'androidManagedAppProtections'
+            'iosManagedAppProtection'
+            'iosManagedAppProtections'
+            'windowsManagedAppProtection'
+            'windowsManagedAppProtections'
+            'defaultManagedAppProtections'
+            'mdmWindowsInformationProtectionPolicy'
+            'mdmWindowsInformationProtectionPolicies'
+            'windowsInformationProtectionPolicy'
+            'windowsInformationProtectionPolicies'
+            'targetedManagedAppConfiguration'
+            'targetedManagedAppConfigurations'
+        ), [System.StringComparer]::OrdinalIgnoreCase)
+    if (-not $PolicyTypes.Contains("$Type")) {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = "'$Type' is not a supported Intune policy type" } })
+    }
+    if (-not [string]::IsNullOrWhiteSpace($PlatformType) -and "$PlatformType" -cnotmatch '^device(App)?Management\z') {
+        return ([HttpResponseContext]@{ StatusCode = [HttpStatusCode]::BadRequest; Body = @{ Results = 'platformType must be deviceManagement or deviceAppManagement' } })
+    }
+
     # Standardize GroupIds input (can be array or comma-separated string)
     function Get-StandardizedList {
         param($InputObject)

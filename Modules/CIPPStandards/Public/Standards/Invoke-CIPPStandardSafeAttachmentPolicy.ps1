@@ -14,12 +14,11 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
             Defender Standards
         TAG
             "CIS M365 5.0 (2.1.4)"
-            "mdo_safedocuments"
-            "mdo_commonattachmentsfilter"
             "mdo_safeattachmentpolicy"
             "NIST CSF 2.0 (DE.CM-09)"
             "ORCA227"
             "ORCA124"
+            "mdo_safeattachments"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.SafeAttachmentPolicy.name","label":"Policy Name","required":true,"defaultValue":"CIPP Default Safe Attachment Policy"}
             {"type":"select","multiple":false,"label":"Safe Attachment Action","name":"standards.SafeAttachmentPolicy.SafeAttachmentAction","options":[{"label":"Allow","value":"Allow"},{"label":"Block","value":"Block"},{"label":"DynamicDelivery","value":"DynamicDelivery"}]}
@@ -78,7 +77,7 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
 
     # Use custom name if provided, otherwise use default for backward compatibility
     $PolicyName = if ($Settings.name) { $Settings.name } else { 'CIPP Default Safe Attachment Policy' }
-    $PolicyList = @($PolicyName, 'CIPP Default Safe Attachment Policy', 'Default Safe Attachment Policy')
+    $PolicyList = if ($PolicyName -eq 'CIPP Default Safe Attachment Policy') { @($PolicyName, 'Default Safe Attachment Policy') } else { @($PolicyName) }
     $ExistingPolicy = $AllSafeAttachmentPolicies | Where-Object -Property Name -In $PolicyList | Select-Object -First 1
     if ($null -eq $ExistingPolicy.Name) {
         # No existing policy - use the configured/default name
@@ -89,7 +88,7 @@ function Invoke-CIPPStandardSafeAttachmentPolicy {
     }
     # Derive rule name from policy name, but check for old names for backward compatibility
     $DesiredRuleName = "$PolicyName Rule"
-    $RuleList = @($DesiredRuleName, 'CIPP Default Safe Attachment Rule', 'CIPP Default Safe Attachment Policy')
+    $RuleList = if ($PolicyList.Count -gt 1) { @($DesiredRuleName, 'CIPP Default Safe Attachment Rule', 'CIPP Default Safe Attachment Policy') } else { @($DesiredRuleName) }
     $ExistingRule = $AllSafeAttachmentRule | Where-Object -Property Name -In $RuleList | Select-Object -First 1
     if ($null -eq $ExistingRule.Name) {
         # No existing rule - use the derived name

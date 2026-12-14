@@ -10,6 +10,8 @@ function Get-CIPPIntuneReportExportRows {
         row. Values are typed as ConvertFrom-Json would type them.
     .PARAMETER Url
         The url of a completed deviceManagement/reports/exportJobs job.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

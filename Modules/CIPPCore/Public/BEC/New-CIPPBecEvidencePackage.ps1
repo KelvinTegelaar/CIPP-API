@@ -127,10 +127,10 @@ function New-CIPPBecEvidencePackage {
             $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $FullId
             $DisplayName = @($Run.DisplayName, $Run.UserPrincipalName, $Run.UserId) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
             $UserData = [pscustomobject]@{ displayName = $DisplayName; userPrincipalName = $Run.UserPrincipalName; id = $Run.UserId }
-            $Full = Build-CippBecReportTree -UserData $UserData -BecData $BecData -TenantName $TenantName
+            $Full = Build-CippBecReportTree -UserData $UserData -BecData $BecData -TenantName $TenantName -DateFormat (Get-CippReportDateFormat -BrandingPresetId $FullId)
             $Files['report-full.pdf'] = ConvertTo-CippReportPdf -Blocks $Full.Blocks -Variables $Full.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'BEC Analysis Report' -BrandingPresetId $FullId
             $SummaryName = if ($SummaryId -eq $FullId) { $TenantName } else { Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $SummaryId }
-            $Summary = Build-CippBecReportTree -UserData $UserData -BecData $BecData -TenantName $SummaryName -Variant summary
+            $Summary = Build-CippBecReportTree -UserData $UserData -BecData $BecData -TenantName $SummaryName -Variant summary -DateFormat (Get-CippReportDateFormat -BrandingPresetId $SummaryId)
             $Files['report-summary.pdf'] = ConvertTo-CippReportPdf -Blocks $Summary.Blocks -Variables $Summary.Variables -TenantName $SummaryName -TenantFilter $TenantFilter -ReportName 'BEC Analysis Report' -BrandingPresetId $SummaryId
         } catch {
             Write-Information "BEC evidence: server-side PDF render failed for $CaseId`: $($_.Exception.Message)"
@@ -141,10 +141,10 @@ function New-CIPPBecEvidencePackage {
             $FullId = [string]$ReportDefaults.nhi
             $SummaryId = [string]$ReportDefaults.nhiSummary
             $TenantName = Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $FullId
-            $Full = Build-CippNhiReportTree -NhiData $Results -Containment @($Run.Containment) -TenantName $TenantName
+            $Full = Build-CippNhiReportTree -NhiData $Results -Containment @($Run.Containment) -TenantName $TenantName -DateFormat (Get-CippReportDateFormat -BrandingPresetId $FullId)
             $Files['report-full.pdf'] = ConvertTo-CippReportPdf -Blocks $Full.Blocks -Variables $Full.Variables -TenantName $TenantName -TenantFilter $TenantFilter -ReportName 'NHI Compromise Report' -BrandingPresetId $FullId
             $SummaryName = if ($SummaryId -eq $FullId) { $TenantName } else { Get-CippReportTenantName -TenantFilter $TenantFilter -BrandingPresetId $SummaryId }
-            $Summary = Build-CippNhiReportTree -NhiData $Results -Containment @($Run.Containment) -TenantName $SummaryName -Variant summary
+            $Summary = Build-CippNhiReportTree -NhiData $Results -Containment @($Run.Containment) -TenantName $SummaryName -Variant summary -DateFormat (Get-CippReportDateFormat -BrandingPresetId $SummaryId)
             $Files['report-summary.pdf'] = ConvertTo-CippReportPdf -Blocks $Summary.Blocks -Variables $Summary.Variables -TenantName $SummaryName -TenantFilter $TenantFilter -ReportName 'NHI Executive Summary' -BrandingPresetId $SummaryId
         } catch {
             Write-Information "NHI evidence: server-side PDF render failed for $CaseId`: $($_.Exception.Message)"

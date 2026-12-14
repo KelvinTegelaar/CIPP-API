@@ -13,19 +13,21 @@ function Test-CippApiClientRoleGrant {
         client, and escalate.
 
         A caller may only manage a client whose effective permissions are a subset of
-        the caller's own effective permissions, and a caller limited to some tenants may
-        only assign a custom role it holds itself. Superadmins may grant any role. Roles
+        the caller's own effective permissions. A caller holding any custom role that
+        limits tenants or blocks endpoints, the All Tenants view or tenant groups may only
+        assign a custom role it holds itself, and that role must block every endpoint the
+        caller's other roles block. Superadmins may grant any role. Roles
         are compared by computed permission set (built-in and custom), matching exactly
         how Test-CIPPAccess evaluates an API client (single role, no base-role ceiling).
 
-    .PARAMETER Request
-        The HTTP request, used to resolve the caller's roles. Handles both interactive
-        user principals and API-client principals.
+        The caller's roles are the ones Test-CIPPAccess resolved for this request, for
+        a signed-in user and an API client alike. Without them the check refuses.
 
     .PARAMETER Role
         One or more roles to validate, e.g. the requested new role and the existing
-        client's current role. An empty/missing role is treated as the runtime
-        'cipp-api' fallback that Test-CIPPAccess applies to roleless clients.
+        client's current role, each as the exact name stored on the client. An empty/missing
+        role is treated as the runtime 'cipp-api' fallback that Test-CIPPAccess applies to
+        roleless clients.
 
     .OUTPUTS
         [pscustomobject] with Allowed [bool] and Message [string]. Fails closed.
@@ -35,9 +37,6 @@ function Test-CippApiClientRoleGrant {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)]
-        $Request,
-
         [Parameter(Mandatory = $true)]
         [AllowEmptyCollection()]
         [AllowEmptyString()]
@@ -49,24 +48,8 @@ function Test-CippApiClientRoleGrant {
         [pscustomobject]@{ Allowed = $false; Message = $Message }
     }
 
-    # Resolve the caller's roles. Mirror Test-CIPPAccess's principal detection so this
-    # works whether the caller is an interactive user or an API client.
-    try {
-        if ($Request.Headers.'x-ms-client-principal-idp' -eq 'aad' -and $Request.Headers.'x-ms-client-principal-name' -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
-            $CallerClient = Get-CippApiClient -AppId $Request.Headers.'x-ms-client-principal-name'
-            if ($CallerClient.Role) {
-                $CallerRoles = @($CallerClient.Role)
-            } else {
-                $CallerRoles = @('cipp-api')
-            }
-        } else {
-            # Get-CIPPAccessRole applies role impersonation, so an impersonated superadmin
-            # is subset-checked as the impersonated role, like a real user holding it.
-            $CallerRoles = @(Get-CIPPAccessRole -Request $Request)
-        }
-    } catch {
-        return (New-Denial "Unable to resolve your roles for authorization: $($_.Exception.Message)")
-    }
+    # The roles Test-CIPPAccess enforced for this request, so the impersonated role when impersonating.
+    $CallerRoles = @(foreach ($CallerRole in $script:CippAccessUserContext.Roles) { if ($CallerRole) { $CallerRole } })
 
     if (-not $CallerRoles -or $CallerRoles.Count -eq 0) {
         return (New-Denial 'Unable to determine your roles; cannot authorize this API client operation.')
@@ -80,19 +63,21 @@ function Test-CippApiClientRoleGrant {
     $DefaultRoles = @('superadmin', 'admin', 'editor', 'readonly')
     $CallerPermissions = @(Get-CippAllowedPermissions -UserRoles $CallerRoles)
 
-    # A client's tenant reach comes from its one role. A caller limited to some tenants may therefore
-    # only hand out a custom role it holds itself, never a built-in role, which has no tenant limit.
+    # A client's reach comes from its one role. A caller whose own roles limit tenants or block endpoints
+    # may therefore only hand out one of those roles, never a built-in role, which has no limits.
+    $CallerCustomRoles = @(if ($CallerRoles -notcontains 'admin') { $CallerRoles.Where({ $DefaultRoles -notcontains $_ -and @('anonymous', 'authenticated') -notcontains $_ }) })
+    $CallerRules = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
     try {
-        $TenantRestricted = @(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants'
+        foreach ($CustomRole in $CallerCustomRoles) { $CallerRules[$CustomRole] = Get-CIPPRolePermissions -RoleName $CustomRole }
     } catch {
-        return (New-Denial "Unable to resolve your tenant access for authorization: $($_.Exception.Message)")
+        return (New-Denial "Unable to resolve the limits of your roles for authorization: $($_.Exception.Message)")
     }
+    $CallerBlocks = @(foreach ($Rule in $CallerRules.PSBase.Values) { foreach ($Endpoint in $Rule.BlockedEndpoints) { if ($Endpoint) { $Endpoint } } })
+    $Restricted = $CallerBlocks.Count -gt 0 -or @($CallerRules.PSBase.Values).Where({ $_.AllowedTenants -notcontains 'AllTenants' -or @($_.BlockedTenants).Count -gt 0 -or $_.BlockAllTenants -or $_.BlockTenantGroups }, 'First').Count -gt 0
 
-    # Normalize: a roleless client resolves to the 'cipp-api' fallback at request time,
-    # so validate against that to mirror real client evaluation and stay future-proof.
-    $TargetRoles = @($Role | ForEach-Object {
-            if ([string]::IsNullOrWhiteSpace($_)) { 'cipp-api' } else { $_.Trim() }
-        } | Sort-Object -Unique)
+    # A roleless client resolves to the 'cipp-api' fallback at request time, so validate against
+    # that. Any other role is looked up by its exact stored name, so it is checked as that name.
+    $TargetRoles = @(foreach ($RoleName in $Role) { if ($RoleName) { $RoleName } else { 'cipp-api' } })
 
     foreach ($TargetRole in $TargetRoles) {
         # anonymous/authenticated are SWA placeholder roles, never valid client roles.
@@ -100,8 +85,15 @@ function Test-CippApiClientRoleGrant {
             return (New-Denial "The role '$TargetRole' cannot be assigned to an API client.")
         }
 
-        if ($TenantRestricted -and ($DefaultRoles -contains $TargetRole -or $CallerRoles -notcontains $TargetRole)) {
-            return (New-Denial "Your access is limited to specific tenants, so an API client you manage can only hold one of your own custom roles. '$TargetRole' is not one of them.")
+        if ($Restricted) {
+            if (-not $CallerRules.ContainsKey($TargetRole)) {
+                return (New-Denial "Your roles limit tenants or block endpoints, so an API client you manage can only hold one of your own custom roles. '$TargetRole' is not one of them.")
+            }
+            $TargetBlocks = $CallerRules[$TargetRole].BlockedEndpoints
+            $MissingBlocks = @($CallerBlocks.Where({ $TargetBlocks -notcontains $_ }) | Sort-Object -Unique)
+            if ($MissingBlocks.Count -gt 0) {
+                return (New-Denial "The role '$TargetRole' does not block $($MissingBlocks -join ', '), which another of your roles blocks. An API client you manage must keep every endpoint block your roles carry.")
+            }
         }
 
         # Confirm the role exists. 'cipp-api' is an implicit runtime fallback and may

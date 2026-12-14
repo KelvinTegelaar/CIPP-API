@@ -2,6 +2,8 @@ function Start-SAMCredentialMonitorTimer {
     <#
     .SYNOPSIS
     Alerts on secrets and certificates added to or removed from the CIPP-SAM app
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

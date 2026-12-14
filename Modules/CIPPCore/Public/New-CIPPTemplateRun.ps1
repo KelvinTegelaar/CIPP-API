@@ -51,6 +51,7 @@ function New-CIPPTemplateRun {
         # No repository switch selected keeps the old behaviour of importing every file
         $RepoTypes = @(foreach ($Key in 'standardsconfig', 'groupTemplates', 'policyTemplates', 'caTemplates') { if ($TemplateSettings[$Key] -eq $true) { $Key } })
         try {
+            if (-not (Test-CIPPCommunityRepo -FullName $TemplateSettings.templateRepo.value)) { throw 'It is not one of the community repositories on the Catalog page. Add it there, or delete this template library.' }
             $Files = (Get-GitHubFileTree -FullName $TemplateSettings.templateRepo.value -Branch $TemplateSettings.templateRepoBranch.value).tree | Where-Object { $_.path -match '.json$' -and $_.path -notmatch 'NativeImport' } | Select-Object *, @{n = 'html_url'; e = { "https://github.com/$($SplatParams.FullName)/tree/$($SplatParams.Branch)/$($_.path)" } }, @{n = 'name'; e = { ($_.path -split '/')[ -1 ] -replace '\.json$', '' } }
             #if there is a migration table file, file the file. Store the file contents in $migrationtable
             $MigrationTable = $Files | Where-Object { $_.name -eq 'MigrationTable' } | Select-Object -Last 1

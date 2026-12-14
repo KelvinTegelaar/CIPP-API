@@ -18,6 +18,7 @@ function Invoke-CIPPStandardCustomBannedPasswordList {
             "EIDSCAPR03"
             "EIDSCAPR05"
             "EIDSCAPR06"
+            "aad_custom_banned_passwords"
         ADDEDCOMPONENT
             {"type":"textField","name":"standards.CustomBannedPasswordList.BannedWords","label":"Banned Words","placeholder":"Banned words separated by commas or semicolons","required":true}
         IMPACT

@@ -39,7 +39,7 @@ function Build-CippSharingReportTree {
     $folderShares = @($links | Where-Object { $_.itemType -eq 'Folder' -and @('Anonymous', 'External') -contains $_.classification })
     $externalRows = @($links | Where-Object { $_.classification -eq 'External' })
     $locationOf = { param($r) "$(if ($r.siteName) { $r.siteName } elseif ($r.siteUrl) { $r.siteUrl } else { 'Unknown site' })$(if ($r.driveName) { " / $($r.driveName)" })" }
-    $expiryOf = { param($r) if ($r.expirationDateTime) { ([datetime]$r.expirationDateTime).ToString('M/d/yyyy') } else { 'Never' } }
+    $expiryOf = { param($r) if ($r.expirationDateTime) { Format-CippReportDate -Date (ConvertTo-CippReportTime -Value $r.expirationDateTime) -Style Short -DateFormat ([string]$Data.DateFormat) } else { 'Never' } }
 
     $blocks = [System.Collections.Generic.List[object]]::new()
 

@@ -109,6 +109,7 @@ BeforeAll {
     function Get-CIPPTenantLookup { @{} }
 
     . $FunctionPath
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantPartitionKey.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantDriftState.ps1')
 }
 

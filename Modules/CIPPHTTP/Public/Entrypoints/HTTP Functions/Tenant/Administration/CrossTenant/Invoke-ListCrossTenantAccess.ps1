@@ -5,7 +5,8 @@ function Invoke-ListCrossTenantAccess {
     .ROLE
         Tenant.Administration.Read
     .DESCRIPTION
-        Lists a tenant's cross-tenant access settings: the default settings (isDefault) and each partner organisation with its own settings. Supports UseReportDB=true to read the reporting database cache, which AllTenants always uses.
+        Lists a tenant's cross-tenant access settings: the default settings (isDefault) and each partner organisation with its own settings.
+        Supports UseReportDB=true to read the reporting database cache, which AllTenants always uses.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)

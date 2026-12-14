@@ -12,6 +12,8 @@ function Get-CIPPBecRiskState {
         The user's object id.
     .PARAMETER StartDate
         Window start (UTC) for detections.
+    .PARAMETER EndDate
+        Window end (UTC), now when omitted.
     .FUNCTIONALITY
         Internal
     #>
@@ -19,7 +21,8 @@ function Get-CIPPBecRiskState {
     param(
         [Parameter(Mandatory = $true)][string]$TenantFilter,
         [Parameter(Mandatory = $true)][string]$UserId,
-        [Parameter(Mandatory = $true)][datetime]$StartDate
+        [Parameter(Mandatory = $true)][datetime]$StartDate,
+        [datetime]$EndDate = [datetime]::UtcNow
     )
 
     $SafeId = ConvertTo-CIPPODataFilterValue -Value $UserId -Type Guid
@@ -61,7 +64,8 @@ function Get-CIPPBecRiskState {
 
     try {
         $Start = $StartDate.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-        $Detections = @(New-GraphGetRequest -uri "https://graph.microsoft.com/v1.0/identityProtection/riskDetections?`$filter=userId eq '$SafeId' and detectedDateTime ge $Start&`$orderby=detectedDateTime desc" -tenantid $TenantFilter)
+        $End = $EndDate.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        $Detections = @(New-GraphGetRequest -uri "https://graph.microsoft.com/v1.0/identityProtection/riskDetections?`$filter=userId eq '$SafeId' and detectedDateTime ge $Start and detectedDateTime le $End&`$orderby=detectedDateTime desc" -tenantid $TenantFilter)
         $State.Detections = @(foreach ($Detection in $Detections) {
                 if (-not $Detection.id) { continue }
                 [pscustomobject]@{

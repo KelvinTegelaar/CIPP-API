@@ -64,6 +64,7 @@ function Invoke-ExecAppPackageStorageConfig {
     } catch {
         $Results = "Failed to change app package storage: $($_.Exception.Message)"
         $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
+        Write-LogMessage -headers $Request.Headers -API $Request.Params.CIPPEndpoint -tenant 'Global' -message $Results -Sev ([int]$StatusCode -ge 500 ? 'Error' : 'Warning') -LogData (Get-CippException -Exception $_)
     }
 
     return ([HttpResponseContext]@{ StatusCode = $StatusCode; Body = @{ Results = $Results } })

@@ -34,7 +34,7 @@ BeforeAll {
     function Set-HuduAsset { param($AssetId, $Name, $CompanyId, $AssetLayoutId, $Fields, $PrimarySerial, $ExistingAsset) }
     function New-HuduAsset { param($Name, [Alias('company_id')]$CompanyId, [Alias('asset_layout_id')]$AssetLayoutId, $Fields, $PrimarySerial) }
     function New-HuduRelation { param($FromableType, $FromableID, $ToableType, $ToableID) }
-    function Set-HuduMagicDash { param($Title, $CompanyName, $Message, $Icon, $Content, $Shade) }
+    function Set-HuduMagicDash { [CmdletBinding()] param($Title, [Alias('company_name')]$CompanyName, $Message, $Icon, $Content, $Shade) }
     function Get-HuduMagicDashes { param($CompanyId) }
     function Remove-HuduMagicDash { [CmdletBinding(SupportsShouldProcess)] param($Id) }
     function Get-HuduWebsites { param($Name) }
@@ -544,6 +544,21 @@ Describe 'Invoke-HuduExtensionSync Magic Dash' {
         $null = Invoke-HuduSyncWithConfig -Configuration $Configuration -TenantFilter 'contoso.onmicrosoft.com'
 
         $script:MagicDash | Should -Match '>Empty Role<'
+    }
+
+    It 'writes the dash to the Hudu company as it is named now, not the name saved in the mapping' {
+        Mock Get-HuduCompanies { [PSCustomObject]@{ id = 20; name = 'Contoso Renamed'; archived = $false } }
+        $null = Invoke-HuduSyncWithConfig -Configuration $Configuration -TenantFilter 'contoso.onmicrosoft.com'
+
+        Should -Invoke Set-HuduMagicDash -Times 1 -Exactly -ParameterFilter { $CompanyName -eq 'Contoso Renamed' }
+    }
+
+    It 'reports a dash write that Hudu rejects instead of logging it as updated' {
+        Mock Set-HuduMagicDash { Write-Error '{"errors":["Company must exist"]}' }
+        $Result = Invoke-HuduSyncWithConfig -Configuration $Configuration -TenantFilter 'contoso.onmicrosoft.com'
+
+        @($Result.Errors) -match 'Failed to add Magic Dash.*Company must exist' | Should -HaveCount 1
+        $Result.Logs | Should -Not -Contain 'Updated Magic Dash for Contoso'
     }
 }
 

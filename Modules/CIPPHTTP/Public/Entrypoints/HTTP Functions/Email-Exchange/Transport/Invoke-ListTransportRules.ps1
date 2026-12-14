@@ -5,85 +5,64 @@ function Invoke-ListTransportRules {
     .ROLE
         Exchange.TransportRule.Read
     .DESCRIPTION
-        Lists mail flow (transport) rules configured in Exchange Online, with optional detailed view by rule ID.
+        Lists mail flow (transport) rules configured in Exchange Online, with optional detailed view by rule ID. Supports UseReportDB=true to read the reporting database cache; AllTenants always reads the cache.
     #>
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
-    # Interact with query parameters or the body of the request.
     $TenantFilter = $Request.Query.tenantFilter
     $RuleId = $Request.Query.id
+    # Serve from the reporting database cache instead of live Exchange. Required for AllTenants.
+    $UseReportDB = $Request.Query.UseReportDB -eq $true
 
     try {
-        # If an ID is provided, fetch the specific rule
         if ($RuleId) {
-            $Results = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-TransportRule' -cmdParams @{Identity = $RuleId}
-        }
-        # Otherwise, use existing logic
-        else {
-            $Results = if ($TenantFilter -ne 'AllTenants') {
-                # Single tenant functionality
-                New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-TransportRule'
-            } else {
-                # AllTenants functionality
-                $Table = Get-CIPPTable -TableName CacheTransportRules
-                $PartitionKey = 'TransportRule'
-                $Filter = "PartitionKey eq '$PartitionKey'"
-                $Rows = Get-CIPPAzDataTableEntity @Table -filter $Filter | Where-Object -Property Timestamp -GT (Get-Date).AddMinutes(-60)
-                $QueueReference = '{0}-{1}' -f $TenantFilter, $PartitionKey
-                $RunningQueue = Get-CIPPQueueData -Reference $QueueReference | Where-Object { $_.Status -notmatch 'Completed' -and $_.Status -notmatch 'Failed' }
-                # If a queue is running, we will not start a new one
-                if ($RunningQueue) {
-                    $Metadata = [PSCustomObject]@{
-                        QueueMessage = 'Still loading transport rules for all tenants. Please check back in a few more minutes'
-                        QueueId      = $RunningQueue.RowKey
-                    }
-                } elseif (!$Rows -and !$RunningQueue) {
-                    # If no rows are found and no queue is running, we will start a new one
-                    $TenantList = Get-Tenants -IncludeErrors
-                    $Queue = New-CippQueueEntry -Name 'Transport Rules - All Tenants' -Link '/email/transport/list-rules?tenantFilter=AllTenants' -Reference $QueueReference -TotalTasks ($TenantList | Measure-Object).Count
-                    $Metadata = [PSCustomObject]@{
-                        QueueMessage = 'Loading transport rules for all tenants. Please check back in a few minutes'
-                        QueueId      = $Queue.RowKey
-                    }
-                    $InputObject = [PSCustomObject]@{
-                        OrchestratorName = 'TransportRuleOrchestrator'
-                        QueueFunction    = @{
-                            FunctionName = 'GetTenants'
-                            QueueId      = $Queue.RowKey
-                            TenantParams = @{
-                                IncludeErrors = $true
-                            }
-                            DurableName  = 'ListTransportRulesAllTenants'
-                        }
-                        SkipLog          = $true
-                    }
-                    Start-CIPPOrchestrator -InputObject $InputObject | Out-Null
-                } else {
-                    # Return cached data
-                    $Metadata = [PSCustomObject]@{
-                        QueueId = $RunningQueue.RowKey ?? $null
-                    }
-                    $Rules = $Rows | Select-CippAllowedTenantData -TenantProperty 'Tenant'
-                    foreach ($rule in $Rules) {
-                        $RuleObj = $rule.TransportRule | ConvertFrom-Json
-                        $RuleObj | Add-Member -MemberType NoteProperty -Name Tenant -Value $rule.Tenant -Force
-                        $RuleObj
-                    }
+            $Results = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-TransportRule' -cmdParams @{Identity = $RuleId }
+        } elseif ($TenantFilter -eq 'AllTenants' -or $UseReportDB) {
+            $ReadRules = {
+                param($Tenant)
+                $Rows = @(Get-CIPPDbItem -TenantFilter $Tenant -Type 'ExoTransportRules')
+                if ($Rows.Count -eq 0) {
+                    throw [System.Management.Automation.ItemNotFoundException]::new("No transport rules cached for $Tenant. Sync the report data first.")
+                }
+                foreach ($Row in $Rows) {
+                    if ($Row.RowKey -eq 'ExoTransportRules-Count') { continue }
+                    [CIPP.CippJson]::ConvertFromJson($Row.Data, $null)
                 }
             }
+            if ($Request.Query.manualPagination -eq $true) {
+                # Cached rows per page, clamped between 250 and 10000. Defaults to 5000. Pages hold whole tenants.
+                $PageSize = $Request.Query.PageSize -as [int]
+                return ([HttpResponseContext]@{
+                        StatusCode = [HttpStatusCode]::OK
+                        # Continuation token from the previous page's Metadata.nextLink; opaque to callers.
+                        Body       = Get-CIPPReportPage -TenantFilter $TenantFilter -Type 'ExoTransportRules' -PageSize $PageSize -ContinuationToken $Request.Query.nextLink -Report $ReadRules
+                    })
+            }
+            $Results = if ($TenantFilter -eq 'AllTenants') {
+                # -ByTenant returns an ordered domain -> rows dictionary for the caller's tenants, read one partition at a time
+                $ByTenant = Get-CIPPDbItem -TenantFilter $TenantFilter -Type 'ExoTransportRules' -ByTenant
+                foreach ($Tenant in $ByTenant.Keys) {
+                    foreach ($Row in $ByTenant[$Tenant]) {
+                        $Rule = try { [CIPP.CippJson]::ConvertFromJson($Row.Data, $null) } catch { continue }
+                        $Rule.PSObject.Properties.Add([psnoteproperty]::new('Tenant', $Tenant))
+                        $Rule
+                    }
+                }
+            } else {
+                & $ReadRules $TenantFilter
+            }
+        } else {
+            $Results = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Get-TransportRule'
         }
         $StatusCode = [HttpStatusCode]::OK
     } catch {
-        $ErrorMessage = Get-NormalizedError -Message $_.Exception.Message
-        $StatusCode = [HttpStatusCode]::InternalServerError
-        $Body = $ErrorMessage
+        $Body = Get-NormalizedError -Message $_.Exception.Message
+        $StatusCode = Get-CippErrorStatusCode -ErrorRecord $_
     }
 
-    # If the body is not set by an error, we will set it here
     if (!$Body) {
         $Body = [PSCustomObject]@{
-            Results  = @($Results)
-            Metadata = $Metadata
+            Results = @($Results)
         }
     }
 

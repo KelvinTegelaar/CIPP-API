@@ -1,4 +1,8 @@
 function Get-CIPPReusableSettingsFromPolicy {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     param(
         [string]$PolicyJson,
         [string]$Tenant,

@@ -1,4 +1,8 @@
 function Get-TenantProperties {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     param (
         [string]$customerId
     )

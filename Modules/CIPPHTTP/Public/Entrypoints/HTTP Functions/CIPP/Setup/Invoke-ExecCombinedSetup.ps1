@@ -11,6 +11,13 @@ function Invoke-ExecCombinedSetup {
     #Make arraylist of Results
     $Results = [System.Collections.ArrayList]::new()
     $StatusCode = [HttpStatusCode]::OK
+    $ChangesInstance = $null -ne $Request.Body.certificateAuth -or $Request.Body.selectedBaselines -or $Request.Body.email -or $Request.Body.webhook -or $Request.Body.selectedOption -eq 'Manual'
+    if ($ChangesInstance -and @(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+        return ([HttpResponseContext]@{
+                StatusCode = [HttpStatusCode]::Forbidden
+                Body       = [pscustomobject]@{ 'Results' = 'Changing the CIPP setup requires access to all tenants.'; severity = 'failed' }
+            })
+    }
     try {
         # Certificate-auth toggle for an existing install: enabling keeps the client secret as a rollback
         # and switches SAM tokens to the certificate. Idempotent with a certificate-only First Setup.

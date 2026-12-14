@@ -17,12 +17,17 @@ function Invoke-ExecRestoreBackup {
     # Only tables a CIPP backup contains (New-CIPPBackup) may be restored; keep the two lists in step.
     $RestorableTables = @(
         'AppPermissions', 'AccessRoleGroups', 'allowedAppRoles', 'ApiClients', 'CippReplacemap', 'CustomPowershellScripts',
-        'CustomData', 'CustomRoles', 'Config', 'CommunityRepos', 'Domains', 'GraphPresets', 'GDAPRoles', 'GDAPRoleTemplates',
-        'ExcludedLicenses', 'templates', 'standards', 'SchedulerConfig', 'Extensions', 'WebhookRules', 'ScheduledTasks',
-        'DeltaQueries', 'TenantProperties', 'TenantGroups', 'TenantGroupMembers', 'PartnerTenants', 'BaselineRollouts',
-        'Baselines', 'BaselineRolloutState', 'Tenants', 'AccessIPRanges', 'allowedUsers'
+        'CustomData', 'CustomDataMappings', 'CustomRoles', 'Config', 'CommunityRepos', 'Domains', 'GraphPresets',
+        'GDAPRoles', 'GDAPRoleTemplates', 'ExcludedLicenses', 'templates', 'standards', 'SchedulerConfig', 'Extensions',
+        'Extensionsconfig', 'CippMapping', 'WebhookRules', 'ScheduledTasks', 'DeltaQueries', 'TenantProperties',
+        'TenantGroups', 'TenantGroupMembers', 'PartnerTenants', 'BaselineRollouts', 'Baselines', 'BaselineRolloutState',
+        'BecReports', 'BecResults', 'NhiReports', 'NhiResults', 'Settings', 'trustedIps', 'FeatureFlags', 'SAMRoles',
+        'CveExceptions', 'CyberInsuranceAttestations', 'ShadowAIConfig', 'AuditLogUserExclusions', 'LicensePricing',
+        'CippReportTemplates', 'DiagnosticsPresets', 'AlertSnooze', 'UserSettings', 'tenantMode',
+        'IntegratedAppPackages', 'BaselineAlignment', 'tenantDrift', 'GDAPInvites', 'OffboardingSnapshots', 'Tenants',
+        'AccessIPRanges', 'allowedUsers'
     )
-    $RestrictedTables = @('AccessRoleGroups', 'allowedAppRoles', 'AccessIPRanges', 'allowedUsers', 'ApiClients', 'CustomRoles') # tables that require superadmin to restore
+    $RestrictedTables = @('AccessRoleGroups', 'allowedAppRoles', 'AccessIPRanges', 'allowedUsers', 'ApiClients', 'CustomRoles', 'SAMRoles', 'tenantMode') # tables that require superadmin to restore
     $SkippedTables = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     # Request permissions follow role impersonation and API client roles.
@@ -115,7 +120,7 @@ function Invoke-ExecRestoreBackup {
                 }
                 $Table = Get-CippTable -tablename $line.table
                 $ht2 = @{}
-                $line.psobject.properties | Where-Object { $_.Name -ne 'table' } | ForEach-Object {
+                $line.psobject.properties | Where-Object { $_.Name -notin 'table', 'CompleteSnapshotHash' } | ForEach-Object {
                     $val = $_.Value
                     $ht2[$_.Name] = if ($null -ne $val -and $AzureTableTypes -contains $val.GetType()) { $val } else { [string]$val }
                 }

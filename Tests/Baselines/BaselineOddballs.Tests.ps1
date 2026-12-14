@@ -23,6 +23,7 @@ BeforeAll {
     function Get-NormalizedError { param($Message) "$Message" }
 
     . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPIntuneCompareExclusions.ps1')
+    . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPAppPackageSettingsHash.ps1')
     . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Compare-CIPPIntuneObject.ps1')
     . (Join-Path $Baselines 'Helpers/Get-CIPPBaselineCommand.ps1')
     . (Join-Path $Baselines 'Helpers/Get-CIPPBaselineCacheRows.ps1')
@@ -265,6 +266,8 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         function Compare-CIPPDlpCompliancePolicy { param($TenantFilter, $Template) }
         function Set-CIPPDlpCompliancePolicy { param($TenantFilter, $Template, $APIName) }
         function ConvertTo-CIPPODataFilterValue { param($Value, $Type) "$Value" }
+        . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/ConvertFrom-CIPPDlpTemplateEntity.ps1')
+        . (Join-Path $script:RepoRoot 'Modules/CIPPCore/Public/Get-CIPPDlpTemplateRequirement.ps1')
         . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/PrepareHooks/Get-CIPPBaselineDlpCompliancePolicyTemplateState.ps1')
         . (Join-Path $script:RepoRoot 'Modules/CIPPBaselines/Public/Executors/Invoke-CIPPBaselineDlpCompliancePolicyTemplate.ps1')
         $script:DlpItem = [PSCustomObject]@{ Variables = [PSCustomObject]@{ dlpCompliancePolicyTemplate = [PSCustomObject]@{ value = 'dlp-guid-1' } } }
@@ -279,10 +282,17 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
     }
 
+    It 'passes a failed policy read to the baseline runner as an error reason' {
+        Mock Compare-CIPPDlpCompliancePolicy { throw 'Could not list DLP policies' }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.NoDataReason | Should -BeLike '*Finance DLP*Could not list DLP policies*'
+    }
+
     It 'Drift grades non-compliant with the compact Scope/Field projection and carries the template' {
         Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
                     [PSCustomObject]@{ Scope = 'Policy'; Field = 'Mode'; Expected = 'Enable'; Current = 'TestWithoutNotifications' }
-                ) } }
+                ); Remediable = $true } }
         $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
         @($Prepared.Current.nonCompliantDlpPolicies)[0].Fields | Should -Be @('Policy/Mode')
@@ -295,7 +305,31 @@ Describe 'Get-CIPPBaselineDlpCompliancePolicyTemplateState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
         @($Prepared.Current.remediableTemplates).Count | Should -Be 0
         Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
-        Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current } | Should -Throw '*cannot fix*PendingDeletion*'
+        Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
+    }
+
+    It 'drift the deploy would not change is not remediable, and the executor fails with the reason after writing nothing' {
+        Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
+                    [PSCustomObject]@{ Scope = "Rule 'Finance Rule'"; Field = 'NotifyUser'; Expected = $null; Current = @('LastModifier') }
+                ); Remediable = $false } }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        @($Prepared.Current.remediableTemplates).Count | Should -Be 0
+        Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current } | Should -Throw "*nothing was written*Rule 'Finance Rule'/NotifyUser*"
+        Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
+    }
+
+    It 'a rule added by hand under a complete template is non-compliant but NOT remediable, and the row fails with the rule named' {
+        Mock Compare-CIPPDlpCompliancePolicy { [PSCustomObject]@{ Name = 'Finance DLP'; State = 'Drift'; Differences = @(
+                    [PSCustomObject]@{ Scope = "Rule 'Added by hand'"; Field = '(entire rule)'; Expected = 'absent'; Current = 'present' }
+                ); Remediable = $false } }
+        $Prepared = Get-CIPPBaselineDlpCompliancePolicyTemplateState -Item $script:DlpItem -TenantFilter $script:Tenant
+        (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
+        @($Prepared.Current.remediableTemplates).Count | Should -Be 0
+        Mock Set-CIPPDlpCompliancePolicy { 'should never run' }
+        { Invoke-CIPPBaselineDlpCompliancePolicyTemplate -Remediate ([PSCustomObject]@{}) -TenantFilter $script:Tenant -Current $Prepared.Current } | Should -Throw "*Rule 'Added by hand'/(entire rule)*"
         Should -Invoke Set-CIPPDlpCompliancePolicy -Times 0 -Exactly
     }
 
@@ -336,6 +370,15 @@ Describe 'Get-CIPPBaselineIntuneAppTemplateDeployState' {
         @($Prepared.Current.missingAppObjects)[0].AppType | Should -Be 'StoreApp'
     }
 
+    It 'a deleted template is a configuration problem, never Compliant' {
+        Mock Get-CIPPAzDataTableEntity { $null }
+        Mock New-CIPPDbRequest { @((@{ displayName = '7-Zip'; '@odata.type' = '#microsoft.graph.win32LobApp' } | ConvertTo-Cached)) }
+        $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ templateIds = 't-gone' } }
+        $Prepared = Get-CIPPBaselineIntuneAppTemplateDeployState -Item $Item -TenantFilter $script:Tenant
+        $Prepared.Current | Should -BeNullOrEmpty
+        $Prepared.ConfigError | Should -BeTrue
+    }
+
     It 'a NAMELESS template app is skipped with a warning instead of an unnameable missing-app row' {
         Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ JSON = (@{ Displayname = 'Broken'; Apps = @(
                         @{ appType = 'chocolateyApp'; appName = ''; config = @{ AssignTo = 'AllDevices' } }
@@ -362,14 +405,28 @@ Describe 'Get-CIPPBaselineIntuneAppTemplateDeployState' {
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -BeGreaterThan 0
     }
 
-    It 'an uploaded package already on the template version has no drift' {
+    It 'an uploaded package already on the template version and settings has no drift' {
+        $script:Config = @{ applicationName = 'Contoso Agent'; packageId = 'new-package'; installCommandLine = 'setup.exe /S' }
+        $script:Notes = "Package: new-package [cfg:$(Get-CIPPAppPackageSettingsHash -Config ([PSCustomObject]$script:Config))]"
         Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ JSON = (@{ Displayname = 'Agents'; Apps = @(
-                        @{ appType = 'win32PackageApp'; appName = 'Contoso Agent'; config = @{ applicationName = 'Contoso Agent'; packageId = 'new-package' } }
+                        @{ appType = 'win32PackageApp'; appName = 'Contoso Agent'; config = $script:Config }
                     ) } | ConvertTo-Json -Depth 10) } }
-        Mock New-CIPPDbRequest { @((@{ displayName = 'Contoso Agent'; '@odata.type' = '#microsoft.graph.win32LobApp'; notes = 'Package: new-package' } | ConvertTo-Cached)) }
+        Mock New-CIPPDbRequest { @((@{ displayName = 'Contoso Agent'; '@odata.type' = '#microsoft.graph.win32LobApp'; notes = $script:Notes } | ConvertTo-Cached)) }
         $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ templateIds = @('t-agents') } }
         $Prepared = Get-CIPPBaselineIntuneAppTemplateDeployState -Item $Item -TenantFilter $script:Tenant
         (Get-Verdict -Expected $Prepared.Expected -Current $Prepared.Current).Count | Should -Be 0
+    }
+
+    It 'an uploaded package on the template version with different settings is outdated drift' {
+        $script:Notes = "Package: new-package [cfg:$(Get-CIPPAppPackageSettingsHash -Config ([PSCustomObject]@{ installCommandLine = 'setup.exe /S' }))]"
+        Mock Get-CIPPAzDataTableEntity { [PSCustomObject]@{ JSON = (@{ Displayname = 'Agents'; Apps = @(
+                        @{ appType = 'win32PackageApp'; appName = 'Contoso Agent'; config = @{ applicationName = 'Contoso Agent'; packageId = 'new-package'; installCommandLine = 'setup.exe /S /norestart' } }
+                    ) } | ConvertTo-Json -Depth 10) } }
+        Mock New-CIPPDbRequest { @((@{ displayName = 'Contoso Agent'; '@odata.type' = '#microsoft.graph.win32LobApp'; notes = $script:Notes } | ConvertTo-Cached)) }
+        $Item = [PSCustomObject]@{ Variables = [PSCustomObject]@{ templateIds = @('t-agents') } }
+        $Prepared = Get-CIPPBaselineIntuneAppTemplateDeployState -Item $Item -TenantFilter $script:Tenant
+        @($Prepared.Current.outdatedApps) | Should -Be @('Contoso Agent')
+        @($Prepared.Current.missingAppObjects)[0].AppType | Should -Be 'win32PackageApp'
     }
 
     It 'the executor queues uploaded packages as Win32PackageApp' {

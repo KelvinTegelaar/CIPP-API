@@ -35,8 +35,6 @@ function Remove-CIPPSPOSiteUser {
 
     if ($LoginName -notmatch '\|') { $LoginName = "i:0#.f|membership|$LoginName" }
 
-    $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
-    $Scope = "$($SharePointInfo.SharePointUrl)/.default"
     $JsonAccept = @{ Accept = 'application/json;odata=nometadata' }
 
     $Succeeded = [System.Collections.Generic.List[string]]::new()
@@ -44,7 +42,9 @@ function Remove-CIPPSPOSiteUser {
 
     foreach ($SiteUrl in $SiteUrls) {
         if (-not $PSCmdlet.ShouldProcess($SiteUrl, "Remove $LoginName")) { continue }
-        $BaseUri = (Resolve-CIPPSharePointRestContext -TenantFilter $TenantFilter -SiteUrl $SiteUrl -SharePointInfo $SharePointInfo).BaseUri
+        $RestContext = Resolve-CIPPSharePointRestContext -TenantFilter $TenantFilter -SiteUrl $SiteUrl
+        $BaseUri = $RestContext.BaseUri
+        $Scope = $RestContext.Scope
         try {
             try {
                 $EnsureBody = ConvertTo-Json -Compress -InputObject @{ logonName = $LoginName }

@@ -16,6 +16,7 @@ function Invoke-CIPPStandardFormsPhishingProtection {
             "CIS M365 5.0 (1.3.5)"
             "Security"
             "PhishingProtection"
+            "forms_phishing_protection"
         EXECUTIVETEXT
             Automatically scans Microsoft Forms created by employees for malicious content and phishing attempts, preventing the creation and distribution of harmful forms within the organization. This protects against both internal threats and compromised accounts that might be used to distribute malicious content.
         ADDEDCOMPONENT

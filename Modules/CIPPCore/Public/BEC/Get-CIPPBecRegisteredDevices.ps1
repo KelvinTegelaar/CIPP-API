@@ -13,6 +13,8 @@ function Get-CIPPBecRegisteredDevices {
         The user's object id.
     .PARAMETER StartDate
         Window start (UTC).
+    .PARAMETER EndDate
+        Window end (UTC), now when omitted.
     .FUNCTIONALITY
         Internal
     #>
@@ -20,12 +22,14 @@ function Get-CIPPBecRegisteredDevices {
     param(
         [Parameter(Mandatory = $true)][string]$TenantFilter,
         [Parameter(Mandatory = $true)][string]$UserId,
-        [Parameter(Mandatory = $true)][datetime]$StartDate
+        [Parameter(Mandatory = $true)][datetime]$StartDate,
+        [datetime]$EndDate = [datetime]::UtcNow
     )
 
     $Uri = "https://graph.microsoft.com/v1.0/users/$UserId/registeredDevices/microsoft.graph.device?`$select=id,deviceId,displayName,operatingSystem,operatingSystemVersion,trustType,registrationDateTime,approximateLastSignInDateTime,accountEnabled,isCompliant,isManaged,profileType,enrollmentType,manufacturer,model"
     $Devices = @(New-GraphGetRequest -uri $Uri -tenantid $TenantFilter -AsApp $true)
     $Window = $StartDate.ToUniversalTime()
+    $WindowEnd = $EndDate.ToUniversalTime()
     $Rows = foreach ($Device in $Devices) {
         if (-not $Device.id) { continue }
         $Registered = if ($Device.registrationDateTime) { ([datetime]$Device.registrationDateTime).ToUniversalTime() } else { $null }
@@ -45,7 +49,7 @@ function Get-CIPPBecRegisteredDevices {
             isManaged                     = $Device.isManaged
             registrationDateTime          = if ($Registered) { $Registered.ToString('yyyy-MM-ddTHH:mm:ssZ') } else { $null }
             approximateLastSignInDateTime = if ($Device.approximateLastSignInDateTime) { ([datetime]$Device.approximateLastSignInDateTime).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { $null }
-            RegisteredInWindow            = [bool]($Registered -and $Registered -ge $Window)
+            RegisteredInWindow            = [bool]($Registered -and $Registered -ge $Window -and $Registered -le $WindowEnd)
         }
     }
     $Data = @($Rows | Sort-Object -Property @{ Expression = { $_.RegisteredInWindow }; Descending = $true }, @{ Expression = { $_.registrationDateTime }; Descending = $true })

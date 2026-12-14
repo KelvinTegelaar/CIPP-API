@@ -12,6 +12,18 @@ BeforeAll {
                 [pscustomobject]@{ PartitionKey = 'User'; RowKey = 'tech@contoso.com'; ManualRoles = '["editor"]' }
                 [pscustomobject]@{ PartitionKey = 'User'; RowKey = '_lastSync'; Value = 'x' }
             }
+            'BecReports' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'BEC-20260901000000-abc123'; Status = 'Completed' }
+            }
+            'BecResults' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'BEC-20260901000000-abc123'; Results = '{"Score":{"Value":80}}' }
+            }
+            'NhiReports' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'NHI-20260901000000-def456'; Status = 'Completed' }
+            }
+            'NhiResults' {
+                [pscustomobject]@{ PartitionKey = 'contoso.com'; RowKey = 'NHI-20260901000000-def456'; Results = '{"Score":{"Value":50}}' }
+            }
             'Tenants' {
                 # The real table applies the filter; assert it asks for the right rows and serve them.
                 $script:TenantFilterUsed = $Filter
@@ -21,7 +33,15 @@ BeforeAll {
         }
     }
     function New-CIPPAzStorageRequest { }
-    function Add-CIPPAzDataTableEntity { }
+    function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) $script:Row = $Entity }
+    function New-CIPPBackupTask { param($Task, $TenantFilter) }
+    function Get-Tenants {
+        param($TenantFilter)
+        switch ($TenantFilter) {
+            'contoso.com' { [pscustomobject]@{ customerId = 'contoso-id'; defaultDomainName = 'contoso.com' } }
+            'shared.com' { [pscustomobject]@{ customerId = 'first-id' }, [pscustomobject]@{ customerId = 'second-id' } }
+        }
+    }
     function Write-LogMessage { }
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
     function Push-CIPPBackupReplication { param($BackupType, $BlobName, $Content, $Headers) $script:Captured = $Content }
@@ -75,5 +95,40 @@ Describe 'New-CIPPBackup CIPP backup contents' {
         $Excluded.Excluded | Should -BeTrue
         $Excluded.PSObject.Properties.Name | Should -Not -Contain 'delegatedPrivilegeStatus'
         $Excluded.PSObject.Properties.Name | Should -Not -Contain 'domains'
+    }
+
+    It 'includes BEC and NHI report tables and preserves Results payloads on the results tables' {
+        ($Rows | Where-Object table -EQ 'BecReports').RowKey | Should -Be 'BEC-20260901000000-abc123'
+        ($Rows | Where-Object table -EQ 'BecResults').Results | Should -Be '{"Score":{"Value":80}}'
+        ($Rows | Where-Object table -EQ 'NhiReports').RowKey | Should -Be 'NHI-20260901000000-def456'
+        ($Rows | Where-Object table -EQ 'NhiResults').Results | Should -Be '{"Score":{"Value":50}}'
+    }
+}
+
+Describe 'New-CIPPBackup tenant backup' {
+    It 'records the tenant id on the backup row and in the backup file' {
+        $null = New-CIPPBackup -backupType 'Scheduled' -TenantFilter 'contoso.com' -ScheduledBackupValues @{ users = $true }
+
+        $Row.TenantFilter | Should -Be 'contoso.com'
+        $Row.customerId | Should -Be 'contoso-id'
+        ($Captured | ConvertFrom-Json).customerId | Should -Be 'contoso-id'
+    }
+
+    It 'keeps the tenant id in the backup file when a backed up category has the same name' {
+        $null = New-CIPPBackup -backupType 'Scheduled' -TenantFilter 'contoso.com' -ScheduledBackupValues @{ customerId = $true; users = $true }
+
+        $Row.customerId | Should -Be 'contoso-id'
+        ($Captured | ConvertFrom-Json).customerId | Should -Be 'contoso-id'
+    }
+
+    It 'records no tenant id when the tenant filter matches <Case>' -ForEach @(
+        @{ Case = 'no tenant'; Filter = 'unknown.com' }
+        @{ Case = 'more than one tenant'; Filter = 'shared.com' }
+    ) {
+        $null = New-CIPPBackup -backupType 'Scheduled' -TenantFilter $Filter -ScheduledBackupValues @{ users = $true }
+
+        $Row.TenantFilter | Should -Be $Filter
+        $Row.Keys | Should -Not -Contain 'customerId'
+        ($Captured | ConvertFrom-Json).PSObject.Properties.Name | Should -Not -Contain 'customerId'
     }
 }

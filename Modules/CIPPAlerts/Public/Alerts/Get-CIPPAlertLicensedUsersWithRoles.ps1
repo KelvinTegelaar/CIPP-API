@@ -11,27 +11,45 @@ function Get-CIPPAlertLicensedUsersWithRoles {
         $TenantFilter
     )
 
-    # Get all users with assigned licenses
-    $LicensedUsers = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/users?`$top=999&`$select=userPrincipalName,assignedLicenses,displayName" -tenantid $TenantFilter | Where-Object { $_.assignedLicenses -and $_.assignedLicenses.Count -gt 0 }
-    if (-not $LicensedUsers -or $LicensedUsers.Count -eq 0) {
-        Write-Information "No licensed users found for tenant $TenantFilter"
-        Write-AlertTrace -cmdletName $MyInvocation.MyCommand -tenantFilter $TenantFilter -data $null
-        return
+    try {
+        $RoleMemberIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $DirectoryRoles = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/directoryRoles?`$expand=members" -tenantid $TenantFilter
+        foreach ($Role in $DirectoryRoles) {
+            foreach ($Member in $Role.members) {
+                if ($Member.id) { $null = $RoleMemberIds.Add([string]$Member.id) }
+            }
+        }
+
+        $Users = @{}
+        $LicensesByUser = @{}
+        if ($RoleMemberIds.Count -gt 0) {
+            # AlertMode leaves out every licence excluded in Settings, so a user holding only excluded licences never appears
+            foreach ($License in Get-CIPPLicenseOverview -TenantFilter $TenantFilter -AlertMode) {
+                foreach ($User in $License.AssignedUsers) {
+                    if (-not $RoleMemberIds.Contains($User.id)) { continue }
+                    if (-not $LicensesByUser.ContainsKey($User.id)) {
+                        $Users[$User.id] = $User
+                        $LicensesByUser[$User.id] = [System.Collections.Generic.List[object]]::new()
+                    }
+                    $LicensesByUser[$User.id].Add([PSCustomObject]@{ skuId = $License.skuId })
+                }
+            }
+        }
+
+        $UsersToAlertOn = foreach ($UserId in $Users.Keys) {
+            [PSCustomObject]@{
+                userPrincipalName = $Users[$UserId].userPrincipalName
+                assignedLicenses  = @($LicensesByUser[$UserId])
+                displayName       = $Users[$UserId].displayName
+            }
+        }
+
+        if (-not $UsersToAlertOn) {
+            Write-Information "No licensed users with roles found for tenant $TenantFilter"
+        }
+        Write-AlertTrace -cmdletName $MyInvocation.MyCommand -tenantFilter $TenantFilter -data $UsersToAlertOn
+    } catch {
+        $ErrorMessage = Get-CippException -Exception $_
+        Write-LogMessage -API 'Alerts' -tenant $TenantFilter -message "Licensed Users With Roles Alert Error occurred: $($ErrorMessage.NormalizedError)" -sev Error -LogData $ErrorMessage
     }
-    # Get all directory roles with their members
-    $DirectoryRoles = New-GraphGetRequest -uri "https://graph.microsoft.com/beta/directoryRoles?`$expand=members" -tenantid $TenantFilter
-    if (-not $DirectoryRoles -or $DirectoryRoles.Count -eq 0) {
-        Write-Information "No directory roles found for tenant $TenantFilter"
-        Write-AlertTrace -cmdletName $MyInvocation.MyCommand -tenantFilter $TenantFilter -data $null
-        return
-    }
-    $UsersToAlertOn = $LicensedUsers | Where-Object { $_.userPrincipalName -in $DirectoryRoles.members.userPrincipalName }
-
-
-    if ($UsersToAlertOn.Count -eq 0) {
-        Write-Information "No licensed users with roles found for tenant $TenantFilter"
-    }
-    Write-AlertTrace -cmdletName $MyInvocation.MyCommand -tenantFilter $TenantFilter -data $UsersToAlertOn
-
-
 }

@@ -37,6 +37,12 @@ function Invoke-ExecBackupReplicationConfig {
     }
 
     if (-not $Request.Query.List) {
+        if (@(Test-CIPPAccess -Request $Request -TenantList) -notcontains 'AllTenants') {
+            return ([HttpResponseContext]@{
+                    StatusCode = [HttpStatusCode]::Forbidden
+                    Body       = [pscustomobject]@{ 'Results' = 'Changing backup replication requires access to all tenants.' }
+                })
+        }
         $BackupType = $Request.Body.BackupType
         if ($BackupType -notin $Scopes) {
             return ([HttpResponseContext]@{

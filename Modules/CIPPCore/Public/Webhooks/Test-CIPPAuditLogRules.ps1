@@ -1,4 +1,8 @@
 function Test-CIPPAuditLogRules {
+    <#
+    .FUNCTIONALITY
+        Internal
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
@@ -546,11 +550,14 @@ function Test-CIPPAuditLogRules {
                     $script:AuditRuleListCache.Remove($CachedTenant)
                 }
             }
-            $ExcludedUsers = Get-CIPPAzDataTableEntity @AuditLogUserExclusions -Filter "PartitionKey eq '$TenantFilter'"
+            $ListTenantLookup = Get-CIPPTenantLookup
+            $ExcludedUsers = @(foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter -Lookup $ListTenantLookup).All) {
+                    Get-CIPPAzDataTableEntity @AuditLogUserExclusions -Filter "PartitionKey eq '$($Key -replace "'", "''")'"
+                })
             # Trusted and Blocked entries, single addresses and CIDR ranges alike. Blocked ones matter
             # here only because the most specific range wins: a blocked address inside a trusted
             # range must stay untrusted.
-            $IPListEntries = @(Get-CIPPIPAllowBlockList -TenantFilter $TenantFilter)
+            $IPListEntries = @(Get-CIPPIPAllowBlockList -TenantFilter $TenantFilter -Lookup $ListTenantLookup)
             $script:AuditRuleListCache[$TenantFilter] = [PSCustomObject]@{
                 Expires       = $ListNow.AddMinutes(2)
                 ExcludedUsers = $ExcludedUsers
@@ -823,7 +830,9 @@ function Test-CIPPAuditLogRules {
                     if ($TenantFilter -in $Config.Excluded.value) {
                         continue
                     }
-                    $conditions = $Config.Conditions | ConvertFrom-Json | Where-Object { $_.Input.value -ne '' }
+                    $conditions = @($Config.Conditions | ConvertFrom-Json | Where-Object { $_.Input.value -ne '' })
+                    # Resolved after the blank filter so a variable that is empty for this tenant matches nothing instead of dropping the condition.
+                    $conditions = Get-CIPPTextReplacement -TenantFilter $TenantFilter -Text ([CIPP.CippJson]::ToJson($conditions, 10) ?? (ConvertTo-Json -InputObject $conditions -Depth 10 -Compress)) -EscapeForJson | ConvertFrom-Json
                     $actions = $Config.Actions
                     $CIPPClause = [System.Collections.Generic.List[string]]::new()
 
@@ -847,6 +856,9 @@ function Test-CIPPAuditLogRules {
                         AlertComment       = $Config.AlertComment
                         CustomSubject      = $Config.CustomSubject
                         PsaTicketPriority  = $Config.PsaTicketPriority
+                        RuleId             = $Config.RuleId
+                        Severity           = $Config.Severity
+                        SeverityEscalation = $Config.SeverityEscalation
                         HasGeoCondition    = $HasGeoCondition
                         ExcludedUserKeys   = $LocationExcludedUserKeys
                     }
@@ -913,6 +925,9 @@ function Test-CIPPAuditLogRules {
                                     CIPPAlertComment      = $clause.AlertComment
                                     CIPPCustomSubject     = $clause.CustomSubject
                                     CIPPPsaTicketPriority = $clause.PsaTicketPriority
+                                    CIPPRuleId            = $clause.RuleId
+                                    CIPPSeverity          = $clause.Severity
+                                    CIPPSeverityEscalation = $clause.SeverityEscalation
                                 }) -Force -ErrorAction SilentlyContinue
                             $MatchedRules.Add($clause.CIPPClause -join ' and ')
                             $item

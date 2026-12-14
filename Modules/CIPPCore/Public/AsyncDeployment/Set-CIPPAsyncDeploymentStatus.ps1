@@ -18,6 +18,9 @@ function Set-CIPPAsyncDeploymentStatus {
 
     .PARAMETER Logs
     Optional log text stored on the row
+
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding()]
     param(

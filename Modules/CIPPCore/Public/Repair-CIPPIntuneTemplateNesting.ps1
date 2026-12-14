@@ -6,6 +6,8 @@ function Repair-CIPPIntuneTemplateNesting {
         A past bug caused the outer template wrapper object (Displayname, Description, RAWJson, Type, GUID)
         to be serialized as the RAWJson value instead of the actual policy JSON. This function unwraps
         any depth of nesting and resaves the corrected template so the fix is permanent.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

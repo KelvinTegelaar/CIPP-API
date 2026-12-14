@@ -14,7 +14,8 @@ function Get-CIPPBaselineRetentionCompliancePolicyTemplateState {
 
         Unlike the sensitivity label family this one matches on Name ALONE - the classic
         pulled just Name off Get-RetentionCompliancePolicy and used -notcontains. Retention
-        policies have no separate display name to fall back on.
+        policies have no separate display name to fall back on. Only classic policies count: an
+        app retention (Teams, Viva Engage, Copilot) policy of the same name is not this template.
 
         The cache behind this reads with the APPLICATION token (-AsApp). Retention cmdlets
         are restricted for GDAP delegated identities, so a delegated read returns nothing
@@ -49,7 +50,7 @@ function Get-CIPPBaselineRetentionCompliancePolicyTemplateState {
     $TemplateName = "$($Template.Name)"
     if (-not $Template -or [string]::IsNullOrWhiteSpace($TemplateName)) { return @{ Current = $null; ConfigError = $true } }
 
-    $Deployed = [bool]($Policies | Where-Object { "$($_.Name)" -eq $TemplateName })
+    $Deployed = [bool]($Policies | Where-Object { "$($_.Name)" -eq $TemplateName -and "$($_.Type)" -ne 'AppRetention' })
 
     $Current = [PSCustomObject]@{ missingPolicies = @(if (-not $Deployed) { $TemplateName }) }
     # Carried for the executor, not graded.

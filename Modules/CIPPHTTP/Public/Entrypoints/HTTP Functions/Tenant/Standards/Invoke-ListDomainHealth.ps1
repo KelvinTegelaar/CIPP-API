@@ -52,6 +52,7 @@ function Invoke-ListDomainHealth {
     }
 
     Set-DnsResolver -Resolver $Resolver
+    Register-CIPPMailProviders
 
     $APIName = $Request.Params.CIPPEndpoint
 

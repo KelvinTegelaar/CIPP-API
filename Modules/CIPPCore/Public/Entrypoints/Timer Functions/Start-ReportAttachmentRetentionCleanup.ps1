@@ -5,6 +5,8 @@ function Start-ReportAttachmentRetentionCleanup {
     .DESCRIPTION
     Deletes report attachments that were too large to email and were uploaded to blob storage instead,
     once they are older than the report attachment retention period
+    .FUNCTIONALITY
+    Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(

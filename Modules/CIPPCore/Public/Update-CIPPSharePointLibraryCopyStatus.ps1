@@ -2,6 +2,8 @@ function Update-CIPPSharePointLibraryCopyStatus {
     <#
     .SYNOPSIS
         Polls unfinished copy job handles and returns a sanitized operation-level status snapshot.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding()]
     param(

@@ -47,6 +47,29 @@ Describe 'Invoke-AddTransportTemplate' {
         $Response.Body.Results | Should -BeLike 'Updated*'
     }
 
+    It 'refuses an editor-built template whose <Field> is <Value>' -ForEach @(
+        @{ Field = 'SentToMemberOf'; Value = '[]' }
+        @{ Field = 'ExceptIfFromMemberOf'; Value = '[""]' }
+        @{ Field = 'RecipientDomainIs'; Value = '[]' }
+    ) {
+        $Response = Invoke-AddTransportTemplate -Request (New-TemplateRequest @{
+                name              = 'Tag'
+                PowerShellCommand = "{`"name`":`"Tag`",`"PrependSubject`":`"[T] `",`"$Field`":$Value}"
+            }) -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 400
+        $Response.Body.Results | Should -Match $Field
+        $script:LastEntity | Should -BeNullOrEmpty
+    }
+
+    It 'saves an editor-built template whose group condition is a variable' {
+        $Response = Invoke-AddTransportTemplate -Request (New-TemplateRequest @{
+                name              = 'Tag'
+                PowerShellCommand = '{"name":"Tag","PrependSubject":"[T] ","SentToMemberOf":["%staffgroup%"]}'
+            }) -TriggerMetadata $null
+        $Response.StatusCode | Should -Be 200
+        ($script:LastEntity.JSON | ConvertFrom-Json).SentToMemberOf | Should -Be '%staffgroup%'
+    }
+
     It 'still creates a new row when a tenant rule (carrying its own Guid) is saved as a template' {
         $null = Invoke-AddTransportTemplate -Request (New-TemplateRequest @{
                 Name      = 'Existing rule'

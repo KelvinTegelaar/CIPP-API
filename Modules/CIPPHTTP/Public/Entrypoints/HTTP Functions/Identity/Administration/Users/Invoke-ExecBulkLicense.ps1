@@ -154,7 +154,7 @@ function Invoke-ExecBulkLicense {
                     $Failed = $Failed + $LicenseRequests.Count
                     $ErrorMessage = Get-CippException -Exception $_
                     $Results.Add("Failed to process bulk license operation for tenant $TenantFilter. Error: $($ErrorMessage.NormalizedError)")
-                    Write-LogMessage -API $APIName -tenant $TenantFilter -message "Failed to process bulk license operation. Error: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
+                    Write-LogMessage -headers $Headers -API $APIName -tenant $TenantFilter -message "Failed to process bulk license operation. Error: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
                 }
             }
         }
@@ -169,7 +169,7 @@ function Invoke-ExecBulkLicense {
         $Body = @{
             Results = @("Failed to process bulk license operation: $($ErrorMessage.NormalizedError)")
         }
-        Write-LogMessage -API $APIName -message "Failed to process bulk license operation: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
+        Write-LogMessage -headers $Headers -API $APIName -message "Failed to process bulk license operation: $($ErrorMessage.NormalizedError)" -Sev 'Error' -LogData $ErrorMessage
     }
 
     # Return response

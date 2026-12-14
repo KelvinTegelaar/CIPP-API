@@ -85,7 +85,7 @@ function Invoke-ExecSiteBrowserActions {
 
         $Result = switch ([string]$Action) {
             'StartVersionCleanup' {
-                $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+                $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $ResolvedUrl
                 $AdminUrl = $SharePointInfo.AdminUrl
                 $EscapedSiteUrl = [System.Security.SecurityElement]::Escape($ResolvedUrl)
                 $SyncListPolicyValue = $SyncListPolicy.ToString().ToLower()
@@ -110,7 +110,7 @@ function Invoke-ExecSiteBrowserActions {
                 "Successfully started version cleanup job for $ResolvedUrl."
             }
             'GetVersionCleanupStatus' {
-                $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+                $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $ResolvedUrl
                 $AdminUrl = $SharePointInfo.AdminUrl
                 $EscapedSiteUrl = [System.Security.SecurityElement]::Escape($ResolvedUrl)
 
@@ -149,7 +149,7 @@ function Invoke-ExecSiteBrowserActions {
                 }
             }
             'GetSiteProperties' {
-                $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter
+                $SharePointInfo = Get-SharePointAdminLink -Public $false -tenantFilter $TenantFilter -SiteUrl $ResolvedUrl
                 $AdminUrl = $SharePointInfo.AdminUrl
                 $EscapedSiteUrl = [System.Security.SecurityElement]::Escape($ResolvedUrl)
 

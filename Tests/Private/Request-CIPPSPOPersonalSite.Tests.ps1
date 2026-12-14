@@ -84,4 +84,24 @@ Describe 'Request-CIPPSPOPersonalSite' {
         { Request-CIPPSPOPersonalSite -TenantFilter $script:Tenant -UserEmails 'user1@contoso.com' } |
             Should -Throw -ExpectedMessage '*did not confirm the personal site request*'
     }
+
+    It 'passes the caller headers to the success log row so it names the technician (<Kind> headers)' -ForEach @(
+        @{ Kind = 'request'; Headers = @{ 'x-ms-client-principal-name' = 'tech@contoso.com' } }
+        @{ Kind = 'stored task'; Headers = [PSCustomObject]@{ 'x-ms-client-principal-name' = 'tech@contoso.com' } }
+    ) {
+        Request-CIPPSPOPersonalSite -TenantFilter $script:Tenant -UserEmails 'user1@contoso.com' -Headers $Headers | Out-Null
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Info' -and $headers.'x-ms-client-principal-name' -eq 'tech@contoso.com' }
+    }
+
+    It 'passes the caller headers to the failure log row' {
+        Mock New-GraphPostRequest { $script:Refused }
+        $Headers = @{ 'x-ms-client-principal-name' = 'tech@contoso.com' }
+        { Request-CIPPSPOPersonalSite -TenantFilter $script:Tenant -UserEmails 'user1@contoso.com' -Headers $Headers } | Should -Throw
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Error' -and $headers.'x-ms-client-principal-name' -eq 'tech@contoso.com' }
+    }
+
+    It 'keeps CIPP as the log user for a background caller that passes no headers' {
+        Request-CIPPSPOPersonalSite -TenantFilter $script:Tenant -UserEmails 'user1@contoso.com' | Out-Null
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Info' -and $headers -eq 'CIPP' }
+    }
 }

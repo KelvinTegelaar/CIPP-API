@@ -37,9 +37,22 @@ function Invoke-ListAppConsentRequests {
 
         $appConsentRequests = New-GraphGetRequest -Uri $Uri -tenantid $TenantFilter
 
+        # Every app's user requests in one $batch rather than a call per app
+        $UserRequestsByApp = @{}
+        if ($appConsentRequests) {
+            $BulkRequests = foreach ($app in $appConsentRequests) {
+                @{ id = [string]$app.id; method = 'GET'; url = "identityGovernance/appConsent/appConsentRequests/$($app.id)/userConsentRequests" }
+            }
+            foreach ($Response in (New-GraphBulkRequest -tenantid $TenantFilter -Requests @($BulkRequests) -Version 'v1.0')) {
+                if ($Response.status -ge 400) {
+                    throw ($Response.body.error.message ?? "Listing the user requests for consent request $($Response.id) failed with $($Response.status)")
+                }
+                $UserRequestsByApp[[string]$Response.id] = $Response.body.value
+            }
+        }
+
         $Results = foreach ($app in $appConsentRequests) {
-            $userConsentRequests = New-GraphGetRequest -Uri "https://graph.microsoft.com/v1.0/identityGovernance/appConsent/appConsentRequests/$($app.id)/userConsentRequests" -tenantid $TenantFilter
-            $userConsentRequests | ForEach-Object {
+            $UserRequestsByApp[[string]$app.id] | ForEach-Object {
                 [pscustomobject]@{
                     appId                 = $app.appId
                     appDisplayName        = $app.appDisplayName

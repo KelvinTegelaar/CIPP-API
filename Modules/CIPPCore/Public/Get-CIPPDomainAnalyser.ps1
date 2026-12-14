@@ -13,7 +13,11 @@ function Get-CIPPDomainAnalyser {
     Get-CIPPDomainAnalyser -TenantFilter 'AllTenants'
     #>
     [CmdletBinding()]
-    param([string]$TenantFilter)
+    param(
+        [string]$TenantFilter,
+        # Read the table even when a cached result is still fresh, and cache what was read
+        [switch]$SkipCache
+    )
 
     if (-not $script:CIPPDomainAnalyserCache) {
         $script:CIPPDomainAnalyserCache = @{}
@@ -26,7 +30,7 @@ function Get-CIPPDomainAnalyser {
     $ScopeRestricted = $null -ne (Get-CippRequestContext).AllowedTenants
     $CacheKey = if ([string]::IsNullOrEmpty($TenantFilter)) { 'AllTenants' } else { $TenantFilter }
     $CacheNow = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    if (-not $ScopeRestricted) {
+    if (-not $ScopeRestricted -and -not $SkipCache) {
         $CachedEntry = $script:CIPPDomainAnalyserCache[$CacheKey]
         if ($CachedEntry -and ($CacheNow - $CachedEntry.Timestamp) -lt 300) {
             return $CachedEntry.Results

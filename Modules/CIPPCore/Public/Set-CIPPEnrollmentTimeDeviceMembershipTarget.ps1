@@ -65,7 +65,7 @@ function Set-CIPPEnrollmentTimeDeviceMembershipTarget {
     try {
         $Table = Get-CIPPTable -TableName 'EnrollmentTimeMembershipTargets'
         $Entity = @{
-            PartitionKey = [string]$TenantFilter
+            PartitionKey = (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter).Primary
             RowKey       = [string]$PolicyId
             GroupId      = [string]$GroupId
             AppliedAt    = (Get-Date).ToUniversalTime().ToString('o')

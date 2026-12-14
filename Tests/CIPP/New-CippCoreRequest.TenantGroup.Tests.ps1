@@ -16,20 +16,26 @@ BeforeAll {
         function Write-LogMessage { param($headers, $API, $tenant, $message, $Sev, $LogData) }
         function Measure-CippTask { param($TaskName, $Metadata, $Script) & $Script }
         function Test-CIPPAccess {
-            param($Request, [switch]$TenantList, [switch]$GroupList)
+            param($Request, [switch]$TenantList, [switch]$GroupList, [switch]$GroupsByTenant)
             if ($TenantList) { return $script:TestAllowedTenants }
-            if ($GroupList) { return 'AllGroups' }
+            if ($GroupList) { return $script:TestAllowedGroups }
+            if ($GroupsByTenant) { return $script:TestGroupsByTenant }
             if ($Request.Params.CIPPEndpoint -eq 'ExecWrite') { throw [System.ArgumentException]::new('view only') }
             $true
         }
         function Get-TestScope { $script:CippAllowedTenantsStorage.Value }
+        function Get-TestGroupScope { [pscustomobject]@{ Groups = $script:CippAllowedGroupsStorage.Value; ByTenant = $script:CippGroupsVisibleByTenantStorage.Value } }
+        $script:TestAllowedGroups = @('AllGroups')
+        $script:TestGroupsByTenant = $false
+        function Set-TestAllowedGroups { param($Value, $ByTenant) $script:TestAllowedGroups = $Value; $script:TestGroupsByTenant = $ByTenant }
         $script:CippAllowedTenantsStorage = [pscustomobject]@{ Value = $null }
         $script:CippAllowedGroupsStorage = [pscustomobject]@{ Value = $null }
+        $script:CippGroupsVisibleByTenantStorage = [pscustomobject]@{ Value = $null }
         . (Join-Path $Root 'Entrypoints/HTTP Functions/New-CippCoreRequest.ps1')
         . (Join-Path $Root 'Get-CippErrorStatusCode.ps1')
         $script:TestAllowedTenants = @('AllTenants')
         function Set-TestAllowedTenants { param($Value) $script:TestAllowedTenants = $Value }
-        Export-ModuleMember -Function New-CippCoreRequest, Get-TestScope, Set-TestAllowedTenants, Set-TestFlags
+        Export-ModuleMember -Function New-CippCoreRequest, Get-TestScope, Get-TestGroupScope, Set-TestAllowedTenants, Set-TestAllowedGroups, Set-TestFlags
     }
     $null = New-Module -Name TenantGroupHttp -ScriptBlock {
         function Invoke-ListThing {
@@ -123,5 +129,25 @@ Describe 'New-CippCoreRequest tenant groups' {
         $Response = Send-Request 'ExecWrite' @{ tenantGroup = 'g1' }
         [int]$Response.StatusCode | Should -Be 400
         $Response.Body | Should -Be 'view only'
+    }
+
+    It 'stores which groups a restricted caller sees through its tenants, and clears it for the next caller' {
+        try {
+            Set-TestAllowedTenants @('t1')
+            Set-TestAllowedGroups @() $true
+            $null = Send-Request 'ListThing' @{ tenantFilter = 'AllTenants' }
+            (Get-TestGroupScope).ByTenant | Should -BeTrue
+            , (Get-TestGroupScope).Groups | Should -BeOfType [object[]]
+            @((Get-TestGroupScope).Groups).Count | Should -Be 0
+
+            Set-TestAllowedTenants @('AllTenants')
+            Set-TestAllowedGroups @('AllGroups') $true
+            $null = Send-Request 'ListThing' @{ tenantFilter = 'AllTenants' }
+            (Get-TestGroupScope).ByTenant | Should -BeFalse
+            (Get-TestGroupScope).Groups | Should -BeNullOrEmpty
+        } finally {
+            Set-TestAllowedTenants @('AllTenants')
+            Set-TestAllowedGroups @('AllGroups') $false
+        }
     }
 }

@@ -25,11 +25,15 @@ BeforeAll {
     function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Update-AzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function Add-CIPPScheduledTask { param($Task, $Headers, $Hidden, $DisallowDuplicateName, $DesiredStartTime, $RowKey, [switch]$RunNow) 'queued' }
+    function Resolve-CIPPCommand { param($Name) [pscustomobject]@{ Name = $Name; ModuleName = 'CIPPAlerts' } }
+    function Get-CIPPSchedulerBlockedCommands { }
     function Write-LogMessage { param($headers, $API, $message, $Sev, $LogData, $tenant) }
+    function Get-CIPPUserSettings { param($Username) }
     function Get-CippException { param($Exception) @{ NormalizedError = "$Exception" } }
     function Get-NormalizedError { param($message) $message }
     function Test-CIPPAccess { param($Request, [switch]$TenantList) $script:CippAllowedTenantsStorage.Value ?? @('AllTenants') }
     function Add-AzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
+    function Get-CIPPHostname { param($Headers, [switch]$Save, [switch]$PreferCustomDomain) }
     function Get-AzDataTableEntity { param($TableName, $Filter) $script:Rows }
     function New-CIPPStandardsRun { param($TenantFilter, $TemplateID, $runManually, [switch]$Force) 'instance' }
     # Request-scoped like the real one: a group outside the caller's groups is invisible.
@@ -54,6 +58,7 @@ BeforeAll {
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/ConvertTo-CIPPODataFilterValue.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CippErrorStatusCode.ps1')
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPTenantLookup.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/Select-CippAllowedTenantData.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Authentication/Test-CippTenantInScope.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/TenantGroups/Expand-CIPPTenantGroups.ps1')
@@ -188,7 +193,7 @@ Describe 'stored row tenant scope' {
         }
         It 'edits the caller''s own task' {
             $script:Rows = [pscustomobject]@{ PartitionKey = 'ScheduledTask'; RowKey = $Id; Tenant = 'contoso.com' }
-            (Send Invoke-AddScheduledItem @{ RowKey = $Id; tenantFilter = @{ value = 'contoso.com' } }).StatusCode | Should -Be 200
+            (Send Invoke-AddScheduledItem @{ RowKey = $Id; Command = @{ value = 'Get-CIPPAlertFixture' }; tenantFilter = @{ value = 'contoso.com' } }).StatusCode | Should -Be 200
             Should -Invoke Add-CIPPScheduledTask -Times 1
         }
     }
@@ -225,7 +230,7 @@ Describe 'stored row tenant scope' {
         }
         It 'saves settings as <Saved> when the body names <User>' -ForEach @(
             @{ User = 'someone@else.com'; Saved = 'me@contoso.com' }
-            @{ User = 'allUsers'; Saved = 'allUsers' }
+            @{ User = 'allUsers'; Saved = 'me@contoso.com' }
         ) {
             $null = Send Invoke-ExecUserSettings @{ user = $User; currentSettings = @{ theme = 'dark' } }
             Should -Invoke Add-CIPPAzDataTableEntity -Times 1 -ParameterFilter { $Entity.RowKey -eq $Saved }

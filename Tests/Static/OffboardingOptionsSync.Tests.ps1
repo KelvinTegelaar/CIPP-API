@@ -24,8 +24,8 @@ BeforeAll {
 
     # Per-run choices that are not saved as defaults.
     $script:DefaultKeys = @($script:BooleanActions | Where-Object { $_ -notin @('disableForwarding') })
-    # Non-action inputs the job and the defaults also carry.
-    $script:Companions = @('KeepCopy', 'NewGroupOwner', 'OOO', 'forward', 'OneDriveCopyLibrary')
+    # Non-action inputs the job and the defaults also carry. SherwebDecrease only modifies RemoveLicenses and is per-run.
+    $script:Companions = @('KeepCopy', 'NewGroupOwner', 'OOO', 'forward', 'OneDriveCopyLibrary', 'SherwebDecrease')
 
     $script:Job = & $Read 'backend/Modules/CIPPCore/Public/Invoke-CIPPOffboardingJob.ps1'
     if (Test-Path (Join-Path $RepoRoot 'frontend/src')) {
@@ -69,7 +69,7 @@ Describe 'Offboarding options stay in sync' {
     }
 
     It 'the defaults editors hold no option the validator does not know' -Skip:(-not $HasFrontend) {
-        $Known = $DefaultKeys + $Companions
+        $Known = $DefaultKeys + $CollectionActions + $Companions
         @([regex]::Matches($DefaultPanel + $SideBar, 'offboardingDefaults\??\.(\w+)').ForEach({ $_.Groups[1].Value }) |
             Sort-Object -Unique | Where-Object { $_ -notin $Known -and $_ -ne 'postExecution' }) | Should -BeNullOrEmpty
     }

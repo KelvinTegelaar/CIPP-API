@@ -29,7 +29,8 @@ function Resolve-CippReportDataToken {
     [CmdletBinding()]
     param(
         [AllowEmptyCollection()][object[]]$Blocks = @(),
-        [Parameter(Mandatory = $true)][string]$TenantFilter
+        [Parameter(Mandatory = $true)][string]$TenantFilter,
+        [string]$DateFormat = 'D MMMM YYYY'
     )
 
     $Pattern = '(?:&amp;|&)(?<type>[A-Za-z0-9_-]+)(?:\.(?<field>[A-Za-z0-9_.-]+))?(?:(?<op>!=|=)(?<value>[^&]*?))?(?::(?<agg>sum|avg|min|max|count))?(?:&amp;|&)'
@@ -284,8 +285,8 @@ function Resolve-CippReportDataToken {
                         @($Combined | Sort-Object -Property @{ Expression = { $_.value }; Descending = $true }, @{ Expression = { $_.label } } | Select-Object -First $MaxSlices)
                     } elseif ($Series.Count -gt 0 -and @($Series | Where-Object { $null -ne $_.date }).Count -eq $Series.Count) {
                         $Ordered = @($Series | Sort-Object -Property { $_.date } | Select-Object -Last $MaxPoints)
-                        $Format = if (@($Ordered | ForEach-Object { $_.date.Year } | Select-Object -Unique).Count -gt 1) { 'MMM d yyyy' } else { 'MMM d' }
-                        @($Ordered | ForEach-Object { @{ label = $_.date.ToString($Format, [cultureinfo]::InvariantCulture); value = $_.value } })
+                        $LabelStyle = if (@($Ordered | ForEach-Object { $_.date.Year } | Select-Object -Unique).Count -gt 1) { 'Medium' } else { 'MonthDay' }
+                        @($Ordered | ForEach-Object { @{ label = Format-CippReportDate -Date $_.date -Style $LabelStyle -DateFormat $DateFormat; value = $_.value } })
                     } else {
                         @($Series | Select-Object -Last $MaxPoints | ForEach-Object { @{ label = $(if ($null -ne $_.raw) { "$($_.raw)" } else { '' }); value = $_.value } })
                     }

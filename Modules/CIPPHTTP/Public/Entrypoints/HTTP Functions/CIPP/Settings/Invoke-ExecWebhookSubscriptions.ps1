@@ -18,7 +18,7 @@ function Invoke-ExecWebhookSubscriptions {
         'Delete' {
             $Webhook = Get-AzDataTableEntity @Table -Filter "RowKey eq '$SafeWebhookId'" -Property PartitionKey, RowKey
             if ($Webhook) {
-                Remove-CIPPGraphSubscription -TenantFilter $Webhook.PartitionKey -CIPPID $Webhook.RowKey
+                Remove-CIPPGraphSubscription -TenantFilter $Webhook.PartitionKey -CIPPID $Webhook.RowKey -Headers $Request.Headers
                 Remove-CIPPAzDataTableEntity -Force @Table -Entity $Webhook
                 return ([HttpResponseContext]@{
                         StatusCode = [HttpStatusCode]::OK
@@ -36,6 +36,7 @@ function Invoke-ExecWebhookSubscriptions {
             if ($Webhook) {
                 $Unsubscribe = @{
                     TenantFilter = $Webhook.PartitionKey
+                    Headers      = $Request.Headers
                 }
                 if ($EventType -match 'Audit.(Exchange|AzureActiveDirectory)') {
                     $Unsubscribe.Type = 'AuditLog'

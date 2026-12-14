@@ -12,14 +12,23 @@ function Invoke-ListBreachesTenant {
     $TenantFilter = $Request.Query.tenantFilter
 
     $Table = Get-CIPPTable -TableName UserBreaches
-    if ($TenantFilter -ne 'AllTenants') {
-        $filter = "PartitionKey eq '$TenantFilter'"
-    } else {
-        $filter = $null
-    }
     try {
-        $Tenants = Get-Tenants -IncludeErrors
-        $Rows = Get-CIPPAzDataTableEntity @Table -Filter $filter | Where-Object { $Tenants.defaultDomainName -contains $_.PartitionKey }
+        $Lookup = Get-CIPPTenantLookup
+        if ($TenantFilter -ne 'AllTenants') {
+            $SeenRows = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            $Rows = @(foreach ($Key in (Get-CIPPTenantPartitionKey -TenantFilter $TenantFilter -Lookup $Lookup).All) {
+                    foreach ($Item in @(Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$($Key -replace "'", "''")'")) {
+                        if ($Item -and $SeenRows.Add([string]$Item.RowKey)) { $Item }
+                    }
+                })
+        } else {
+            $SeenRows = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            $Rows = @(foreach ($Item in @(Get-CIPPAzDataTableEntity @Table)) {
+                    if (-not $Item) { continue }
+                    $RowTenant = $Lookup["$($Item.PartitionKey)"]
+                    if ($RowTenant -and $SeenRows.Add("$($RowTenant.customerId)|$($Item.RowKey)")) { $Item }
+                })
+        }
         $usersResults = $Rows.breaches | ConvertFrom-Json -ErrorAction SilentlyContinue
     } catch {
         $usersResults = $null

@@ -66,3 +66,33 @@ Describe 'Hostile values stay data in generated PowerShell' {
         $Result.InstallCommandLine | Should -Match ([regex]::Escape("-Server 'https://automate.contoso.com'"))
     }
 }
+
+Describe 'Values are resolved for the tenant before they are quoted' {
+    It 'replaces a variable in the NCentral package name, then quotes it' {
+        Mock Get-CIPPTextReplacement { $Text.Replace('%site%', "O'Brien") }
+        $Result = Get-CIPPMSPAppInstallCommand -RmmName 'NCentral' -Tenant $script:Tenant -PackageName 'CUSTOMERNAME=%site%'
+        $Result.InstallCommandLine | Should -BeExactly "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -InstallParam 'CUSTOMERNAME=O''Brien'"
+    }
+
+    It 'uses the value keyed for All Tenants when the tenant has none of its own, from <Name>' -ForEach @(
+        @{ Name = 'a hashtable'; Token = @{ AllTenants = 'tok-all' } }
+        @{ Name = 'an object'; Token = [pscustomobject]@{ AllTenants = 'tok-all' } }
+    ) {
+        $Result = Get-CIPPMSPAppInstallCommand -RmmName 'ninja' -Tenant $script:Tenant -Params @{ NinjaToken = $Token }
+        $Result.InstallCommandLine | Should -BeExactly "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -Token 'tok-all'"
+    }
+
+    It 'keeps the command lines of <RmmName> for ordinary values' -ForEach @(
+        @{ RmmName = 'datto'; Params = @{ DattoURL = 'https://merlot.centrastage.net'; DattoGUID = @{ 'cust-1' = '0f8fad5b' } }; Install = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -URL 'https://merlot.centrastage.net' -GUID '0f8fad5b'"; Uninstall = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1' }
+        @{ RmmName = 'ninja'; Params = @{ NinjaToken = @{ 'cust-1' = 'plain-token-100' } }; Install = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -Token 'plain-token-100'"; Uninstall = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1' }
+        @{ RmmName = 'huntress'; Params = @{ Orgkey = @{ 'cust-1' = 'north-office' }; AccountKey = 'abc123' }; Install = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -OrgKey 'north-office' -acctkey 'abc123'"; Uninstall = 'powershell.exe -ExecutionPolicy Bypass .\install.ps1 -Uninstall' }
+        @{ RmmName = 'syncro'; Params = @{ ClientURL = @{ 'cust-1' = 'https://rmm.syncromsp.com/dl/msi/abc123' } }; Install = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -URL 'https://rmm.syncromsp.com/dl/msi/abc123'"; Uninstall = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1' }
+        @{ RmmName = 'NCentral'; Params = @{}; Install = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -InstallParam 'ACTIVATIONKEY=abc CUSTOMERID=123'"; Uninstall = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1' }
+        @{ RmmName = 'automate'; Params = @{ Server = 'https://automate.contoso.com'; InstallerToken = @{ 'cust-1' = 'tok 100%' }; LocationID = @{ 'cust-1' = '12' } }; Install = "c:\windows\sysnative\windowspowershell\v1.0\powershell.exe -ExecutionPolicy Bypass .\install.ps1 -Server 'https://automate.contoso.com' -InstallerToken 'tok 100%' -LocationID '12'"; Uninstall = "c:\windows\sysnative\windowspowershell\v1.0\powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1 -Server 'https://automate.contoso.com'" }
+        @{ RmmName = 'cwcommand'; Params = @{ ClientURL = @{ 'cust-1' = 'https://prod.setup.itsupport247.net/setup' } }; Install = "powershell.exe -ExecutionPolicy Bypass .\install.ps1 -Url 'https://prod.setup.itsupport247.net/setup'"; Uninstall = 'powershell.exe -ExecutionPolicy Bypass .\uninstall.ps1' }
+    ) {
+        $Result = Get-CIPPMSPAppInstallCommand -RmmName $RmmName -Tenant $script:Tenant -Params $Params -PackageName 'ACTIVATIONKEY=abc CUSTOMERID=123'
+        $Result.InstallCommandLine | Should -BeExactly $Install
+        $Result.UninstallCommandLine | Should -BeExactly $Uninstall
+    }
+}

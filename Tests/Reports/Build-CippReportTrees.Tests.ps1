@@ -12,6 +12,7 @@ BeforeAll {
     Get-ChildItem -Path $Reporting.FullName -Filter '*.ps1' | ForEach-Object { . $_.FullName }
     . (Get-ChildItem -Path (Join-Path $RepoRoot 'Modules') -Recurse -Filter 'ConvertTo-CippReportPdf.ps1' | Select-Object -First 1 -ExpandProperty FullName)
     function Get-CIPPBrandingSettings { @{ colour = '#F77F00' } }
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/BEC/Get-CIPPBecAnalysisWindow.ps1')
 
     function Test-Report($Report, [string]$Label) {
         $Report.Blocks.Count | Should -BeGreaterThan 0
@@ -56,6 +57,32 @@ Describe 'Report tree builders' {
         $r.Variables.covermetanote | Should -Be 'Version history: ~60.00 GB (60% of library storage)'
         @($r.Blocks.Where({ $_.type -eq 'alertbox' -and $_.title -like '1 library with no time limit*' })).Count | Should -Be 1
         Test-Report $r 'Storage Review'
+    }
+
+    It 'Storage: shows the tenant quota, and flags a tenant that is over it' {
+        $G = 1GB
+        $Sites = @([pscustomobject]@{ displayName = 'Finance'; webUrl = 'https://c.sharepoint.com/sites/fin'; storageUsedInBytes = 100 * $G; rootWebTemplate = 'Team site'; lastActivityDate = '2020-01-01' })
+        $r = Build-CippStorageReportTree -Data @{ TenantName = 'Contoso'; sites = $Sites; quota = @{ usedMB = 512000; totalMB = 1048576 } }
+        $QuotaRow = @($r.Blocks.Where({ $_.type -eq 'scorecard' -and $_.stats.label -contains 'SharePoint Quota' }))
+        $QuotaRow.Count | Should -Be 1
+        ($QuotaRow[0].stats | Where-Object label -EQ 'SharePoint Quota').value | Should -Be '1.00 TB'
+        ($QuotaRow[0].stats | Where-Object label -Like 'Used Storage*').label | Should -Be 'Used Storage (48.8%)'
+        ($QuotaRow[0].stats | Where-Object label -EQ 'Available Storage').value | Should -Be '524.00 GB'
+        @($r.Blocks.Where({ $_.type -eq 'alertbox' -and $_.title -like '*over its SharePoint storage quota*' })).Count | Should -Be 0
+        @($r.Blocks.Where({ $_.type -eq 'page' -and $_.title -eq 'Largest OneDrive Accounts' })).Count | Should -Be 1
+        Test-Report $r 'Storage Review'
+
+        $Over = Build-CippStorageReportTree -Data @{ TenantName = 'Contoso'; sites = $Sites; quota = @{ usedMB = 5421137; totalMB = 3502244 } }
+        $OverRow = @($Over.Blocks.Where({ $_.type -eq 'scorecard' -and $_.stats.label -contains 'SharePoint Quota' }))[0]
+        ($OverRow.stats | Where-Object label -EQ 'Over Quota').value | Should -Be '1.83 TB'
+        $OverRow.stats.label | Should -Not -Contain 'Available Storage'
+        @($Over.Blocks.Where({ $_.type -eq 'alertbox' -and $_.title -like '*over its SharePoint storage quota*' })).Count | Should -Be 1
+        Test-Report $Over 'Storage Review'
+    }
+
+    It 'Storage: leaves the quota row out when no quota is known' {
+        $r = Build-CippStorageReportTree -Data @{ TenantName = 'Contoso'; quota = $null }
+        @($r.Blocks.Where({ $_.type -eq 'scorecard' -and $_.stats.label -contains 'SharePoint Quota' })).Count | Should -Be 0
     }
 
     It 'Storage: renders without a cleanup scan or any usage data' {
@@ -131,6 +158,77 @@ Describe 'Report tree builders' {
         @($r.Blocks | Where-Object { $_.type -eq 'hero' }).Count | Should -Be 5
         $r.Variables.covertenant | Should -Be 'Contoso'
         Test-Report $r 'SECURITY ASSESSMENT'
+    }
+
+    It 'Executive: lists graded baseline rows with their catalog text and leaves out ungraded ones' {
+        $Definitions = @(
+            [pscustomobject]@{ name = 'SmartLockout'; label = 'Configure Smart Lockout'; executiveText = 'Locks out brute force.'; tag = @('CIS 1.1', 'EIDSCA', 'Extra') }
+            [pscustomobject]@{ name = 'IntuneTemplate'; label = 'Intune Template'; helpText = 'Deploys an Intune policy.' }
+        )
+        $Rows = @(
+            [pscustomobject]@{ standardName = 'SmartLockout'; standardLabel = 'Configure Smart Lockout'; status = 'Compliant' }
+            [pscustomobject]@{ standardName = 'IntuneTemplate#abc'; standardLabel = 'Intune Template - Edge'; status = 'Accepted' }
+            [pscustomobject]@{ standardName = 'IntuneTemplate#def'; standardLabel = 'Intune Template - Defender'; status = 'Partially Accepted' }
+            [pscustomobject]@{ standardName = 'Gone'; status = 'Drift' }
+            [pscustomobject]@{ standardName = 'SmartLockout#x'; status = 'No Data' }
+            [pscustomobject]@{ standardName = 'SmartLockout#y'; status = 'Skipped - No License' }
+        )
+        $Controls = @(Convert-CippExecStandardsToControls -BaselineRows $Rows -BaselineDefinitions $Definitions)
+
+        $Controls.Count | Should -Be 4
+        $Controls[0].name | Should -Be 'Configure Smart Lockout'
+        $Controls[0].description | Should -Be 'Locks out brute force.'
+        $Controls[0].tags | Should -Be 'CIS 1.1, EIDSCA'
+        $Controls[0].status | Should -Be 'Compliant'
+        $Controls[1].name | Should -Be 'Intune Template - Edge'
+        $Controls[1].description | Should -Be 'Deploys an Intune policy.'
+        $Controls[1].status | Should -Be 'Accepted'
+        $Controls[2].status | Should -Be 'Review'
+        $Controls[3].name | Should -Be 'Gone'
+        $Controls[3].description | Should -Be 'No description available'
+        $Controls[3].tags | Should -Be 'No tags'
+        $Controls[3].status | Should -Be 'Review'
+
+        $r = Build-CippExecutiveReportTree -Data @{ TenantName = 'Contoso'; UserStats = @{}; SecurityControls = $Controls } -SectionConfig @{ executiveSummary = $false }
+        $Table = $r.Blocks | Where-Object { $_.type -eq 'richtable' } | Select-Object -First 1
+        @($Table.rows.tone) | Should -Be @('pass', 'warn', 'fail', 'fail')
+        Test-Report $r 'SECURITY ASSESSMENT'
+    }
+
+    It 'Executive: says so when there are no standards or baseline results, unless the section is off' {
+        $r = Build-CippExecutiveReportTree -Data @{ TenantName = 'Contoso'; UserStats = @{}; SecurityControls = @() } -SectionConfig @{ executiveSummary = $false }
+        ($r.Blocks | Where-Object { $_.type -eq 'page' }).title | Should -Be 'Security Standards Assessment'
+        ($r.Blocks | Where-Object { $_.type -eq 'blank' }).content | Should -Match 'No standards or baseline results'
+        Test-Report $r 'SECURITY ASSESSMENT'
+
+        $Off = Build-CippExecutiveReportTree -Data @{ TenantName = 'Contoso'; UserStats = @{}; SecurityControls = @() } -SectionConfig @{ executiveSummary = $false; securityStandards = $false }
+        @($Off.Blocks | Where-Object { $_.type -eq 'page' }) | Should -BeNullOrEmpty
+    }
+
+    It 'Executive: a tenant on baselines gets the baseline pages instead of the classic standards table' {
+        $Sample = Get-Content (Join-Path $RepoRoot 'Config/ReportSamples/baseline.json') -Raw | ConvertFrom-Json -AsHashtable
+        $Sample.TenantName = 'Contoso'
+        $Sample.sectionConfig = @{ alreadyAligned = $false; rolloutStages = $true }
+        $Data = @{
+            TenantName       = 'Contoso'
+            UserStats        = @{ licensedUsers = 10; unlicensedUsers = 1; guests = 2; globalAdmins = 1 }
+            SecurityControls = @(@{ name = 'MFA'; description = 'd'; tags = 't'; status = 'Compliant' })
+            Baseline         = $Sample
+        }
+        $r = Build-CippExecutiveReportTree -Data $Data
+        $Titles = @($r.Blocks | Where-Object { $_.type -eq 'page' } | ForEach-Object { $_.title })
+        $Titles | Should -Contain 'Security Baseline'
+        $Titles | Should -Contain 'Settings We Will Change'
+        $Titles | Should -Not -Contain 'Security Standards Assessment'
+        @($Titles | Where-Object { $_ -eq 'Executive Summary' }).Count | Should -Be 1
+        $Changes = $r.Blocks | Where-Object { $_.type -eq 'richtable' -and $_.columns.header -contains 'We will set it to' }
+        $Changes.columns.header | Should -Contain 'Today'
+        $Changes.rows.Count | Should -BeGreaterThan 0
+        $r.Variables.covertitle | Should -Be 'Executive'
+        Test-Report $r 'SECURITY ASSESSMENT'
+
+        $Off = Build-CippExecutiveReportTree -Data $Data -SectionConfig @{ securityStandards = $false }
+        @($Off.Blocks | Where-Object { $_.type -eq 'page' } | ForEach-Object { $_.title }) | Should -Not -Contain 'Security Baseline'
     }
 
     It 'BEC: renders the server-computed threat level, names the user on the cover and renders' {

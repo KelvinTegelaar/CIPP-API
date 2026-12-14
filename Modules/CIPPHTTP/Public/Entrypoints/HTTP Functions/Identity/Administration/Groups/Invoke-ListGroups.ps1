@@ -69,7 +69,7 @@ function Invoke-ListGroups {
         return ([HttpResponseContext]@{ StatusCode = $StatusCode; Body = @($GraphRequest) })
     }
 
-    $SelectString = 'id,createdDateTime,displayName,description,mail,mailEnabled,mailNickname,resourceProvisioningOptions,securityEnabled,visibility,organizationId,onPremisesSamAccountName,membershipRule,groupTypes,onPremisesSyncEnabled,resourceProvisioningOptions,assignedLicenses,userPrincipalName,licenseProcessingState,membershipRuleProcessingState'
+    $SelectString = 'id,createdDateTime,displayName,description,mail,mailEnabled,mailNickname,resourceProvisioningOptions,securityEnabled,visibility,organizationId,onPremisesSamAccountName,membershipRule,groupTypes,onPremisesSyncEnabled,resourceProvisioningOptions,assignedLicenses,userPrincipalName,licenseProcessingState,membershipRuleProcessingState,isHardDeleteProtectionEnabled'
     # Graph allows only one navigational $expand on groups; members wins if both are requested
     if ($ExpandMembers) {
         $SelectString = '{0}&$expand=members($select=userPrincipalName)' -f $SelectString
@@ -81,7 +81,7 @@ function Invoke-ListGroups {
     $BulkRequestArrayList = [System.Collections.Generic.List[object]]::new()
 
     if ($Request.Query.GroupID) {
-        $SelectString = 'id,createdDateTime,displayName,description,mail,mailEnabled,mailNickname,resourceProvisioningOptions,securityEnabled,visibility,organizationId,onPremisesSamAccountName,membershipRule,groupTypes,assignedLicenses,userPrincipalName,onPremisesSyncEnabled,licenseProcessingState'
+        $SelectString = 'id,createdDateTime,displayName,description,mail,mailEnabled,mailNickname,resourceProvisioningOptions,securityEnabled,visibility,organizationId,onPremisesSamAccountName,membershipRule,groupTypes,assignedLicenses,userPrincipalName,onPremisesSyncEnabled,licenseProcessingState,isHardDeleteProtectionEnabled'
         $BulkRequestArrayList.add(@{
                 id     = 1
                 method = 'GET'

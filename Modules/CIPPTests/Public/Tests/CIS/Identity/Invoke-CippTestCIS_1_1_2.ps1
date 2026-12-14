@@ -5,7 +5,7 @@ function Invoke-CippTestCIS_1_1_2 {
 
     .DESCRIPTION
     Identifies likely break-glass accounts by looking for cloud-only Global Administrator
-    accounts whose UPN contains common break-glass keywords. Manual verification is required.
+    accounts whose UPN or display name contains common break-glass keywords. Manual verification is required.
     #>
     param($Tenant)
 
@@ -44,7 +44,7 @@ function Invoke-CippTestCIS_1_1_2 {
 
         $GAUsers = $Users.Where({ $GAUserIds.Contains($_.id) })
         $BreakGlassPattern = 'breakglass|break-glass|emergency|cipp-bg|bg-admin'
-        $LikelyBG = $GAUsers.Where({ $_.userPrincipalName -match $BreakGlassPattern -and $_.onPremisesSyncEnabled -ne $true })
+        $LikelyBG = $GAUsers.Where({ ($_.userPrincipalName -match $BreakGlassPattern -or $_.displayName -match $BreakGlassPattern) -and $_.onPremisesSyncEnabled -ne $true })
 
         if ($LikelyBG.Count -ge 2) {
             $Status = 'Passed'
@@ -52,7 +52,7 @@ function Invoke-CippTestCIS_1_1_2 {
             $Result += ($LikelyBG | ForEach-Object { "- $($_.userPrincipalName)" }) -join "`n"
         } else {
             $Status = 'Failed'
-            $Result = "Found $($LikelyBG.Count) cloud-only Global Administrator(s) matching break-glass naming. Required: at least 2.`n`nNote: This test only flags GA accounts whose UPN matches common break-glass keywords. If your break-glass accounts use a different naming convention this test will report a false negative."
+            $Result = "Found $($LikelyBG.Count) cloud-only Global Administrator(s) matching break-glass naming. Required: at least 2.`n`nNote: This test only flags GA accounts whose UPN or display name matches common break-glass keywords. If your break-glass accounts use a different naming convention this test will report a false negative."
         }
 
         Add-CippTestResult -TenantFilter $Tenant -TestId 'CIS_1_1_2' -TestType 'Identity' -Status $Status -ResultMarkdown $Result -Risk 'High' -Name 'Two emergency access accounts have been defined' -UserImpact 'Low' -ImplementationEffort 'Medium' -Category 'Privileged Access'

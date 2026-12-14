@@ -10,7 +10,8 @@ function Invoke-ListDirectoryObjects {
     [CmdletBinding()]
     param($Request, $TriggerMetadata)
     $TenantFilter = $Request.Body.partnerLookup ? $env:TenantID : $Request.Body.tenantFilter
-    $AsApp = $Request.Body.asApp
+    $AsApp = $Request.Body.partnerLookup ? $false : $Request.Body.asApp
+    $Select = $Request.Body.partnerLookup ? 'id,displayName,userPrincipalName,mail' : $Request.Body.'$select'
     $Ids = $Request.Body.ids
 
     # AnyTenant: enforce tenant scope here; Get-Tenants is narrowed to the caller's allowed tenants
@@ -25,8 +26,8 @@ function Invoke-ListDirectoryObjects {
     }
 
     $BaseUri = 'https://graph.microsoft.com/beta/directoryObjects/getByIds'
-    if ($Request.Body.'$select') {
-        $Uri = '{0}?$select={1}' -f $BaseUri, $Request.Body.'$select'
+    if ($Select) {
+        $Uri = '{0}?$select={1}' -f $BaseUri, $Select
     } else {
         $Uri = $BaseUri
     }

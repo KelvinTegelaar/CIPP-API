@@ -8,6 +8,8 @@ function Start-CIPPManagedBaselineSyncTimer {
         earlier, looks once a day for a newer version of a delivered baseline, and marks a data
         collection that never finished as failed so it can be retried. A tenant that was scanned
         for recommendations is scanned again once its last scan is a week old, three per run.
+    .FUNCTIONALITY
+        Internal
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()

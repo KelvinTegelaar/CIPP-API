@@ -1,6 +1,6 @@
 # Pester tests for New-CIPPIntuneAppDeployment with uploaded .intunewin packages (Win32PackageApp).
-# A tenant app is current when it carries the template's package marker in its notes; an older app
-# is updated in place (new content version on the same app) or superseded by a new app.
+# A tenant app is current when its notes carry the template's package and settings markers; changed settings
+# are patched onto the app, and an older package is updated in place or superseded by a new app.
 
 BeforeAll {
     $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
@@ -13,6 +13,7 @@ BeforeAll {
     function Write-LogMessage { [CmdletBinding()] param($message, $tenant, $API, $tenantId, $headers, $user, $sev, $Sev2, $LogData) }
     function Set-CIPPAssignedApplication { [CmdletBinding()] param($GroupName, $ExcludeGroup, $ExcludeGroupIds, $ExcludeGroupNames, $Intent, $AppType, $ApplicationId, $TenantFilter, $GroupIds, $AssignmentMode, $AssignmentDirection, $APIName, $Headers, $AssignmentFilterName, $AssignmentFilterType) }
 
+    . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/Get-CIPPAppPackageSettingsHash.ps1')
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/New-CIPPIntuneAppDeployment.ps1')
 
     $script:Tenant = 'contoso.onmicrosoft.com'
@@ -58,7 +59,7 @@ Describe 'New-CIPPIntuneAppDeployment uploaded Win32 packages' {
 
         $Result.id | Should -Be 'new-app'
         $Body = $script:Posts.Where({ $_.Type -eq 'POST' -and $_.Uri -like '*/mobileApps' })[0].Body | ConvertFrom-Json
-        $Body.notes | Should -Be "Package: $($script:PackageId)"
+        $Body.notes | Should -Be "Package: $($script:PackageId) [cfg:$(Get-CIPPAppPackageSettingsHash -Config (New-QueuedPackageApp))]"
         $Body.setupFilePath | Should -Be 'agent.msi'
         $Body.rules[0].'@odata.type' | Should -Be '#microsoft.graph.win32LobAppProductCodeRule'
         $Body.rules[0].productCode | Should -Be '{11111111-2222-3333-4444-555555555555}'
@@ -68,14 +69,58 @@ Describe 'New-CIPPIntuneAppDeployment uploaded Win32 packages' {
         Should -Invoke Set-CIPPAssignedApplication -Times 1 -ParameterFilter { $ApplicationId -eq 'new-app' }
     }
 
-    It 'skips a tenant whose app already carries this package' {
-        $script:Existing = @([pscustomobject]@{ id = 'old-app'; displayName = 'Contoso Agent'; notes = "Package: $($script:PackageId)"; createdDateTime = '2026-01-01T00:00:00Z' })
+    It 'skips a tenant whose app already carries this package with the same settings' {
+        $Notes = "Package: $($script:PackageId) [cfg:$(Get-CIPPAppPackageSettingsHash -Config (New-QueuedPackageApp))]"
+        $script:Existing = @([pscustomobject]@{ id = 'old-app'; displayName = 'Contoso Agent'; notes = $Notes; createdDateTime = '2026-01-01T00:00:00Z'; isAssigned = $true })
 
         $Result = New-CIPPIntuneAppDeployment -AppConfig (New-QueuedPackageApp) -TenantFilter $script:Tenant
 
         $Result | Should -BeNullOrEmpty
         Should -Invoke Add-CIPPWin32LobAppContent -Times 0
+        Should -Invoke Set-CIPPAssignedApplication -Times 0
         $script:Posts.Count | Should -Be 0
+    }
+
+    It 'assigns an unchanged app that has no assignments' {
+        $Notes = "Package: $($script:PackageId) [cfg:$(Get-CIPPAppPackageSettingsHash -Config (New-QueuedPackageApp))]"
+        $script:Existing = @([pscustomobject]@{ id = 'old-app'; displayName = 'Contoso Agent'; notes = $Notes; createdDateTime = '2026-01-01T00:00:00Z'; isAssigned = $false })
+
+        $Result = New-CIPPIntuneAppDeployment -AppConfig (New-QueuedPackageApp) -TenantFilter $script:Tenant
+
+        $Result | Should -BeNullOrEmpty
+        $script:Posts.Count | Should -Be 0
+        Should -Invoke Set-CIPPAssignedApplication -Times 1 -ParameterFilter { $ApplicationId -eq 'old-app' }
+    }
+
+    It 'patches changed settings onto the app without uploading the package again, even when the template asks to supersede' {
+        $Notes = "Package: $($script:PackageId) [cfg:$(Get-CIPPAppPackageSettingsHash -Config (New-QueuedPackageApp))]"
+        $script:Existing = @([pscustomobject]@{ id = 'old-app'; displayName = 'Contoso Agent'; notes = $Notes; createdDateTime = '2026-01-01T00:00:00Z'; isAssigned = $true })
+        $Changed = New-QueuedPackageApp -Extra @{ updateMode = 'supersede'; detectionType = 'file'; detectionPath = 'C:\Program Files\Contoso'; detectionFile = 'agent.exe'; displayVersion = '2.0.1' }
+
+        $Result = New-CIPPIntuneAppDeployment -AppConfig $Changed -TenantFilter $script:Tenant
+
+        $Result.id | Should -Be 'old-app'
+        Should -Invoke Add-CIPPWin32LobAppContent -Times 0
+        Should -Invoke Set-CIPPAssignedApplication -Times 0
+        $script:Posts.Count | Should -Be 1
+        $script:Posts[0].Type | Should -Be 'PATCH'
+        $script:Posts[0].Uri | Should -BeLike '*/mobileApps/old-app'
+        $Body = $script:Posts[0].Body | ConvertFrom-Json
+        $Body.rules[0].fileOrFolderName | Should -Be 'agent.exe'
+        $Body.displayVersion | Should -Be '2.0.1'
+        $Body.largeIcon.value | Should -Be 'aWNvbg=='
+        $Body.notes | Should -Be "Package: $($script:PackageId) [cfg:$(Get-CIPPAppPackageSettingsHash -Config $Changed)]"
+        $Body.notes | Should -Not -Be $Notes
+    }
+
+    It 'patches the settings onto an app deployed before settings were tracked' {
+        $script:Existing = @([pscustomobject]@{ id = 'old-app'; displayName = 'Contoso Agent'; notes = "Package: $($script:PackageId)"; createdDateTime = '2026-01-01T00:00:00Z'; isAssigned = $true })
+
+        $Result = New-CIPPIntuneAppDeployment -AppConfig (New-QueuedPackageApp) -TenantFilter $script:Tenant
+
+        $Result.id | Should -Be 'old-app'
+        Should -Invoke Add-CIPPWin32LobAppContent -Times 0
+        $script:Posts.Where({ $_.Type -eq 'PATCH' }).Count | Should -Be 1
     }
 
     It 'updates an older app in place, keeping its icon, without creating or reassigning anything' {
@@ -85,7 +130,7 @@ Describe 'New-CIPPIntuneAppDeployment uploaded Win32 packages' {
 
         $Result.id | Should -Be 'old-app'
         Should -Invoke Add-CIPPWin32LobAppContent -Times 1 -ParameterFilter {
-            $AppId -eq 'old-app' -and $AppProperties.notes -eq "Package: $($script:PackageId)" -and $AppProperties.largeIcon.value -eq 'aWNvbg=='
+            $AppId -eq 'old-app' -and $AppProperties.notes -like "Package: $($script:PackageId) ``[cfg:*" -and $AppProperties.largeIcon.value -eq 'aWNvbg=='
         }
         $script:Posts.Count | Should -Be 0
         Should -Invoke Set-CIPPAssignedApplication -Times 0
@@ -161,7 +206,7 @@ Describe 'New-CIPPIntuneAppDeployment uploaded macOS packages' {
         @($Body.includedApps).bundleId | Should -Be @('au.csiro.dialog', 'com.example.helper')
         $Body.minimumSupportedOperatingSystem.v13_0 | Should -BeTrue
         [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Body.preInstallScript.scriptContent)) | Should -Be "#!/bin/sh`necho pre"
-        $Body.notes | Should -Be "Package: $($script:PackageId)"
+        $Body.notes | Should -Be "Package: $($script:PackageId) [cfg:$(Get-CIPPAppPackageSettingsHash -Config (New-QueuedMacApp))]"
         Should -Invoke Add-CIPPWin32LobAppContent -Times 1 -ParameterFilter { $AppId -eq 'new-app' -and $AppType -eq 'macOSPkgApp' }
         Should -Invoke Set-CIPPAssignedApplication -Times 1 -ParameterFilter { $ApplicationId -eq 'new-app' -and -not $AppType }
     }

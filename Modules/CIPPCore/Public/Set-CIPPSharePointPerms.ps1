@@ -119,6 +119,7 @@ function Set-CIPPSharePointPerms {
         $Message = "Failed to process SharePoint permissions. Error: $($ErrorMessage.NormalizedError)"
         Write-LogMessage -headers $Headers -API $APIName -message $Message -Sev Error -tenant $TenantFilter -LogData $ErrorMessage
         if ($_.Exception -is [System.Management.Automation.ItemNotFoundException]) { throw [System.Management.Automation.ItemNotFoundException]::new($Message) }
+        if ($_.Exception -is [System.ArgumentException]) { throw [System.ArgumentException]::new($Message) }
         throw $Message
     }
 }

@@ -39,5 +39,27 @@ Describe 'Invoke-RemoveAPDevice' {
 
         $Response.StatusCode | Should -Be 200
         Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter { $type -eq 'DELETE' -and $tenantid -eq 'contoso.com' -and $uri -like '*/windowsAutopilotDeviceIdentities/ap-guid' }
+        Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter { $type -eq 'POST' -and $tenantid -eq 'contoso.com' -and $uri -like '*/windowsAutopilotSettings/sync' }
+    }
+
+    It 'still reports the delete when Microsoft refuses the sync' {
+        Mock -CommandName New-GraphPOSTRequest -ParameterFilter { $type -eq 'POST' } -MockWith { throw 'Too many requests' }
+        $Request = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'RemoveAPDevice' }; Headers = @{}; Query = @{}; Body = [pscustomobject]@{ ID = 'ap-guid'; tenantFilter = 'contoso.com' } }
+        $Response = Invoke-RemoveAPDevice -Request $Request
+
+        $Response.StatusCode | Should -Be 200
+        $Response.Body.Results | Should -BeLike 'Deleted autopilot device ap-guid*did not accept the Autopilot sync*'
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter { $Sev -eq 'Warning' }
+    }
+
+    It 'reports the failed delete and starts no sync' {
+        Mock -CommandName New-GraphPOSTRequest -ParameterFilter { $type -eq 'DELETE' } -MockWith { throw 'Resource not found' }
+        Mock -CommandName Get-CippException -MockWith { [pscustomobject]@{ NormalizedError = 'Resource not found' } }
+        $Request = [pscustomobject]@{ Params = @{ CIPPEndpoint = 'RemoveAPDevice' }; Headers = @{}; Query = @{}; Body = [pscustomobject]@{ ID = 'ap-guid'; tenantFilter = 'contoso.com' } }
+        $Response = Invoke-RemoveAPDevice -Request $Request
+
+        $Response.StatusCode | Should -Be 500
+        $Response.Body.Results | Should -Be 'Failed to delete device ap-guid: Resource not found'
+        Should -Invoke New-GraphPOSTRequest -Times 0 -Exactly -ParameterFilter { $type -eq 'POST' }
     }
 }

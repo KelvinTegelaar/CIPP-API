@@ -17,8 +17,14 @@ function Set-CIPPMailboxArchive {
             $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Enable-Mailbox' -cmdParams @{Identity = $UserID; AutoExpandingArchive = $true }
             $Message = "Successfully enabled $OperationType for $Username"
         } elseif ($ArchiveEnabled) {
-            $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Enable-Mailbox' -cmdParams @{Identity = $UserID; Archive = $true }
             $Message = "Successfully set $OperationType for $Username to $ArchiveEnabled"
+            try {
+                $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Enable-Mailbox' -cmdParams @{Identity = $UserID; Archive = $true }
+            } catch {
+                # Exchange refuses a second archive; the mailbox is already where it was asked to be.
+                if ($_.Exception.Message -notmatch 'already has an archive') { throw }
+                $Message = "The $OperationType for $Username is already enabled"
+            }
         } else {
             $null = New-ExoRequest -tenantid $TenantFilter -cmdlet 'Disable-Mailbox' -cmdParams @{Identity = $UserID; Archive = $true; Confirm = $false }
             $Message = "Successfully set $OperationType for $Username to $ArchiveEnabled"

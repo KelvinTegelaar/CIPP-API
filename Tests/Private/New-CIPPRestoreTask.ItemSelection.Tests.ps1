@@ -6,6 +6,8 @@ BeforeAll {
     $Public = Join-Path $RepoRoot 'Modules/CIPPCore/Public'
 
     function Get-CIPPBackup { param($Type, $Name) }
+    function Get-Tenants { param($TenantFilter) }
+    function Get-CIPPTenantLookup { @{ 'contoso.onmicrosoft.com' = @{ customerId = 'contoso-id' } } }
     function Get-CIPPTable { param($TableName) }
     function Add-CIPPAzDataTableEntity { param($TableName, $Entity, [switch]$Force) }
     function New-GraphGetRequest { param($uri, $tenantid) }
@@ -24,6 +26,7 @@ BeforeAll {
 
     # Shaped as New-CIPPBackupTask stores it: CA entries are JSON strings, anti-spam is a JSON string.
     $script:Backup = [pscustomobject]@{
+        TenantFilter      = 'contoso.onmicrosoft.com'
         users             = @(
             [pscustomobject]@{ id = 'u1'; userPrincipalName = 'a@contoso.com'; displayName = 'A' }
             [pscustomobject]@{ id = 'u2'; userPrincipalName = 'b@contoso.com'; displayName = 'B' }
@@ -99,6 +102,7 @@ Describe 'New-CIPPRestoreTask item selection' {
     }
 
     It 'brings an anti-spam policy''s rule along with it' {
+        Mock New-ExoRequest { [pscustomobject]@{ Identity = 'Default'; IsDefault = $true } } -ParameterFilter { $cmdlet -eq 'Get-HostedContentFilterPolicy' }
         $null = Invoke-Restore -Task 'antispam' -Items @('Strict')
         Should -Invoke New-ExoRequest -Times 1 -Exactly -ParameterFilter { $cmdlet -eq 'New-HostedContentFilterPolicy' -and $cmdparams.Name -eq 'Strict' }
         Should -Invoke New-ExoRequest -Times 0 -Exactly -ParameterFilter { $cmdlet -eq 'New-HostedContentFilterPolicy' -and $cmdparams.Name -eq 'Default' }

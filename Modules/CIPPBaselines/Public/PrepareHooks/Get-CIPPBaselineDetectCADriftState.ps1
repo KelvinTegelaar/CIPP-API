@@ -63,6 +63,22 @@ function Get-CIPPBaselineDetectCADriftState {
         }
     }
 
+    # Vacation Mode travel policies are created and removed by CIPP; the removal task holds the name.
+    $TaskTable = Get-CippTable -tablename 'ScheduledTasks'
+    $TravelTasks = @(try { Get-CIPPAzDataTableEntity @TaskTable -Filter "PartitionKey eq 'ScheduledTask' and Command eq 'Remove-CIPPTravelPolicy'" -Property 'PartitionKey', 'RowKey', 'Tenant', 'Parameters' } catch { @() })
+    if ($TravelTasks.Count -gt 0) {
+        $Tenant = $(try { @(Get-Tenants -TenantFilter $TenantFilter)[0] } catch { $null })
+        $TenantKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($Key in @($TenantFilter, $Tenant.customerId, $Tenant.defaultDomainName, $Tenant.initialDomainName)) {
+            if ($Key) { $null = $TenantKeys.Add("$Key") }
+        }
+        foreach ($Task in $TravelTasks) {
+            if (-not $TenantKeys.Contains("$($Task.Tenant)")) { continue }
+            $TravelPolicyName = "$(try { ($Task.Parameters | ConvertFrom-Json).PolicyName } catch { $null })"
+            if ($TravelPolicyName) { $null = $ManagedNames.Add($TravelPolicyName) }
+        }
+    }
+
     # SharePoint CREATES '[SharePoint admin center]...' CA policies itself when the
     # unmanaged-device access standards turn on app-enforced restrictions (SPO/OWA
     # ConditionalAccessPolicy). Those policies match no template by definition - they are a

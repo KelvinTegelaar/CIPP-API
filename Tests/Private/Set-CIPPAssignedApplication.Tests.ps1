@@ -124,4 +124,62 @@ Describe 'Set-CIPPAssignedApplication include target' {
             $Result | Should -BeLike "*excluding group 'Sales Users'"
         }
     }
+
+    Context 'also available to all users' {
+        It 'adds an Available All Users assignment next to Required All Devices in the same call' {
+            $null = Set-CIPPAssignedApplication -GroupName 'AllDevices' -AlsoAvailable -ApplicationId 'app-1' -Intent 'Required' -AppType 'win32Lob' -TenantFilter $script:Tenant
+
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Assignments = @(($body | ConvertFrom-Json).mobileAppAssignments)
+                $Required = $Assignments.Where({ $_.intent -eq 'Required' })
+                $Available = $Assignments.Where({ $_.intent -eq 'available' })
+                $Assignments.Count -eq 2 -and
+                $Required[0].target.'@odata.type' -eq '#microsoft.graph.allDevicesAssignmentTarget' -and
+                $Available[0].target.'@odata.type' -eq '#microsoft.graph.allLicensedUsersAssignmentTarget' -and
+                $Available[0].settings.'@odata.type' -ceq '#microsoft.graph.win32LobAppAssignmentSettings'
+            }
+        }
+
+        It 'adds it next to a custom group and excludes the excluded groups from both intents' {
+            $null = Set-CIPPAssignedApplication -GroupIds @($script:SalesId) -ExcludeGroupIds @('33333333-3333-3333-3333-333333333333') -AlsoAvailable -ApplicationId 'app-1' -Intent 'Required' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Assignments = @(($body | ConvertFrom-Json).mobileAppAssignments)
+                $Exclusions = $Assignments.Where({ $_.target.'@odata.type' -eq '#microsoft.graph.exclusionGroupAssignmentTarget' })
+                $Assignments.Count -eq 4 -and
+                @($Assignments.Where({ $_.intent -eq 'available' -and $_.target.'@odata.type' -eq '#microsoft.graph.allLicensedUsersAssignmentTarget' })).Count -eq 1 -and
+                (@($Exclusions.intent | Sort-Object) -join ',') -eq 'available,Required'
+            }
+        }
+
+        It 'sends only the required assignment without the switch' {
+            $null = Set-CIPPAssignedApplication -GroupName 'AllDevices' -ApplicationId 'app-1' -Intent 'Required' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Assignments = @(($body | ConvertFrom-Json).mobileAppAssignments)
+                $Assignments.Count -eq 1 -and $Assignments[0].intent -eq 'Required'
+            }
+        }
+
+        It 'adds nothing when <GroupName> already targets All Users' -ForEach @(
+            @{ GroupName = 'AllUsers'; Count = 1 }
+            @{ GroupName = 'AllDevicesAndUsers'; Count = 2 }
+        ) {
+            $null = Set-CIPPAssignedApplication -GroupName $GroupName -AlsoAvailable -ApplicationId 'app-1' -Intent 'Required' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Assignments = @(($body | ConvertFrom-Json).mobileAppAssignments)
+                $Assignments.Count -eq $Count -and @($Assignments.Where({ $_.intent -ne 'Required' })).Count -eq 0
+            }
+        }
+
+        It 'adds nothing to an uninstall assignment' {
+            $null = Set-CIPPAssignedApplication -GroupName 'AllDevices' -AlsoAvailable -ApplicationId 'app-1' -Intent 'Uninstall' -TenantFilter $script:Tenant -AssignmentMode 'replace'
+
+            Should -Invoke New-GraphPOSTRequest -Times 1 -Exactly -ParameterFilter {
+                $Assignments = @(($body | ConvertFrom-Json).mobileAppAssignments)
+                $Assignments.Count -eq 1 -and $Assignments[0].intent -eq 'Uninstall'
+            }
+        }
+    }
 }

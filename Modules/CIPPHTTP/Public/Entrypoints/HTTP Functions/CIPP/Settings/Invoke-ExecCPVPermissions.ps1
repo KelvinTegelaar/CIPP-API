@@ -49,6 +49,7 @@ function Invoke-ExecCPVPermissions {
             }
         } catch {
             $FailureMessage = $_.Exception.Message
+            Write-LogMessage -headers $Request.Headers -API ($Request.Params.CIPPEndpoint ?? 'ExecCPVPermissions') -tenant $TenantFilter -message "Failed to update permissions for $($Tenant.displayName): $($_.Exception.Message)" -Sev 'Error' -LogData (Get-CippException -Exception $_)
             "Failed to update permissions for $($Tenant.displayName): $($_.Exception.Message)"
         }
 

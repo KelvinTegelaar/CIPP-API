@@ -18,7 +18,7 @@ function Get-CIPPSharingLinksDriveState {
     $Table = Get-CippTable -tablename 'CippSharingLinksState'
     $SafeTenant = ConvertTo-CIPPODataFilterValue -Value $TenantFilter -Type String
     if ($DriveId) {
-        $RowKey = "delta-$([string]$DriveId -replace '[/\\#?]', '_' -replace '[\u0000-\u001F\u007F-\u009F]', '')"
+        $RowKey = "delta-$(ConvertTo-CIPPTableKey -Value ([string]$DriveId))"
         Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and RowKey eq '$RowKey'"
     } else {
         Get-CIPPAzDataTableEntity @Table -Filter "PartitionKey eq '$SafeTenant' and RowKey ge 'delta-' and RowKey lt 'delta.'"

@@ -21,7 +21,7 @@ BeforeAll {
     function Add-CIPPW32ScriptApplication { [CmdletBinding()] param($TenantFilter, $Properties) }
     function Get-CIPPOfficeAppBody { [CmdletBinding()] param($Config) }
     function Get-CIPPEdgeAppBody { [CmdletBinding()] param($Config) }
-    function Set-CIPPAssignedApplication { [CmdletBinding()] param($GroupName, $ExcludeGroup, $ExcludeGroupIds, $ExcludeGroupNames, $Intent, $AppType, $ApplicationId, $TenantFilter, $GroupIds, $AssignmentMode, $AssignmentDirection, $APIName, $Headers, $AssignmentFilterName, $AssignmentFilterType) }
+    function Set-CIPPAssignedApplication { [CmdletBinding()] param($GroupName, $ExcludeGroup, $ExcludeGroupIds, $ExcludeGroupNames, $Intent, $AppType, $ApplicationId, $TenantFilter, $GroupIds, $AssignmentMode, $AssignmentDirection, $APIName, $Headers, $AssignmentFilterName, $AssignmentFilterType, [switch]$AlsoAvailable) }
 
     . (Join-Path $RepoRoot 'Modules/CIPPCore/Public/New-CIPPIntuneAppDeployment.ps1')
 
@@ -101,5 +101,69 @@ Describe 'New-CIPPIntuneAppDeployment group id forwarding' {
                 $null -eq $ExcludeGroupIds
             }
         }
+    }
+}
+
+Describe 'New-CIPPIntuneAppDeployment Office warnings' {
+    It 'writes each Office body warning to the logbook for the tenant' {
+        Mock -CommandName Write-LogMessage -MockWith { }
+        Mock -CommandName New-GraphGetRequest -MockWith { @() }
+        Mock -CommandName New-GraphPostRequest -MockWith { [pscustomobject]@{ id = 'app-0002' } }
+        Mock -CommandName Set-CIPPAssignedApplication -MockWith { }
+        Mock -CommandName Get-CIPPOfficeAppBody -MockWith {
+            Write-Warning "Office locale 'en-GB' is not supported by Intune, using 'en-US' instead."
+            [pscustomobject]@{ '@odata.type' = '#microsoft.graph.officeSuiteApp' }
+        }
+        $AppConfig = [pscustomobject]@{ Applicationname = 'Microsoft 365 Apps'; type = 'OfficeApp'; languages = @('en-GB') }
+
+        $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant -WarningAction SilentlyContinue
+
+        Should -Invoke Write-LogMessage -Times 1 -Exactly -ParameterFilter {
+            $Sev -eq 'Warning' -and $tenant -eq $script:Tenant -and $message -like "*'en-GB' is not supported*'en-US'*"
+        }
+    }
+}
+
+Describe 'New-CIPPIntuneAppDeployment also available' {
+    BeforeEach {
+        Mock -CommandName Write-LogMessage -MockWith { }
+        Mock -CommandName New-GraphGetRequest -MockWith { @() }
+        Mock -CommandName New-GraphPostRequest -MockWith { [pscustomobject]@{ id = 'app-0003' } }
+        Mock -CommandName Add-CIPPWinGetApp -MockWith { [pscustomobject]@{ Id = 'app-0001' } }
+        Mock -CommandName Get-CIPPOfficeAppBody -MockWith { [pscustomobject]@{ '@odata.type' = '#microsoft.graph.officeSuiteApp' } }
+        Mock -CommandName Get-CIPPEdgeAppBody -MockWith { [pscustomobject]@{ '@odata.type' = '#microsoft.graph.windowsMicrosoftEdgeApp' } }
+        Mock -CommandName Set-CIPPAssignedApplication -MockWith { }
+    }
+
+    It 'asks for the Available assignment when the template sets it on a required install' {
+        $AppConfig = New-QueuedStoreApp -Extra @{ assignTo = 'AllDevices'; AlsoAvailable = $true }
+
+        $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant
+
+        Should -Invoke Set-CIPPAssignedApplication -Times 1 -Exactly -ParameterFilter { $AlsoAvailable -and $Intent -eq 'Required' -and $AppType -eq 'WinGet' }
+    }
+
+    It 'leaves it off for a template without the setting' {
+        $AppConfig = New-QueuedStoreApp -Extra @{ assignTo = 'AllDevices' }
+
+        $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant
+
+        Should -Invoke Set-CIPPAssignedApplication -Times 1 -Exactly -ParameterFilter { -not $AlsoAvailable }
+    }
+
+    It 'leaves it off when the app is marked for uninstallation' {
+        $AppConfig = New-QueuedStoreApp -Extra @{ assignTo = 'AllDevices'; AlsoAvailable = $true; InstallationIntent = $true }
+
+        $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant
+
+        Should -Invoke Set-CIPPAssignedApplication -Times 1 -Exactly -ParameterFilter { -not $AlsoAvailable -and $Intent -eq 'Uninstall' }
+    }
+
+    It 'leaves it off for <Type> apps' -ForEach @(@{ Type = 'OfficeApp' }, @{ Type = 'EdgeApp' }) {
+        $AppConfig = [pscustomobject]@{ Applicationname = 'Microsoft app'; type = $Type; assignTo = 'AllDevices'; AlsoAvailable = $true }
+
+        $null = New-CIPPIntuneAppDeployment -AppConfig $AppConfig -TenantFilter $script:Tenant
+
+        Should -Invoke Set-CIPPAssignedApplication -Times 1 -Exactly -ParameterFilter { -not $AlsoAvailable }
     }
 }

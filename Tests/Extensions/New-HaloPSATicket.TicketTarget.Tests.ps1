@@ -54,7 +54,7 @@ BeforeAll {
             if ($Method -eq 'Get') {
                 if ($script:MockLookupThrows) { throw $script:MockLookupThrows }
                 if (-not $script:MockTicketExists) { return @{} }
-                return @{ id = 1380; hasbeenclosed = $script:MockClosed }
+                return @{ id = 1380; hasbeenclosed = $script:MockClosed; priority_id = 4 }
             }
             if ($Uri -like '*/actions') {
                 if ($script:MockNoteFails) { throw 'Access denied to this action' }
@@ -92,6 +92,18 @@ Describe 'New-HaloPSATicket - targeting a referenced ticket' {
             $Note = @((Get-NoteCall).Body | ConvertFrom-Json)[0]
             $Note.ticket_id | Should -Be 1380
             $Note.note_html | Should -Be '<p>body</p>'
+        }
+
+        It 'sets the open ticket to an escalation step priority, and leaves it alone otherwise' {
+            $null = New-HaloPSATicket -title 't' -description 'd' -client 7 -TicketId 1380 -TicketPriority 1 -RaisePriority
+            $Update = (Get-CreateCall).Body | ConvertFrom-Json
+            $Update.id | Should -Be 1380
+            $Update.priority_id | Should -Be 1
+
+            Set-RestMock
+            $null = New-HaloPSATicket -title 't' -description 'd' -client 7 -TicketId 1380 -TicketPriority 1
+            $null = New-HaloPSATicket -title 't' -description 'd' -client 7 -TicketId 1380 -TicketPriority 4 -RaisePriority
+            Get-CreateCall | Should -BeNullOrEmpty
         }
 
         It 'uses the configured outcome for the note' {

@@ -23,6 +23,7 @@ BeforeAll {
         }
         $script:CippAllowedTenantsStorage = [pscustomobject]@{ Value = $null }
         $script:CippAllowedGroupsStorage = [pscustomobject]@{ Value = $null }
+        $script:CippGroupsVisibleByTenantStorage = [pscustomobject]@{ Value = $null }
         . $Path
         . (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Path))) 'Get-CippErrorStatusCode.ps1')
         Export-ModuleMember -Function New-CippCoreRequest
@@ -41,7 +42,7 @@ BeforeAll {
         }
         function Invoke-ListUnpaged {
             param($Request, $TriggerMetadata)
-            try { $null = [string]::new('a', [int]::MaxValue) } catch { return (New-Response 500 @($_.Exception.Message)) }
+            try { $null = [byte[]]::new([int]::MaxValue) } catch { return (New-Response 500 @($_.Exception.Message)) }
         }
         function Invoke-ListEscapes {
             param($Request, $TriggerMetadata)
